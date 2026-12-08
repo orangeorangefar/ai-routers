@@ -10,22 +10,24 @@
  */
 
 /** Sans-serif options for the main UI font (--font-sans). */
-export const sansFonts = ['inter', 'manrope', 'montserrat', 'open-sans', 'system', 'theme'] as const;
+export const sansFonts = ['geist', 'inter', 'manrope', 'montserrat', 'open-sans', 'system', 'theme'] as const;
 
 /** Serif options (--font-serif). */
 export const serifFonts = ['source-serif-4', 'georgia', 'system', 'theme'] as const;
 
 /** Monospace options (--font-mono). */
-export const monoFonts = ['jetbrains-mono', 'fira-code', 'system', 'theme'] as const;
+export const monoFonts = ['geist-mono', 'jetbrains-mono', 'fira-code', 'system', 'theme'] as const;
 
 /** Font-family stack for each named font ('system' / 'theme' are handled separately). */
 export const fontStacks: Record<string, string> = {
+  geist: "'Geist', 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
   inter: "'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif",
   manrope: "'Manrope', ui-sans-serif, system-ui, sans-serif",
   montserrat: "'Montserrat', ui-sans-serif, system-ui, sans-serif",
   'open-sans': "'Open Sans', ui-sans-serif, system-ui, sans-serif",
   'source-serif-4': "'Source Serif 4', ui-serif, Georgia, Cambria, 'Times New Roman', Times, serif",
   georgia: "Georgia, Cambria, 'Times New Roman', Times, serif",
+  'geist-mono': "'Geist Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
   'jetbrains-mono': "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace",
   'fira-code': "'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace",
 };
@@ -39,10 +41,12 @@ export const systemStacks: Record<'sans' | 'serif' | 'mono', string> = {
 
 /** Human-readable label for each option. */
 export const fontLabels: Record<string, string> = {
+  geist: 'Geist',
   inter: 'Inter',
   manrope: 'Manrope',
   system: 'System',
   theme: 'Theme',
+  'geist-mono': 'Geist Mono',
   'jetbrains-mono': 'JetBrains Mono',
   'fira-code': 'Fira Code',
   montserrat: 'Montserrat',

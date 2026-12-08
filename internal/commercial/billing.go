@@ -1,0 +1,418 @@
+// 职责: 实现网关 API (含 Playground/Realtime/Codex) 前置余额准入、套餐模型白名单检查、在途原子预扣中间件，以及 UsageLog 落库后的精准实扣与毛利结算钩子。
+// 关联文件:
+//   internal/commercial/service.go
+//   internal/commercial/reservation.go
+//   internal/commercial/store.go
+//   internal/server/routes.go
+//   internal/server/codex_routes.go
+//   internal/server/biz/usage_log.go
+//   internal/server/biz/realtime_billing.go
+// 注意事项:
+//   GET /models 与只读元数据接口不拦截计费；Realtime 与 WebSocket 升级请求始终计费且在连接关闭时释放预扣槽位。
+//   无论请求正常完成、上游失败还是流式中断，defer 与结算钩子通过 atomic.Bool 并发安全、幂等地释放预扣槽位。
+
+package commercial
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"regexp"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+
+	"github.com/looplj/axonhub/internal/authz"
+	"github.com/looplj/axonhub/internal/contexts"
+	"github.com/looplj/axonhub/internal/ent"
+	"github.com/looplj/axonhub/internal/ent/apikey"
+	"github.com/looplj/axonhub/internal/log"
+)
+
+type billingCtxKey struct{}
+
+type inflightBillingState struct {
+	userID         int
+	isOwner        bool
+	requestID      string
+	keepUntilClose bool
+	released       atomic.Bool
+}
+
+func withBillingState(ctx context.Context, st *inflightBillingState) context.Context {
+	return context.WithValue(ctx, billingCtxKey{}, st)
+}
+
+func getBillingState(ctx context.Context) *inflightBillingState {
+	v, _ := ctx.Value(billingCtxKey{}).(*inflightBillingState)
+	return v
+}
+
+// isBillableRequest skips read-only metadata endpoints like GET /v1/models and DELETE task cleanup,
+// while always billing inference POSTs, Realtime endpoints, and WebSocket upgrades.
+func isBillableRequest(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	p := r.URL.Path
+	switch r.Method {
+	case http.MethodDelete, http.MethodHead, http.MethodOptions:
+		return false
+	case http.MethodGet:
+		if strings.HasSuffix(p, "/models") || strings.Contains(p, "/models/") {
+			return false
+		}
+		// Realtime endpoints (/v1/realtime, /v1/realtime/translations, /qwen/v1/realtime) are always billable.
+		if strings.Contains(p, "/realtime") {
+			return true
+		}
+		// Allow non-websocket metadata GETs (e.g., GET /v1/videos/:id, /codex/.../whoami).
+		return strings.EqualFold(r.Header.Get("Upgrade"), "websocket")
+	default:
+		return true
+	}
+}
+
+// computeReserveMicro dynamically scales the pre-request atomic reservation for clearly high-cost
+// endpoints (video/image/realtime) or large payloads (>100KB) to reduce single-request negative-balance exposure.
+func computeReserveMicro(baseReserve int64, r *http.Request) int64 {
+	if baseReserve <= 0 {
+		baseReserve = 10_000 // $0.01 minimum atomic guard
+	}
+	if r == nil {
+		return baseReserve
+	}
+	p := strings.ToLower(r.URL.Path)
+	mult := int64(1)
+	switch {
+	case strings.Contains(p, "/videos") || strings.Contains(p, "/contents/generations/tasks"):
+		mult = 10
+	case strings.Contains(p, "/images/") || strings.Contains(p, "/realtime"):
+		mult = 5
+	}
+	if r.ContentLength > 100*1024 && mult < 5 {
+		mult = 5
+	}
+	return baseReserve * mult
+}
+
+type restoredReadCloser struct {
+	io.Reader
+	io.Closer
+}
+
+var modelFieldPattern = regexp.MustCompile(`"model"\s*:\s*"([^"]+)"`)
+
+// peekRequestedModel extracts the target model ID without consuming the HTTP request body.
+// Called ONLY when the user has an active subscription with a non-empty AllowedModels whitelist.
+func peekRequestedModel(c *gin.Context) string {
+	if c == nil || c.Request == nil {
+		return ""
+	}
+	// 1. Realtime / query-param model (?model=gpt-4o-realtime-preview).
+	if m := strings.TrimSpace(c.Query("model")); m != "" {
+		return m
+	}
+	// 2. Gemini path format: /gemini/v1beta/models/<model>:<action> or /v1beta/models/<model>:<action>.
+	p := c.Request.URL.Path
+	if idx := strings.Index(p, "/models/"); idx >= 0 {
+		rest := p[idx+len("/models/"):]
+		if colon := strings.IndexByte(rest, ':'); colon > 0 {
+			return strings.TrimSpace(rest[:colon])
+		}
+		if slash := strings.IndexByte(rest, '/'); slash > 0 {
+			return strings.TrimSpace(rest[:slash])
+		}
+		if rest != "" {
+			return strings.TrimSpace(rest)
+		}
+	}
+	// 3. JSON body prefix peek (max 64KB buffered, seamlessly stitched back with io.MultiReader).
+	ct := strings.ToLower(c.GetHeader("Content-Type"))
+	if c.Request.Body == nil || (!strings.Contains(ct, "application/json") && ct != "") {
+		return ""
+	}
+	const maxPeek = 64 * 1024
+	origBody := c.Request.Body
+	prefix, err := io.ReadAll(io.LimitReader(origBody, maxPeek))
+	if len(prefix) > 0 {
+		c.Request.Body = &restoredReadCloser{
+			Reader: io.MultiReader(bytes.NewReader(prefix), origBody),
+			Closer: origBody,
+		}
+	}
+	if err != nil || len(prefix) == 0 {
+		return ""
+	}
+	var payload struct {
+		Model string `json:"model"`
+	}
+	if json.Unmarshal(prefix, &payload) == nil && strings.TrimSpace(payload.Model) != "" {
+		return strings.TrimSpace(payload.Model)
+	}
+	// Fallback regex if request body was larger than 64KB and prefix JSON was truncated.
+	if match := modelFieldPattern.FindSubmatch(prefix); len(match) == 2 {
+		return strings.TrimSpace(string(match[1]))
+	}
+	return ""
+}
+
+// PlaygroundChannelGuardMiddleware restricts Playground channel overrides (channel_id / X-Channel-ID)
+// to System Owners or users holding explicit channel-read scopes so self-registered tenants cannot probe
+// or force routing to specific internal upstream channels.
+func PlaygroundChannelGuardMiddleware() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if c.Query("channel_id") == "" && c.GetHeader("X-Channel-ID") == "" {
+			c.Next()
+			return
+		}
+		u, ok := contexts.GetUser(c.Request.Context())
+		if !ok || u == nil {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "channel override requires owner permissions"})
+			return
+		}
+		if u.IsOwner || slices.Contains(u.Scopes, "*") || slices.Contains(u.Scopes, "read_channels") {
+			c.Next()
+			return
+		}
+		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
+			"error": gin.H{
+				"code":    http.StatusForbidden,
+				"message": "specifying channel_id in playground requires owner or channel administrator permissions",
+			},
+		})
+	}
+}
+
+// BillingMiddleware enforces commercial balance/subscription admission and acquires an atomic
+// inflight balance reservation before forwarding to upstream AI providers.
+// Supports both API-Key-authenticated gateway endpoints and JWT-authenticated Playground endpoints.
+func BillingMiddleware(svc *Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if svc == nil || !svc.cfg.Enabled || !isBillableRequest(c.Request) {
+			c.Next()
+			return
+		}
+
+		ctx := c.Request.Context()
+		rs, err := svc.GetSettings(ctx)
+		if err != nil || !rs.EnforceBilling {
+			c.Next()
+			return
+		}
+
+		var (
+			userID  int
+			isOwner bool
+		)
+		if apiKey, ok := contexts.GetAPIKey(ctx); ok && apiKey != nil {
+			if apiKey.Type == apikey.TypeNoauth {
+				c.Next()
+				return
+			}
+			projID, _ := contexts.GetProjectID(ctx)
+			userID, isOwner, err = svc.ResolveAPIKeyOwner(ctx, apiKey, projID)
+			if err != nil || userID <= 0 {
+				c.Next()
+				return
+			}
+		} else if u, ok := contexts.GetUser(ctx); ok && u != nil {
+			// JWT-authenticated inference route (e.g. POST /admin/playground/chat).
+			userID = u.ID
+			isOwner = u.IsOwner
+		} else {
+			c.Next()
+			return
+		}
+
+		if isOwner && !rs.EnforceForOwners {
+			c.Next()
+			return
+		}
+
+		// Ensure wallet exists.
+		wallet, err := svc.Store().EnsureWallet(ctx, userID, 0, nil)
+		if err != nil {
+			log.Error(ctx, "commercial billing ensure wallet failed", log.Cause(err))
+			c.Next()
+			return
+		}
+
+		// Check active subscription quota & model whitelist.
+		sub, err := svc.Store().GetActiveSubscription(ctx, userID)
+		if err != nil {
+			log.Warn(ctx, "commercial billing load subscription failed", log.Cause(err))
+		}
+		subRemain := SubscriptionRemainingMicro(sub)
+		if subRemain > 0 && sub != nil && len(sub.AllowedModels) > 0 {
+			reqModel := peekRequestedModel(c)
+			if reqModel != "" && !PlanAllowsModel(sub.AllowedModels, reqModel) {
+				subRemain = 0
+			}
+		}
+		effectiveAvailable := wallet.BalanceMicro + subRemain
+
+		reserveMicro := computeReserveMicro(rs.MinReserveMicroUSD, c.Request)
+		ttl := svc.cfg.InflightTTL
+		if ttl <= 0 {
+			ttl = 5 * time.Minute
+		}
+
+		reqID := uuid.NewString()
+		allowed, activeInflight, err := svc.Reservations().Reserve(ctx, userID, reqID, reserveMicro, effectiveAvailable, ttl)
+		if err != nil {
+			// Fail-open with warning if Redis has a transient hiccup, but still check raw balance.
+			log.Warn(ctx, "commercial inflight reserve error, falling back to direct balance check", log.Cause(err))
+			if effectiveAvailable < reserveMicro {
+				abortInsufficientBalance(c)
+				return
+			}
+			c.Next()
+			return
+		}
+		if !allowed {
+			log.Info(ctx, "commercial request rejected due to insufficient balance",
+				log.Int("user_id", userID),
+				log.Int64("balance_micro", wallet.BalanceMicro),
+				log.Int64("sub_remain_micro", subRemain),
+				log.Int64("inflight_micro", activeInflight),
+			)
+			abortInsufficientBalance(c)
+			return
+		}
+
+		keepUntilClose := strings.EqualFold(c.GetHeader("Upgrade"), "websocket") || strings.Contains(c.Request.URL.Path, "/realtime")
+		state := &inflightBillingState{
+			userID:         userID,
+			isOwner:        isOwner,
+			requestID:      reqID,
+			keepUntilClose: keepUntilClose,
+		}
+		c.Request = c.Request.WithContext(withBillingState(ctx, state))
+
+		defer func() {
+			if state.released.CompareAndSwap(false, true) {
+				releaseCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+				defer cancel()
+				if relErr := svc.Reservations().Release(releaseCtx, state.userID, state.requestID); relErr != nil {
+					log.Warn(releaseCtx, "commercial release inflight reservation failed", log.Cause(relErr))
+				}
+			}
+		}()
+
+		c.Next()
+	}
+}
+
+func abortInsufficientBalance(c *gin.Context) {
+	c.AbortWithStatusJSON(http.StatusPaymentRequired, gin.H{
+		"error": gin.H{
+			"type":    "insufficient_quota",
+			"code":    "insufficient_balance",
+			"message": "Insufficient account balance or active plan quota. Please top up in the Billing Console.",
+		},
+	})
+}
+
+// HandleUsageLogRecorded is invoked via UsageLogService.OnUsageLogRecorded whenever an LLM request
+// (standard HTTP, streaming, Playground, Codex, or Realtime) completes.
+// It settles actual retail usage (upstream cost * sell multiplier) against subscription quota & wallet
+// and releases the in-flight reservation for single-shot requests.
+func (s *Service) HandleUsageLogRecorded(ctx context.Context, ul *ent.UsageLog) {
+	if s == nil || !s.cfg.Enabled || ul == nil {
+		return
+	}
+
+	// Determine billing user from inflight state, APIKey/Project lookup, or JWT user context.
+	var (
+		userID  int
+		isOwner bool
+	)
+	state := getBillingState(ctx)
+	if state != nil && state.userID > 0 {
+		userID = state.userID
+		isOwner = state.isOwner
+	} else {
+		var keyEntity *ent.APIKey
+		if ctxKey, ok := contexts.GetAPIKey(ctx); ok && ctxKey != nil {
+			keyEntity = ctxKey
+		} else if ul.APIKeyID > 0 && s.entClient != nil {
+			k, err := authz.RunWithSystemBypass(ctx, "commercial-usage-apikey", func(bctx context.Context) (*ent.APIKey, error) {
+				return s.entClient.APIKey.Get(bctx, ul.APIKeyID)
+			})
+			if err == nil {
+				keyEntity = k
+			}
+		}
+		userID, isOwner, _ = s.ResolveAPIKeyOwner(ctx, keyEntity, ul.ProjectID)
+		if userID <= 0 {
+			if u, ok := contexts.GetUser(ctx); ok && u != nil {
+				userID = u.ID
+				isOwner = u.IsOwner
+			}
+		}
+	}
+	if userID <= 0 {
+		return
+	}
+
+	rs, err := s.GetSettings(ctx)
+	if err != nil {
+		return
+	}
+	if !rs.EnforceBilling || (isOwner && !rs.EnforceForOwners) {
+		return
+	}
+
+	var upstreamMicro int64
+	if ul.TotalCost != nil && *ul.TotalCost > 0 {
+		upstreamMicro = USDToMicro(*ul.TotalCost)
+	}
+
+	mult := rs.SellPriceMultiplier
+	if mult <= 0 {
+		mult = 1.0
+	}
+	retailMicro := ApplyMultiplier(upstreamMicro, mult)
+	if retailMicro == 0 && ul.TotalTokens > 0 && rs.FallbackPer1KMicroUSD > 0 {
+		retailMicro = (ul.TotalTokens * rs.FallbackPer1KMicroUSD) / 1000
+		if retailMicro < 1 {
+			retailMicro = 1
+		}
+	}
+
+	settlement := UsageSettlement{
+		UsageLogID:        ul.ID,
+		RequestID:         ul.RequestID,
+		UserID:            userID,
+		ProjectID:         ul.ProjectID,
+		ModelID:           ul.ModelID,
+		ChannelID:         ul.ChannelID,
+		PromptTokens:      ul.PromptTokens,
+		CompletionTokens:  ul.CompletionTokens,
+		CachedTokens:      ul.PromptCachedTokens,
+		UpstreamCostMicro: upstreamMicro,
+		RetailChargeMicro: retailMicro,
+	}
+
+	settleCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if _, err := s.store.SettleUsage(settleCtx, settlement); err != nil {
+		log.Error(settleCtx, "commercial usage settlement failed",
+			log.Int("usage_log_id", ul.ID),
+			log.Int("user_id", userID),
+			log.Cause(err),
+		)
+	}
+
+	if state != nil && !state.keepUntilClose && state.released.CompareAndSwap(false, true) {
+		_ = s.reservations.Release(settleCtx, state.userID, state.requestID)
+	}
+}

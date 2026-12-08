@@ -213,6 +213,9 @@ func (s *UsageLogService) saveRealtimeUsage(ctx context.Context, params CreateUs
 	if s.OnUsageLogCreated != nil {
 		s.OnUsageLogCreated()
 	}
+	if s.OnUsageLogRecorded != nil {
+		s.OnUsageLogRecorded(ctx, usageLog)
+	}
 
 	return usageLog, nil
 }

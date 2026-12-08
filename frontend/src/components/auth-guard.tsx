@@ -15,7 +15,7 @@ export function AuthGuard({ children }: AuthGuardProps) {
   const router = useRouter();
   const isAuthPage = useLocation({
     select: ({ pathname }) =>
-      ['/sign-in', '/sign-up', '/initialization', '/forgot-password', '/otp'].some((path) => pathname.startsWith(path)),
+      ['/sign-in', '/sign-up', '/initialization', '/forgot-password', '/otp', '/portal'].some((path) => pathname.startsWith(path)),
   });
   const { accessToken } = useAuthStore((state) => state.auth);
   const selectedProjectId = useSelectedProjectId();

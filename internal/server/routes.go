@@ -12,6 +12,7 @@ import (
 	"go.uber.org/fx"
 
 	"github.com/looplj/axonhub/internal/authz"
+	"github.com/looplj/axonhub/internal/commercial"
 	"github.com/looplj/axonhub/internal/ent"
 	"github.com/looplj/axonhub/internal/ent/request"
 	"github.com/looplj/axonhub/internal/server/api"
@@ -50,17 +51,19 @@ type Handlers struct {
 	RequestContent     *api.RequestContentHandlers
 	OIDC               *api.OIDCHandlers
 	RequestPreview     *api.RequestPreviewHandlers
+	Commercial         *commercial.Handlers `optional:"true"`
 }
 
 type Services struct {
 	fx.In
 
-	TraceService   *biz.TraceService
-	ThreadService  *biz.ThreadService
-	AuthService    *biz.AuthService
-	SystemService  *biz.SystemService
-	RequestService *biz.RequestService
-	PluginManager  *plugin.Manager
+	TraceService      *biz.TraceService
+	ThreadService     *biz.ThreadService
+	AuthService       *biz.AuthService
+	SystemService     *biz.SystemService
+	RequestService    *biz.RequestService
+	PluginManager     *plugin.Manager
+	CommercialService *commercial.Service `optional:"true"`
 }
 
 func SetupRoutes(server *Server, handlers Handlers, client *ent.Client, services Services, ipAccessControl *middleware.IPAccessControlConfig) {
@@ -100,6 +103,9 @@ func SetupRoutes(server *Server, handlers Handlers, client *ent.Client, services
 		publicGroup.GET("/health", handlers.System.Health)
 		publicGroup.GET("/auth/invitations/:token", handlers.Invitation.Get)
 		publicGroup.POST("/auth/invitations/:token/register", handlers.Invitation.Register)
+		if handlers.Commercial != nil {
+			handlers.Commercial.RegisterPublicRoutes(publicGroup)
+		}
 	}
 
 	unSecureAdminGroup := server.Group(adminGroupPath, middleware.WithTimeout(server.Config.RequestTimeout))
@@ -125,6 +131,8 @@ func SetupRoutes(server *Server, handlers Handlers, client *ent.Client, services
 	{
 		handlers.OIDC.RegisterRoutes(oauthGroup)
 	}
+
+	commercialBillingMiddleware := commercial.BillingMiddleware(services.CommercialService)
 
 	adminGroup := server.Group(adminGroupPath, middleware.WithJWTAuth(services.AuthService), middleware.WithProjectID())
 	// 管理员路由 - 使用 JWT 认证
@@ -159,6 +167,8 @@ func SetupRoutes(server *Server, handlers Handlers, client *ent.Client, services
 		// Playground API with channel specification support
 		adminGroup.POST(
 			"/playground/chat",
+			commercial.PlaygroundChannelGuardMiddleware(),
+			commercialBillingMiddleware,
 			middleware.WithLLMTimeout(server.Config.LLMRequestTimeout, server.Config.LLMStreamRequestTimeout),
 			middleware.WithStreamIdleTimeout(server.Config.LLMStreamIdleTimeout),
 			middleware.WithSource(request.SourcePlayground),
@@ -175,6 +185,9 @@ func SetupRoutes(server *Server, handlers Handlers, client *ent.Client, services
 			middleware.WithTimeout(server.Config.RequestTimeout),
 			handlers.RequestPreview.PreviewRequest,
 		)
+		if handlers.Commercial != nil {
+			handlers.Commercial.RegisterAdminRoutes(adminGroup)
+		}
 	}
 
 	// Admin GraphQL accepts both the admin UI's JWT and service_account API keys.
@@ -233,6 +246,7 @@ func SetupRoutes(server *Server, handlers Handlers, client *ent.Client, services
 		middleware.WithStreamIdleTimeout(server.Config.LLMStreamIdleTimeout),
 		middleware.WithIPBlocklist(services.SystemService),
 		middleware.WithAPIKeyConfig(services.AuthService, nil),
+		commercialBillingMiddleware,
 		serverPluginMiddleware,
 		middleware.WithSource(request.SourceAPI),
 		middleware.WithThread(server.Config.Trace, services.ThreadService),
@@ -251,6 +265,7 @@ func SetupRoutes(server *Server, handlers Handlers, client *ent.Client, services
 	// Realtime owns its lifetime and never inherits no-auth fallback, body capture or HTTP LLM timeouts.
 	realtimeGroup := server.Group("/", api.RealtimeBoundary(), middleware.WithIPBlocklist(services.SystemService),
 		middleware.WithStrictAPIKeyConfig(services.AuthService, &middleware.APIKeyConfig{Headers: []string{"Authorization"}, RequireBearer: true}),
+		commercialBillingMiddleware,
 		middleware.WithSource(request.SourceAPI))
 	registerRealtimeRoutes(realtimeGroup, handlers.Realtime, server.Config.Realtime)
 
@@ -322,6 +337,7 @@ func SetupRoutes(server *Server, handlers Handlers, client *ent.Client, services
 			middleware.WithStreamIdleTimeout(server.Config.LLMStreamIdleTimeout),
 			middleware.WithIPBlocklist(services.SystemService),
 			middleware.WithGeminiKeyAuth(services.AuthService),
+			commercialBillingMiddleware,
 			serverPluginMiddleware,
 			middleware.WithSource(request.SourceAPI),
 			middleware.WithThread(server.Config.Trace, services.ThreadService),
@@ -336,6 +352,7 @@ func SetupRoutes(server *Server, handlers Handlers, client *ent.Client, services
 			middleware.WithStreamIdleTimeout(server.Config.LLMStreamIdleTimeout),
 			middleware.WithIPBlocklist(services.SystemService),
 			middleware.WithGeminiKeyAuth(services.AuthService),
+			commercialBillingMiddleware,
 			serverPluginMiddleware,
 			middleware.WithSource(request.SourceAPI),
 			middleware.WithThread(server.Config.Trace, services.ThreadService),

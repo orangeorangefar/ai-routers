@@ -1,0 +1,263 @@
+// 职责: 实现微信支付官方 APIv3 Native 扫码下单、SHA256-RSA 签名与 AEAD_AES_256_GCM 回调解密验签。
+// 关联文件:
+//   internal/commercial/payment/provider.go
+//   internal/commercial/service.go
+
+package payment
+
+import (
+	"bytes"
+	"context"
+	"crypto"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const defaultWechatAPIBase = "https://api.mch.weixin.qq.com"
+
+type WechatPayProvider struct {
+	AppID       string
+	MchID       string
+	SerialNo    string
+	APIv3Key    string
+	PrivateKey  string
+	PlatformPub string
+	APIBaseURL  string
+	HTTPClient  *http.Client
+}
+
+func (p *WechatPayProvider) Name() string { return "wechat" }
+
+func (p *WechatPayProvider) CreateCheckout(ctx context.Context, req CheckoutRequest) (*CheckoutResult, error) {
+	if strings.TrimSpace(p.AppID) == "" || strings.TrimSpace(p.MchID) == "" || strings.TrimSpace(p.SerialNo) == "" || strings.TrimSpace(p.PrivateKey) == "" {
+		return nil, errors.New("wechat pay APIv3 is not configured")
+	}
+	priv, err := ParseRSAPrivateKey(p.PrivateKey)
+	if err != nil {
+		return nil, err
+	}
+
+	payload := map[string]any{
+		"appid":        p.AppID,
+		"mchid":        p.MchID,
+		"description":  req.Subject,
+		"out_trade_no": req.OrderNo,
+		"notify_url":   req.NotifyURL,
+		"amount": map[string]any{
+			"total":    req.AmountCNYCents,
+			"currency": "CNY",
+		},
+	}
+	bodyBytes, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+
+	apiPath := "/v3/pay/transactions/native"
+	authHeader, err := BuildWechatAuthHeader("POST", apiPath, string(bodyBytes), p.MchID, p.SerialNo, priv)
+	if err != nil {
+		return nil, err
+	}
+
+	base := strings.TrimRight(strings.TrimSpace(p.APIBaseURL), "/")
+	if base == "" {
+		base = defaultWechatAPIBase
+	}
+
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, base+apiPath, bytes.NewReader(bodyBytes))
+	if err != nil {
+		return nil, err
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Accept", "application/json")
+	httpReq.Header.Set("Authorization", authHeader)
+
+	client := p.HTTPClient
+	if client == nil {
+		client = &http.Client{Timeout: 15 * time.Second}
+	}
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		return nil, fmt.Errorf("wechat native create request: %w", err)
+	}
+	defer resp.Body.Close()
+
+	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("wechat native api status %d: %s", resp.StatusCode, string(respBody))
+	}
+
+	var parsed struct {
+		CodeURL string `json:"code_url"`
+	}
+	if err := json.Unmarshal(respBody, &parsed); err != nil {
+		return nil, fmt.Errorf("decode wechat native response: %w", err)
+	}
+	if parsed.CodeURL == "" {
+		return nil, errors.New("wechat response missing code_url")
+	}
+	return &CheckoutResult{
+		QRCode: parsed.CodeURL,
+	}, nil
+}
+
+// BuildWechatAuthHeader constructs the WECHATPAY2-SHA256-RSA2048 Authorization header.
+func BuildWechatAuthHeader(method, canonicalURL, body, mchID, serialNo string, priv *rsa.PrivateKey) (string, error) {
+	nonceBytes := make([]byte, 16)
+	_, _ = rand.Read(nonceBytes)
+	nonce := hex.EncodeToString(nonceBytes)
+	ts := strconv.FormatInt(time.Now().Unix(), 10)
+
+	msg := fmt.Sprintf("%s\n%s\n%s\n%s\n%s\n", method, canonicalURL, ts, nonce, body)
+	hash := sha256.Sum256([]byte(msg))
+	sig, err := rsa.SignPKCS1v15(rand.Reader, priv, crypto.SHA256, hash[:])
+	if err != nil {
+		return "", err
+	}
+
+	return fmt.Sprintf(
+		`WECHATPAY2-SHA256-RSA2048 mchid="%s",nonce_str="%s",signature="%s",timestamp="%s",serial_no="%s"`,
+		mchID, nonce, base64.StdEncoding.EncodeToString(sig), ts, serialNo,
+	), nil
+}
+
+// DecryptWechatResource decrypts a WeChat APIv3 AEAD_AES_256_GCM callback resource payload.
+func DecryptWechatResource(apiV3Key, associatedData, nonce, ciphertextB64 string) ([]byte, error) {
+	if len(apiV3Key) != 32 {
+		return nil, errors.New("wechat APIv3 key must be 32 bytes")
+	}
+	ct, err := base64.StdEncoding.DecodeString(ciphertextB64)
+	if err != nil {
+		return nil, fmt.Errorf("decode ciphertext: %w", err)
+	}
+	block, err := aes.NewCipher([]byte(apiV3Key))
+	if err != nil {
+		return nil, err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	plain, err := gcm.Open(nil, []byte(nonce), ct, []byte(associatedData))
+	if err != nil {
+		return nil, fmt.Errorf("decrypt wechat AEAD_AES_256_GCM: %w", err)
+	}
+	return plain, nil
+}
+
+func (p *WechatPayProvider) VerifyNotify(r *http.Request, body []byte) (*NotifyResult, error) {
+	if strings.TrimSpace(p.APIv3Key) == "" {
+		return nil, errors.New("wechat APIv3 key not configured")
+	}
+	if strings.TrimSpace(p.PlatformPub) == "" {
+		return nil, errors.New("wechat platform public key is required for webhook signature verification")
+	}
+
+	// Strictly verify WeChat Pay platform RSA signature and anti-replay timestamp window (±5 minutes).
+	ts := strings.TrimSpace(r.Header.Get("Wechatpay-Timestamp"))
+	nonce := r.Header.Get("Wechatpay-Nonce")
+	sigB64 := r.Header.Get("Wechatpay-Signature")
+	if ts == "" || nonce == "" || sigB64 == "" {
+		return nil, errors.New("missing WeChat Pay signature headers")
+	}
+	tsInt, err := strconv.ParseInt(ts, 10, 64)
+	if err != nil {
+		return nil, errors.New("invalid WeChat Pay timestamp header")
+	}
+	if math.Abs(float64(time.Now().Unix()-tsInt)) > 300 {
+		return nil, errors.New("WeChat Pay webhook timestamp outside 5-minute tolerance window")
+	}
+
+	pub, err := ParseRSAPublicKey(p.PlatformPub)
+	if err != nil {
+		return nil, err
+	}
+	sig, err := base64.StdEncoding.DecodeString(sigB64)
+	if err != nil {
+		return nil, fmt.Errorf("decode wechat signature: %w", err)
+	}
+	msg := fmt.Sprintf("%s\n%s\n%s\n", ts, nonce, string(body))
+	hash := sha256.Sum256([]byte(msg))
+	if err := rsa.VerifyPKCS1v15(pub, crypto.SHA256, hash[:], sig); err != nil {
+		return nil, fmt.Errorf("invalid wechat platform signature: %w", err)
+	}
+
+	var envelope struct {
+		EventType string `json:"event_type"`
+		Resource  struct {
+			Algorithm      string `json:"algorithm"`
+			Ciphertext     string `json:"ciphertext"`
+			AssociatedData string `json:"associated_data"`
+			Nonce          string `json:"nonce"`
+		} `json:"resource"`
+	}
+	if err := json.Unmarshal(body, &envelope); err != nil {
+		return nil, fmt.Errorf("parse wechat notify envelope: %w", err)
+	}
+	if envelope.Resource.Ciphertext == "" {
+		return nil, errors.New("missing encrypted resource in wechat notify")
+	}
+
+	plain, err := DecryptWechatResource(p.APIv3Key, envelope.Resource.AssociatedData, envelope.Resource.Nonce, envelope.Resource.Ciphertext)
+	if err != nil {
+		return nil, err
+	}
+
+	var txData struct {
+		AppID         string `json:"appid"`
+		MchID         string `json:"mchid"`
+		OutTradeNo    string `json:"out_trade_no"`
+		TransactionID string `json:"transaction_id"`
+		TradeState    string `json:"trade_state"`
+		Amount        struct {
+			Total    int64  `json:"total"`
+			Currency string `json:"currency"`
+		} `json:"amount"`
+	}
+	if err := json.Unmarshal(plain, &txData); err != nil {
+		return nil, fmt.Errorf("parse decrypted wechat transaction: %w", err)
+	}
+	if txData.OutTradeNo == "" {
+		return nil, errors.New("missing out_trade_no in decrypted wechat transaction")
+	}
+	if expectedAppID := strings.TrimSpace(p.AppID); expectedAppID != "" && txData.AppID != expectedAppID {
+		return nil, fmt.Errorf("wechat appid mismatch: expected %s, got %s", expectedAppID, txData.AppID)
+	}
+	if expectedMchID := strings.TrimSpace(p.MchID); expectedMchID != "" && txData.MchID != expectedMchID {
+		return nil, fmt.Errorf("wechat mchid mismatch: expected %s, got %s", expectedMchID, txData.MchID)
+	}
+
+	paid := txData.TradeState == "SUCCESS"
+	currency := strings.ToUpper(strings.TrimSpace(txData.Amount.Currency))
+	if currency == "" {
+		currency = "CNY"
+	}
+	if paid && txData.Amount.Total <= 0 {
+		return nil, errors.New("missing or non-positive amount.total in decrypted wechat transaction")
+	}
+
+	return &NotifyResult{
+		OrderNo:         txData.OutTradeNo,
+		ProviderTradeNo: txData.TransactionID,
+		Paid:            paid,
+		PaidAmountCents: txData.Amount.Total,
+		Currency:        currency,
+		VerifyAmount:    paid,
+		AckBody:         `{"code":"SUCCESS","message":"OK"}`,
+		AckContentType:  "application/json",
+	}, nil
+}

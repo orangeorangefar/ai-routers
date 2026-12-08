@@ -56,18 +56,18 @@ export function UserAuthForm({ className, redirect, ...props }: UserAuthFormProp
             name='email'
             render={({ field }) => (
               <FormItem>
-                <FormLabel className='text-sm font-medium text-slate-700'>{t('auth.signIn.form.email.label')}</FormLabel>
+                <FormLabel className='text-sm font-medium'>{t('auth.signIn.form.email.label')}</FormLabel>
                 <FormControl>
                   <Input
                     type='email'
                     autoComplete='username'
                     placeholder={t('auth.signIn.form.email.placeholder')}
-                    className='border-slate-300 !bg-white text-slate-800 transition-all duration-300 placeholder:text-slate-400 focus:border-[#A8844E] focus:!bg-white'
+                    className='h-10'
                     data-testid='sign-in-email'
                     {...field}
                   />
                 </FormControl>
-                <FormMessage className='text-red-600' />
+                <FormMessage />
               </FormItem>
             )}
           />
@@ -77,17 +77,17 @@ export function UserAuthForm({ className, redirect, ...props }: UserAuthFormProp
             name='password'
             render={({ field }) => (
               <FormItem className='relative'>
-                <FormLabel className='text-sm font-medium text-slate-700'>{t('auth.signIn.form.password.label')}</FormLabel>
+                <FormLabel className='text-sm font-medium'>{t('auth.signIn.form.password.label')}</FormLabel>
                 <FormControl>
                   <PasswordInput
                     autoComplete='current-password'
                     placeholder={t('auth.signIn.form.password.placeholder')}
-                    className='border-slate-300 bg-white text-slate-800 backdrop-blur-sm transition-all duration-300 placeholder:text-slate-400 focus:border-[#A8844E] focus:bg-white'
+                    className='h-10'
                     data-testid='sign-in-password'
                     {...field}
                   />
                 </FormControl>
-                <FormMessage className='text-red-600' />
+                <FormMessage />
               </FormItem>
             )}
           />
@@ -95,13 +95,13 @@ export function UserAuthForm({ className, redirect, ...props }: UserAuthFormProp
           {/* Submit Button */}
           <Button
             type='submit'
-            className='mt-2 w-full rounded-lg bg-[#1A2023] px-6 py-3 font-medium text-white shadow-lg transition-all duration-300 hover:bg-[#2A3138] hover:shadow-xl focus:ring-2 focus:ring-[#A8844E] focus:ring-offset-2 disabled:opacity-50'
+            className='mt-2 h-10 w-full rounded-md font-medium'
             disabled={signInMutation.isPending}
             data-testid='sign-in-submit'
           >
             {signInMutation.isPending ? (
               <div className='flex items-center justify-center gap-2'>
-                <div className='h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white'></div>
+                <div className='h-4 w-4 animate-spin rounded-full border-2 border-current/30 border-t-current'></div>
                 {t('auth.signIn.form.signingIn')}
               </div>
             ) : (
@@ -116,10 +116,10 @@ export function UserAuthForm({ className, redirect, ...props }: UserAuthFormProp
             {!isPasswordLoginDisabled && (
               <div className='relative'>
                 <div className='absolute inset-0 flex items-center'>
-                  <span className='w-full border-t border-slate-300' />
+                  <span className='border-border w-full border-t' />
                 </div>
                 <div className='relative flex justify-center text-xs uppercase'>
-                  <span className='bg-white px-2 text-slate-500'>{t('auth.signIn.oidc.divider')}</span>
+                  <span className='bg-card text-muted-foreground px-2'>{t('auth.signIn.oidc.divider')}</span>
                 </div>
               </div>
             )}

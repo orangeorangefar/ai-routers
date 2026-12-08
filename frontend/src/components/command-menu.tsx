@@ -12,7 +12,7 @@
 //   /oauth/ 不能挂载本组件。挂载后会请求 PluginUIEntries，401 会把 OIDC 回调页带走。
 import React from 'react';
 import { useLocation, useNavigate, useRouter } from '@tanstack/react-router';
-import { IconArrowRightDashed, IconChevronRight, IconDeviceLaptop, IconMoon, IconSun } from '@tabler/icons-react';
+import { IconArrowRightDashed, IconChevronRight, IconDeviceLaptop, IconLanguage, IconMoon, IconSun, IconWallet, IconWorld } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 import { isAuthExchangePath } from '@/lib/auth-redirect';
 import { useSearch } from '@/context/search-context';
@@ -40,7 +40,7 @@ function CommandMenuContent({
   const navigate = useNavigate();
   const { setTheme } = useTheme();
   const sidebarData = useSidebarData();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
 
   // Search every module, not only the one shown in the sidebar.
   const navGroups = React.useMemo(
@@ -111,6 +111,28 @@ function CommandMenuContent({
               })}
             </CommandGroup>
           ))}
+          <CommandSeparator />
+          <CommandGroup heading={t('commercial.nav.group')}>
+            <CommandItem onSelect={() => runCommand(() => navigate({ to: '/billing' }))}>
+              <IconWallet className='size-4' />
+              <span>{t('commercial.nav.billing')}</span>
+            </CommandItem>
+            <CommandItem onSelect={() => runCommand(() => navigate({ to: '/portal' }))}>
+              <IconWorld className='size-4' />
+              <span>{t('commercial.nav.portal')}</span>
+            </CommandItem>
+            <CommandItem
+              onSelect={() =>
+                runCommand(() => {
+                  const next = (i18n.resolvedLanguage || i18n.language || '').startsWith('zh') ? 'en' : 'zh-CN';
+                  void i18n.changeLanguage(next);
+                })
+              }
+            >
+              <IconLanguage className='size-4' />
+              <span>{(i18n.resolvedLanguage || i18n.language || '').startsWith('zh') ? 'Switch to English' : '切换为简体中文'}</span>
+            </CommandItem>
+          </CommandGroup>
           <CommandSeparator />
           <CommandGroup heading={t('command.theme')}>
             <CommandItem onSelect={() => runCommand(() => setTheme('light'))}>

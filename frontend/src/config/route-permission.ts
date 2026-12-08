@@ -68,6 +68,11 @@ export const routeConfigs: RouteGroup[] = [
         mode: 'hidden',
       },
       {
+        path: '/commercial',
+        requiredScopes: ['read_settings'],
+        mode: 'hidden',
+      },
+      {
         path: '/system',
         requiredScopes: ['read_settings'],
         mode: 'hidden',
@@ -151,6 +156,10 @@ export const routeConfigs: RouteGroup[] = [
       {
         path: '/project/playground',
         // Playground is accessible to all users
+      },
+      {
+        path: '/billing',
+        // Commercial billing & wallet center is accessible to all signed-in users
       },
     ],
   },

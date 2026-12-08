@@ -27,6 +27,10 @@ type UsageLogService struct {
 	// OnUsageLogCreated is called after a usage log is successfully created.
 	// Used to invalidate caches that depend on usage log data.
 	OnUsageLogCreated func()
+
+	// OnUsageLogRecorded is an additive hook invoked with the newly persisted UsageLog
+	// for commercial settlement and profit reconciliation.
+	OnUsageLogRecorded func(ctx context.Context, ul *ent.UsageLog)
 }
 
 func (s *UsageLogService) computeUsageCost(ctx context.Context, channelID int, modelID string, usage *llm.Usage) ([]objects.CostItem, *float64, string) {
@@ -205,6 +209,9 @@ func (s *UsageLogService) CreateUsageLog(ctx context.Context, params CreateUsage
 
 	if s.OnUsageLogCreated != nil {
 		s.OnUsageLogCreated()
+	}
+	if s.OnUsageLogRecorded != nil {
+		s.OnUsageLogRecorded(ctx, usageLog)
 	}
 
 	return usageLog, nil

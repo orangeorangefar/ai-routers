@@ -182,3 +182,5 @@ docs/superpowers/**
 superpowers/
 superpowers/**
 build/**
+nexusapi
+ai-routers

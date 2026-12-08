@@ -1,0 +1,82 @@
+// 职责: 定义商业化扩展模块的配置结构、默认值及公开品牌配置对象。
+// 关联文件:
+//   conf/conf.go
+//   internal/commercial/fx_module.go
+//   internal/commercial/service.go
+//   internal/commercial/handlers.go
+
+package commercial
+
+import "time"
+
+// Config controls startup defaults for the commercial layer.
+// Runtime settings persisted in commercial_settings override these defaults
+// once an administrator saves changes from the Commercial Admin console.
+type Config struct {
+	Enabled bool `conf:"enabled" yaml:"enabled" json:"enabled"`
+
+	// White-label brand defaults (configurable at runtime in Admin Console).
+	BrandName         string `conf:"brand_name" yaml:"brand_name" json:"brand_name"`
+	BrandNameZh       string `conf:"brand_name_zh" yaml:"brand_name_zh" json:"brand_name_zh"`
+	BrandTagline      string `conf:"brand_tagline" yaml:"brand_tagline" json:"brand_tagline"`
+	BrandTaglineZh    string `conf:"brand_tagline_zh" yaml:"brand_tagline_zh" json:"brand_tagline_zh"`
+	BrandDescription  string `conf:"brand_description" yaml:"brand_description" json:"brand_description"`
+	BrandDescriptionZh string `conf:"brand_description_zh" yaml:"brand_description_zh" json:"brand_description_zh"`
+	BrandLogoURL      string `conf:"brand_logo_url" yaml:"brand_logo_url" json:"brand_logo_url"`
+	SupportEmail      string `conf:"support_email" yaml:"support_email" json:"support_email"`
+	DocsURL           string `conf:"docs_url" yaml:"docs_url" json:"docs_url"`
+	PublicAPIBaseURL  string `conf:"public_api_base_url" yaml:"public_api_base_url" json:"public_api_base_url"`
+
+	// Registration & billing policy defaults.
+	AllowSelfRegistration bool          `conf:"allow_self_registration" yaml:"allow_self_registration" json:"allow_self_registration"`
+	EnforceBilling        bool          `conf:"enforce_billing" yaml:"enforce_billing" json:"enforce_billing"`
+	EnforceForOwners      bool          `conf:"enforce_for_owners" yaml:"enforce_for_owners" json:"enforce_for_owners"`
+	DefaultCurrency       string        `conf:"default_currency" yaml:"default_currency" json:"default_currency"`
+	CNYPerUSD             float64       `conf:"cny_per_usd" yaml:"cny_per_usd" json:"cny_per_usd"`
+	SellPriceMultiplier   float64       `conf:"sell_price_multiplier" yaml:"sell_price_multiplier" json:"sell_price_multiplier"`
+	FallbackPer1KMicroUSD int64         `conf:"fallback_per_1k_micro_usd" yaml:"fallback_per_1k_micro_usd" json:"fallback_per_1k_micro_usd"`
+	WelcomeCreditMicroUSD int64         `conf:"welcome_credit_micro_usd" yaml:"welcome_credit_micro_usd" json:"welcome_credit_micro_usd"`
+	MinReserveMicroUSD       int64         `conf:"min_reserve_micro_usd" yaml:"min_reserve_micro_usd" json:"min_reserve_micro_usd"`
+	InflightTTL              time.Duration `conf:"inflight_ttl" yaml:"inflight_ttl" json:"inflight_ttl"`
+	RegisterRateLimitPerHour int           `conf:"register_rate_limit_per_hour" yaml:"register_rate_limit_per_hour" json:"register_rate_limit_per_hour"`
+
+	// Referral rebate defaults.
+	InviteRebateEnabled bool    `conf:"invite_rebate_enabled" yaml:"invite_rebate_enabled" json:"invite_rebate_enabled"`
+	InviteRebateMode    string  `conf:"invite_rebate_mode" yaml:"invite_rebate_mode" json:"invite_rebate_mode"` // "percent" | "fixed"
+	InviteRebatePercent float64 `conf:"invite_rebate_percent" yaml:"invite_rebate_percent" json:"invite_rebate_percent"`
+	InviteRebateFixed   int64   `conf:"invite_rebate_fixed_micro_usd" yaml:"invite_rebate_fixed_micro_usd" json:"invite_rebate_fixed_micro_usd"`
+
+	// EnableSandboxPayment exposes a deterministic test payment gateway for local dev / CI.
+	// Always keep false in production.
+	EnableSandboxPayment bool `conf:"enable_sandbox_payment" yaml:"enable_sandbox_payment" json:"enable_sandbox_payment"`
+}
+
+// DefaultConfig returns sensible defaults for the AI Routers bilingual commercial gateway.
+func DefaultConfig() Config {
+	return Config{
+		Enabled:                  true,
+		BrandName:                "AI Routers",
+		BrandNameZh:              "AI Routers",
+		BrandTagline:             "Route every AI model on one unified cloud.",
+		BrandTaglineZh:           "统一路由全球大模型，毫秒级生产交付。",
+		BrandDescription:         "One API key for OpenAI, Claude, Gemini, and DeepSeek — built with adaptive latency routing, three-state circuit breaking, atomic billing, and full observability.",
+		BrandDescriptionZh:       "一个 API Key 畅连 OpenAI、Claude、Gemini 与 DeepSeek 全系模型——内置自适应延迟评分路由、三态熔断隔离、并发防刷穿计费与全链路观测。",
+		SupportEmail:             "support@airouters.dev",
+		AllowSelfRegistration:    true,
+		EnforceBilling:        true,
+		EnforceForOwners:      false,
+		DefaultCurrency:       "CNY",
+		CNYPerUSD:             7.2,
+		SellPriceMultiplier:   1.2,
+		FallbackPer1KMicroUSD: 1000,    // $0.001 / 1K tokens when upstream model price is unset
+		WelcomeCreditMicroUSD: 1000000, // $1.00 welcome trial credit
+		MinReserveMicroUSD:       10000, // $0.01 atomic inflight reservation per concurrent request
+		InflightTTL:              5 * time.Minute,
+		RegisterRateLimitPerHour: 5,
+		InviteRebateEnabled:   true,
+		InviteRebateMode:      "percent",
+		InviteRebatePercent:   10.0,
+		InviteRebateFixed:     0,
+		EnableSandboxPayment:  false,
+	}
+}

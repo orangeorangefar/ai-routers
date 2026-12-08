@@ -1,0 +1,348 @@
+// 职责: 定义商业化账务、钱包、套餐、支付订单、兑换码、返佣与毛利对账的领域模型与 DTO。
+// 关联文件:
+//   internal/commercial/store.go
+//   internal/commercial/service.go
+//   internal/commercial/handlers.go
+
+package commercial
+
+import (
+	"strings"
+	"time"
+)
+
+const (
+	LedgerTypeTopup        = "topup"
+	LedgerTypeUsage        = "usage"
+	LedgerTypeWelcomeBonus = "welcome_bonus"
+	LedgerTypeRedeem       = "redeem"
+	LedgerTypeInviteRebate = "invite_rebate"
+	LedgerTypePlanPurchase = "plan_purchase"
+	LedgerTypeAdminAdjust  = "admin_adjust"
+	LedgerTypeRefund       = "refund"
+
+	OrderTypeTopup = "topup"
+	OrderTypePlan  = "plan"
+
+	OrderStatusPending  = "pending"
+	OrderStatusPaid     = "paid"
+	OrderStatusExpired  = "expired"
+	OrderStatusFailed   = "failed"
+	OrderStatusRefunded = "refunded"
+
+	SubStatusActive    = "active"
+	SubStatusExpired   = "expired"
+	SubStatusCancelled = "cancelled"
+)
+
+// PaymentProviderSettings stores runtime gateway credentials in commercial_settings.
+type PaymentProviderSettings struct {
+	EasyPayEnabled   bool   `json:"easypay_enabled"`
+	EasyPayBaseURL   string `json:"easypay_base_url"`
+	EasyPayPID       string `json:"easypay_pid"`
+	EasyPayKey       string `json:"easypay_key,omitempty"`
+	EasyPayAlipay    bool   `json:"easypay_alipay"`
+	EasyPayWechat    bool   `json:"easypay_wechat"`
+
+	AlipayEnabled    bool   `json:"alipay_enabled"`
+	AlipayAppID      string `json:"alipay_app_id"`
+	AlipayPrivateKey string `json:"alipay_private_key,omitempty"`
+	AlipayPublicKey  string `json:"alipay_public_key,omitempty"`
+	AlipayGatewayURL string `json:"alipay_gateway_url"`
+
+	WechatEnabled    bool   `json:"wechat_enabled"`
+	WechatAppID      string `json:"wechat_app_id"`
+	WechatMchID      string `json:"wechat_mch_id"`
+	WechatSerialNo   string `json:"wechat_serial_no"`
+	WechatAPIv3Key   string `json:"wechat_apiv3_key,omitempty"`
+	WechatPrivateKey string `json:"wechat_private_key,omitempty"`
+	WechatPlatformPub string `json:"wechat_platform_pub,omitempty"`
+
+	StripeEnabled       bool   `json:"stripe_enabled"`
+	StripeSecretKey     string `json:"stripe_secret_key,omitempty"`
+	StripeWebhookSecret string `json:"stripe_webhook_secret,omitempty"`
+
+	SandboxEnabled bool `json:"sandbox_enabled"`
+}
+
+// RuntimeSettings represents the editable commercial platform settings stored in DB.
+type RuntimeSettings struct {
+	BrandName             string                  `json:"brand_name"`
+	BrandNameZh           string                  `json:"brand_name_zh"`
+	BrandTagline          string                  `json:"brand_tagline"`
+	BrandTaglineZh        string                  `json:"brand_tagline_zh"`
+	BrandDescription      string                  `json:"brand_description"`
+	BrandDescriptionZh    string                  `json:"brand_description_zh"`
+	BrandLogoURL          string                  `json:"brand_logo_url"`
+	SupportEmail          string                  `json:"support_email"`
+	DocsURL               string                  `json:"docs_url"`
+	PublicAPIBaseURL      string                  `json:"public_api_base_url"`
+	PublicWebBaseURL      string                  `json:"public_web_base_url"`
+	AllowSelfRegistration bool                    `json:"allow_self_registration"`
+	EnforceBilling        bool                    `json:"enforce_billing"`
+	EnforceForOwners      bool                    `json:"enforce_for_owners"`
+	DefaultCurrency       string                  `json:"default_currency"`
+	CNYPerUSD             float64                 `json:"cny_per_usd"`
+	SellPriceMultiplier   float64                 `json:"sell_price_multiplier"`
+	FallbackPer1KMicroUSD int64                   `json:"fallback_per_1k_micro_usd"`
+	WelcomeCreditMicroUSD int64                   `json:"welcome_credit_micro_usd"`
+	MinReserveMicroUSD    int64                   `json:"min_reserve_micro_usd"`
+	InviteRebateEnabled   bool                    `json:"invite_rebate_enabled"`
+	InviteRebateMode      string                  `json:"invite_rebate_mode"` // "percent" | "fixed"
+	InviteRebatePercent   float64                 `json:"invite_rebate_percent"`
+	InviteRebateFixed     int64                   `json:"invite_rebate_fixed_micro_usd"`
+	Payment               PaymentProviderSettings `json:"payment"`
+}
+
+// PublicBrandInfo is returned by GET /commercial/public/brand without authentication.
+type PublicBrandInfo struct {
+	BrandName             string  `json:"brand_name"`
+	BrandNameZh           string  `json:"brand_name_zh"`
+	BrandTagline          string  `json:"brand_tagline"`
+	BrandTaglineZh        string  `json:"brand_tagline_zh"`
+	BrandDescription      string  `json:"brand_description"`
+	BrandDescriptionZh    string  `json:"brand_description_zh"`
+	BrandLogoURL          string  `json:"brand_logo_url"`
+	SupportEmail          string  `json:"support_email"`
+	PublicAPIBaseURL      string  `json:"public_api_base_url"`
+	AllowSelfRegistration bool    `json:"allow_self_registration"`
+	DefaultCurrency       string  `json:"default_currency"`
+	CNYPerUSD             float64 `json:"cny_per_usd"`
+	WelcomeCreditUSD      float64 `json:"welcome_credit_usd"`
+}
+
+// Wallet represents a user's commercial balance and referral identity.
+type Wallet struct {
+	UserID              int       `json:"user_id"`
+	UserEmail           string    `json:"user_email,omitempty"`
+	BalanceMicro        int64     `json:"balance_micro"`
+	TotalRechargedMicro int64     `json:"total_recharged_micro"`
+	TotalConsumedMicro  int64     `json:"total_consumed_micro"`
+	TotalBonusMicro     int64     `json:"total_bonus_micro"`
+	InflightMicro       int64     `json:"inflight_micro"`
+	AvailableMicro      int64     `json:"available_micro"`
+	InviteCode          string    `json:"invite_code"`
+	InvitedByUserID     *int      `json:"invited_by_user_id,omitempty"`
+	CreatedAt           time.Time `json:"created_at"`
+	UpdatedAt           time.Time `json:"updated_at"`
+}
+
+// LedgerEntry is an immutable audit record for any wallet mutation.
+type LedgerEntry struct {
+	ID                int64     `json:"id"`
+	UserID            int       `json:"user_id"`
+	EntryType         string    `json:"entry_type"`
+	DeltaMicro        int64     `json:"delta_micro"`
+	BalanceAfterMicro int64     `json:"balance_after_micro"`
+	UpstreamCostMicro int64     `json:"upstream_cost_micro"`
+	RetailChargeMicro int64     `json:"retail_charge_micro"`
+	Currency          string    `json:"currency"`
+	RefID             string    `json:"ref_id"`
+	ModelID           string    `json:"model_id,omitempty"`
+	RequestID         int       `json:"request_id,omitempty"`
+	UsageLogID        int       `json:"usage_log_id,omitempty"`
+	Note              string    `json:"note,omitempty"`
+	CreatedAt         time.Time `json:"created_at"`
+}
+
+// Plan defines a purchasable subscription package.
+type Plan struct {
+	ID                int64     `json:"id"`
+	Slug              string    `json:"slug"`
+	NameZh            string    `json:"name_zh"`
+	NameEn            string    `json:"name_en"`
+	DescZh            string    `json:"desc_zh"`
+	DescEn            string    `json:"desc_en"`
+	PriceMicro        int64     `json:"price_micro"`
+	DurationDays      int       `json:"duration_days"`
+	DailyQuotaMicro   int64     `json:"daily_quota_micro"`
+	MonthlyQuotaMicro int64     `json:"monthly_quota_micro"`
+	AllowedModels     []string  `json:"allowed_models"`
+	SortOrder         int       `json:"sort_order"`
+	Enabled           bool      `json:"enabled"`
+	CreatedAt         time.Time `json:"created_at"`
+	UpdatedAt         time.Time `json:"updated_at"`
+}
+
+// UserSubscription represents an active or historical user subscription.
+type UserSubscription struct {
+	ID                int64     `json:"id"`
+	UserID            int       `json:"user_id"`
+	PlanID            int64     `json:"plan_id"`
+	PlanSlug          string    `json:"plan_slug,omitempty"`
+	PlanNameZh        string    `json:"plan_name_zh,omitempty"`
+	PlanNameEn        string    `json:"plan_name_en,omitempty"`
+	DailyQuotaMicro   int64     `json:"daily_quota_micro,omitempty"`
+	MonthlyQuotaMicro int64     `json:"monthly_quota_micro,omitempty"`
+	AllowedModels     []string  `json:"allowed_models,omitempty"`
+	Status            string    `json:"status"`
+	StartedAt         time.Time `json:"started_at"`
+	ExpiresAt         time.Time `json:"expires_at"`
+	DailyUsedMicro    int64     `json:"daily_used_micro"`
+	DailyResetAt      time.Time `json:"daily_reset_at"`
+	PeriodUsedMicro   int64     `json:"period_used_micro"`
+	CreatedAt         time.Time `json:"created_at"`
+	UpdatedAt         time.Time `json:"updated_at"`
+}
+
+// Order represents a recharge or plan-purchase payment order.
+type Order struct {
+	ID               int64      `json:"id"`
+	OrderNo          string     `json:"order_no"`
+	UserID           int        `json:"user_id"`
+	UserEmail        string     `json:"user_email,omitempty"`
+	OrderType        string     `json:"order_type"`
+	PlanID           *int64     `json:"plan_id,omitempty"`
+	Provider         string     `json:"provider"`
+	PayChannel       string     `json:"pay_channel"`
+	AmountMicro      int64      `json:"amount_micro"`
+	PayAmountCNYCent int64      `json:"pay_amount_cny_cents"`
+	Currency         string     `json:"currency"`
+	Status           string     `json:"status"`
+	ProviderTradeNo  string     `json:"provider_trade_no,omitempty"`
+	PayURL           string     `json:"pay_url,omitempty"`
+	QRCode           string     `json:"qr_code,omitempty"`
+	PaidAt           *time.Time `json:"paid_at,omitempty"`
+	ExpiresAt        time.Time  `json:"expires_at"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
+}
+
+// RedeemCode represents an admin-issued prepaid gift/recharge voucher.
+type RedeemCode struct {
+	ID         int64      `json:"id"`
+	Code       string     `json:"code"`
+	ValueMicro int64      `json:"value_micro"`
+	MaxUses    int        `json:"max_uses"`
+	UsedCount  int        `json:"used_count"`
+	ExpiresAt  *time.Time `json:"expires_at,omitempty"`
+	Enabled    bool       `json:"enabled"`
+	BatchLabel string     `json:"batch_label,omitempty"`
+	CreatedBy  int        `json:"created_by"`
+	CreatedAt  time.Time  `json:"created_at"`
+}
+
+// RebateRecord logs a referral recharge rebate payout.
+type RebateRecord struct {
+	ID                int64     `json:"id"`
+	InviterUserID     int       `json:"inviter_user_id"`
+	InviteeUserID     int       `json:"invitee_user_id"`
+	InviteeEmail      string    `json:"invitee_email,omitempty"`
+	OrderID           int64     `json:"order_id"`
+	OrderAmountMicro  int64     `json:"order_amount_micro"`
+	RebateAmountMicro int64     `json:"rebate_amount_micro"`
+	RebateMode        string    `json:"rebate_mode"`
+	CreatedAt         time.Time `json:"created_at"`
+}
+
+// UsageSettlement captures per-request upstream cost vs retail revenue for gross profit tracking.
+type UsageSettlement struct {
+	UsageLogID          int       `json:"usage_log_id"`
+	RequestID           int       `json:"request_id"`
+	UserID              int       `json:"user_id"`
+	ProjectID           int       `json:"project_id"`
+	ModelID             string    `json:"model_id"`
+	ChannelID           int       `json:"channel_id"`
+	PromptTokens        int64     `json:"prompt_tokens"`
+	CompletionTokens    int64     `json:"completion_tokens"`
+	CachedTokens        int64     `json:"cached_tokens"`
+	UpstreamCostMicro   int64     `json:"upstream_cost_micro"`
+	RetailChargeMicro   int64     `json:"retail_charge_micro"`
+	SubDeductedMicro    int64     `json:"sub_deducted_micro"`
+	WalletDeductedMicro int64     `json:"wallet_deducted_micro"`
+	ProfitMicro         int64     `json:"profit_micro"`
+	CreatedAt           time.Time `json:"created_at"`
+}
+
+// PaymentChannelInfo describes an enabled checkout method visible to end users.
+type PaymentChannelInfo struct {
+	Provider   string `json:"provider"`    // easypay | alipay | wechat | stripe | sandbox
+	PayChannel string `json:"pay_channel"` // alipay | wxpay | card | sandbox
+	LabelZh    string `json:"label_zh"`
+	LabelEn    string `json:"label_en"`
+	Currency   string `json:"currency"` // CNY | USD
+}
+
+// PublicModelPricing represents a model row in the public bilingual pricing table.
+type PublicModelPricing struct {
+	ModelID          string   `json:"model_id"`
+	Name             string   `json:"name"`
+	Developer        string   `json:"developer"`
+	Type             string   `json:"type"`
+	Group            string   `json:"group"`
+	InputPer1MUSD    float64  `json:"input_per_1m_usd"`
+	OutputPer1MUSD   float64  `json:"output_per_1m_usd"`
+	CacheReadPer1M   float64  `json:"cache_read_per_1m_usd"`
+	CacheWritePer1M  float64  `json:"cache_write_per_1m_usd"`
+	ContextWindow    int      `json:"context_window"`
+	MaxOutputTokens  int      `json:"max_output_tokens"`
+	Reasoning        bool     `json:"reasoning"`
+	Vision           bool     `json:"vision"`
+	ToolCall         bool     `json:"tool_call"`
+	ModalitiesInput  []string `json:"modalities_input"`
+	ModalitiesOutput []string `json:"modalities_output"`
+}
+
+// DailyProfitPoint is one day in the commercial admin profit chart.
+type DailyProfitPoint struct {
+	Date              string `json:"date"`
+	Requests          int64  `json:"requests"`
+	TopupMicro        int64  `json:"topup_micro"`
+	UpstreamCostMicro int64  `json:"upstream_cost_micro"`
+	RetailChargeMicro int64  `json:"retail_charge_micro"`
+	ProfitMicro       int64  `json:"profit_micro"`
+}
+
+// ModelProfitSummary aggregates profit by model.
+type ModelProfitSummary struct {
+	ModelID           string `json:"model_id"`
+	Requests          int64  `json:"requests"`
+	TotalTokens       int64  `json:"total_tokens"`
+	UpstreamCostMicro int64  `json:"upstream_cost_micro"`
+	RetailChargeMicro int64  `json:"retail_charge_micro"`
+	ProfitMicro       int64  `json:"profit_micro"`
+}
+
+// ProfitOverview powers the commercial admin reconciliation dashboard.
+type ProfitOverview struct {
+	TotalUsers          int64                `json:"total_users"`
+	ActiveSubscriptions int64                `json:"active_subscriptions"`
+	PaidOrdersCount     int64                `json:"paid_orders_count"`
+	TotalTopupMicro     int64                `json:"total_topup_micro"`
+	TotalWalletBalMicro int64                `json:"total_wallet_balance_micro"`
+	TotalUpstreamMicro  int64                `json:"total_upstream_cost_micro"`
+	TotalRetailMicro    int64                `json:"total_retail_charge_micro"`
+	GrossProfitMicro    int64                `json:"gross_profit_micro"`
+	GrossMarginPercent  float64              `json:"gross_margin_percent"`
+	TotalRebatesMicro   int64                `json:"total_rebates_micro"`
+	DailySeries         []DailyProfitPoint   `json:"daily_series"`
+	TopModels           []ModelProfitSummary `json:"top_models"`
+}
+
+// PlanAllowsModel returns true if the plan's allowed_models whitelist permits modelID.
+// An empty list (or containing "*") allows all models. Prefix wildcards like "deepseek-*" are supported.
+func PlanAllowsModel(allowed []string, modelID string) bool {
+	if len(allowed) == 0 {
+		return true
+	}
+	target := strings.ToLower(strings.TrimSpace(modelID))
+	if target == "" {
+		// Cannot determine target model upfront; allow admission and enforce exact model at settlement.
+		return true
+	}
+	for _, pat := range allowed {
+		p := strings.ToLower(strings.TrimSpace(pat))
+		if p == "" {
+			continue
+		}
+		if p == "*" || p == target {
+			return true
+		}
+		if strings.HasSuffix(p, "*") {
+			if strings.HasPrefix(target, strings.TrimSuffix(p, "*")) {
+				return true
+			}
+		}
+	}
+	return false
+}

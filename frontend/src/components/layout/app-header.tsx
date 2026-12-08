@@ -1,7 +1,8 @@
 import { useState, useCallback } from 'react';
 import { Link } from '@tanstack/react-router';
 import { IconSettings } from '@tabler/icons-react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { BookOpen, Search, Wallet } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { SidebarTrigger, useSidebar } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
@@ -10,8 +11,12 @@ import { ThemeSwitch } from '@/components/theme-switch';
 import { PluginHeaderActions } from '@/features/plugins/components/plugin-header-actions';
 import { QuotaBadges } from '@/components/quota-badges';
 import { PermissionGuard } from '@/components/permission-guard';
+import { useSearch } from '@/context/search-context';
 import { checkProviderQuotas } from '@/features/system/data/quotas';
 import { useBrandSettings } from '@/features/system/data/system';
+import { commercialUserApi, formatUSD } from '@/features/commercial/api';
+import { usePublicBrand } from '@/config/brand';
+import { useAuthStore } from '@/stores/authStore';
 import { BrandLogo } from './brand-logo';
 import { NavModuleTabs } from './nav-module-tabs';
 import { ProjectSwitcher } from './project-switcher';
@@ -20,12 +25,24 @@ import { toast } from 'sonner';
 
 export function AppHeader({ sidebarData }: { sidebarData: SidebarData }) {
   const { data: brandSettings } = useBrandSettings();
+  const { displayName: commercialBrandName, brand: publicBrand } = usePublicBrand();
   const { t } = useTranslation();
+  const { setOpen: setSearchOpen } = useSearch();
+  const hasToken = Boolean(useAuthStore((s) => s.auth.accessToken));
   const [isRefreshing, setIsRefreshing] = useState(false);
   const queryClient = useQueryClient();
   const { isMobile } = useSidebar();
-  const displayName = brandSettings?.brandName || 'AxonHub';
+  const displayName = (brandSettings?.brandName && brandSettings.brandName !== 'AxonHub' ? brandSettings.brandName : '') || commercialBrandName;
+  const effectiveLogo = brandSettings?.brandLogo || publicBrand.brand_logo_url;
   const showProjectSwitcher = sidebarData.activeModuleId === 'project';
+
+  const walletQuery = useQuery({
+    queryKey: ['commercial', 'wallet'],
+    queryFn: () => commercialUserApi.getWallet(),
+    enabled: hasToken,
+    staleTime: 30_000,
+    retry: false,
+  });
 
   const refreshMutation = useMutation({
     mutationFn: async () => {
@@ -50,48 +67,76 @@ export function AppHeader({ sidebarData }: { sidebarData: SidebarData }) {
   }, [refreshMutation]);
 
   return (
-    <header className='bg-background/95 supports-[backdrop-filter]:bg-background/60 fixed top-0 z-50 w-full backdrop-blur'>
-      <div className='flex h-14 items-center justify-between'>
-        {/* Logo + Project Switcher - 左侧对齐 */}
-        <div className='flex items-center gap-2 pl-6'>
-          {/* Sidebar Toggle - 与侧边栏图标垂直对齐 */}
-          <SidebarTrigger className='-ml-4 size-8' />
+    <header className='border-border bg-background/85 supports-[backdrop-filter]:bg-background/75 fixed top-0 z-50 w-full border-b backdrop-blur-md'>
+      <div className='flex h-14 items-center justify-between px-4 sm:px-6'>
+        {/* Logo + Breadcrumb Module Switcher */}
+        <div className='flex min-w-0 items-center gap-2'>
+          <SidebarTrigger className='-ml-1 size-8' />
 
-          {/* Logo */}
-          <div className='flex items-center gap-2'>
-            <div className='flex size-8 shrink-0 items-center justify-center overflow-hidden rounded'>
-              <BrandLogo brandLogo={brandSettings?.brandLogo} />
+          <Link to='/' className='flex items-center gap-2 transition-opacity hover:opacity-80'>
+            <div className='flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-md'>
+              <BrandLogo brandLogo={effectiveLogo} className='size-6' />
             </div>
-            <span className='text-sm leading-none font-semibold'>{displayName}</span>
-          </div>
+            <span className='text-sm leading-none font-semibold tracking-tight'>{displayName}</span>
+          </Link>
 
-          {/* Module tabs - desktop only, the mobile sidebar has its own switcher */}
           {!isMobile && (
-            <NavModuleTabs modules={sidebarData.modules} activeModuleId={sidebarData.activeModuleId} className='ml-4' />
+            <>
+              <span className='text-border mx-1 text-base font-light select-none'>/</span>
+              <NavModuleTabs modules={sidebarData.modules} activeModuleId={sidebarData.activeModuleId} />
+            </>
           )}
 
-          {/* Project Switcher - only meaningful for project-scoped pages. Placed after
-              the tabs so toggling it never shifts them. */}
           {showProjectSwitcher && (
             <>
-              <span className='text-muted-foreground/60 mx-0.5 text-sm select-none'>/</span>
+              <span className='text-border mx-0.5 text-base font-light select-none'>/</span>
               <ProjectSwitcher />
             </>
           )}
         </div>
 
-        {/* 右侧控件 */}
-        <div className='flex items-center gap-2 pr-6'>
-          {/* Quota Badges - only visible to users with channel read permission */}
+        {/* Right Utility Controls */}
+        <div className='flex items-center gap-2'>
+          {!isMobile && (
+            <button
+              type='button'
+              onClick={() => setSearchOpen(true)}
+              className='border-border bg-card text-muted-foreground hover:border-foreground/25 hover:text-foreground inline-flex h-8 items-center gap-2 rounded-md border px-2.5 text-xs transition-colors'
+            >
+              <Search className='size-3.5' />
+              <span className='hidden xl:inline'>{t('command.placeholder', { defaultValue: 'Search...' }).slice(0, 18)}</span>
+              <kbd className='bg-muted text-muted-foreground rounded px-1.5 py-0.5 font-mono text-[10px]'>⌘K</kbd>
+            </button>
+          )}
+
+          {walletQuery.data?.wallet && (
+            <Link
+              to='/billing'
+              className='border-border bg-card hover:border-foreground/25 inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors'
+              title={t('commercial.billing.cards.availableBalance')}
+            >
+              <Wallet className='text-muted-foreground size-3.5' />
+              <span className='font-mono tabular-nums'>{formatUSD(walletQuery.data.wallet.available_micro, 2)}</span>
+              {walletQuery.data.subscription && (
+                <span className='size-1.5 rounded-full bg-emerald-500' title={walletQuery.data.subscription.plan_name_en} />
+              )}
+            </Link>
+          )}
+
           <PermissionGuard requiredSystemScope='read_channels'>
             <QuotaBadges onRefresh={handleRefresh} isRefreshing={isRefreshing} />
           </PermissionGuard>
 
           <PluginHeaderActions isMobile={isMobile} />
 
-          {/* Desktop-only controls - hidden on mobile */}
           {!isMobile && (
             <>
+              <Link to='/portal'>
+                <Button variant='ghost' size='sm' className='text-muted-foreground hover:text-foreground h-8 gap-1.5 px-2.5 text-xs'>
+                  <BookOpen className='size-3.5' />
+                  <span className='hidden xl:inline'>{t('commercial.portal.viewDocs')}</span>
+                </Button>
+              </Link>
               <PermissionGuard requiredSystemScope='read_settings'>
                 <Link to='/system'>
                   <Button variant='ghost' size='icon' className='size-8'>

@@ -24,6 +24,7 @@ export function ThemeSwitch() {
   const { t } = useTranslation();
 
   const colorSchemes = [
+    { name: 'vercel', label: 'Geist (Default)', color: 'bg-[#171717] dark:bg-white' },
     { name: 'blue', label: t('theme.colors.blue'), color: 'bg-blue-500' },
     { name: 'green', label: t('theme.colors.green'), color: 'bg-green-500' },
     { name: 'purple', label: t('theme.colors.purple'), color: 'bg-purple-500' },
@@ -37,7 +38,7 @@ export function ThemeSwitch() {
 
   /* Update theme-color meta tag when theme is updated */
   useEffect(() => {
-    const themeColor = theme === 'dark' ? '#020817' : '#fff';
+    const themeColor = theme === 'dark' ? '#000000' : '#fafafa';
     const metaThemeColor = document.querySelector("meta[name='theme-color']");
     if (metaThemeColor) metaThemeColor.setAttribute('content', themeColor);
   }, [theme]);

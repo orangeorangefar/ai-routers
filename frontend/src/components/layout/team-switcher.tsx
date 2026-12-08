@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from '@/components/ui/sidebar';
 import { useBrandSettings } from '@/features/system/data/system';
+import { usePublicBrand } from '@/config/brand';
 import { BrandLogo } from './brand-logo';
 
 export function TeamSwitcher({
@@ -26,10 +27,14 @@ export function TeamSwitcher({
   const { isMobile } = useSidebar();
   const [activeTeam, setActiveTeam] = React.useState(teams[0]);
   const { data: brandSettings } = useBrandSettings();
+  const { displayName: commercialBrandName } = usePublicBrand();
   const { t } = useTranslation();
 
-  // Use brand name if available, otherwise fall back to team name
-  const displayName = brandSettings?.brandName || activeTeam?.name || 'AxonHub';
+  // Use brand name if available, otherwise fall back to configured commercial brand name
+  const displayName =
+    (brandSettings?.brandName && brandSettings.brandName !== 'AxonHub' ? brandSettings.brandName : '') ||
+    commercialBrandName ||
+    activeTeam?.name;
 
   // Only show dropdown if there are multiple teams
   const showDropdown = teams.length > 1;

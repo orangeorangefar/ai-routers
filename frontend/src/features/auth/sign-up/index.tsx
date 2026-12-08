@@ -8,28 +8,29 @@ import { SignUpForm } from './components/sign-up-form';
 
 export default function SignUp() {
   const { t } = useTranslation();
+  const hasInvitation = typeof window !== 'undefined' && Boolean(new URLSearchParams(window.location.search).get('invite'));
 
   return (
     <AuthLayout>
       <AnimatedLineBackground key='invitation-registration' />
       <TwoColumnAuth
-        title={t('users.invitation.registrationTitle')}
+        title={hasInvitation ? t('users.invitation.registrationTitle') : t('commercial.auth.registerTitle')}
         description={
           <>
-            {t('users.invitation.registrationDescription')}{' '}
-            <Link to='/sign-in' className='font-medium text-slate-700 underline underline-offset-4 hover:text-slate-950'>
+            {hasInvitation ? t('users.invitation.registrationDescription') : t('commercial.auth.alreadyHaveAccount')}{' '}
+            <Link to='/sign-in' className='text-foreground font-medium underline underline-offset-4 hover:opacity-80'>
               {t('users.invitation.signIn')}
             </Link>
           </>
         }
         rightFooter={
-          <p className='text-sm leading-relaxed text-slate-500'>
+          <p className='text-muted-foreground text-xs leading-relaxed sm:text-sm'>
             {t('users.invitation.termsPrefix')}{' '}
-            <a href={appPath('/terms')} className='font-medium text-slate-600 underline underline-offset-4 hover:text-slate-950'>
+            <a href={appPath('/terms')} className='text-foreground font-medium underline underline-offset-4 hover:opacity-80'>
               {t('users.invitation.terms')}
             </a>{' '}
             {t('users.invitation.termsAnd')}{' '}
-            <a href={appPath('/privacy')} className='font-medium text-slate-600 underline underline-offset-4 hover:text-slate-950'>
+            <a href={appPath('/privacy')} className='text-foreground font-medium underline underline-offset-4 hover:opacity-80'>
               {t('users.invitation.privacy')}
             </a>
             .

@@ -3,6 +3,7 @@ package server
 import (
 	"github.com/gin-gonic/gin"
 
+	"github.com/looplj/axonhub/internal/commercial"
 	"github.com/looplj/axonhub/internal/ent/request"
 	"github.com/looplj/axonhub/internal/server/middleware"
 )
@@ -13,6 +14,7 @@ func registerCodexRoutes(server *Server, handlers Handlers, services Services) {
 		middleware.WithIPBlocklist(services.SystemService),
 		handlers.CodexCompatibility.Enabled,
 		middleware.WithStrictAPIKeyConfig(services.AuthService, nil),
+		commercial.BillingMiddleware(services.CommercialService),
 		middleware.WithServerPluginMiddleware(services.PluginManager),
 		middleware.WithSource(request.SourceAPI),
 		middleware.WithThread(server.Config.Trace, services.ThreadService),

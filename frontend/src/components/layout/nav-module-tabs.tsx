@@ -99,8 +99,10 @@ export function NavModuleTabs({ modules, activeModuleId, variant = 'header', cla
                 aria-label={module.title}
                 onClick={() => openModule(module)}
                 className={cn(
-                  'inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition-colors',
-                  isActive ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground'
+                  'inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors',
+                  isActive
+                    ? 'bg-secondary text-foreground border-border border shadow-2xs'
+                    : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground border border-transparent'
                 )}
               >
                 <module.icon className='size-4 shrink-0' />

@@ -24,6 +24,8 @@ test('resolveNavModule maps routes to their module', () => {
   assert.equal(resolveNavModule('/project/requests'), 'project');
   assert.equal(resolveNavModule('/project/traces/abc?tab=spans'), 'project');
   assert.equal(resolveNavModule('/project/usage-stats/'), 'project');
+  assert.equal(resolveNavModule('/billing'), 'project');
+  assert.equal(resolveNavModule('/commercial'), 'admin');
   assert.equal(resolveNavModule('/plugins'), 'plugins');
   assert.equal(resolveNavModule('/plugins/demo/pages/home'), 'plugins');
 });
@@ -55,7 +57,9 @@ test('flattened nav urls keep the full set of sidebar routes', () => {
     [...NAV_ITEM_URLS].sort(),
     [
       '/',
+      '/billing',
       '/channels',
+      '/commercial',
       '/data-storages',
       '/models',
       '/plugins',
@@ -78,7 +82,7 @@ test('flattened nav urls keep the full set of sidebar routes', () => {
       '/users',
     ]
   );
-  assert.ok(PROJECT_NAV_ITEM_URLS.every((url) => url.startsWith('/project/')));
+  assert.ok(PROJECT_NAV_ITEM_URLS.every((url) => url.startsWith('/project/') || url === '/billing'));
 });
 
 test('pickFallbackNavUrl skips hidden routes', () => {

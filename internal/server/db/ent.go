@@ -117,6 +117,13 @@ func appendSQLiteDSNParam(dsn, param string) string {
 	return dsn + "?" + param
 }
 
+// OpenSQLDB opens a raw *sql.DB using the same dialect normalization, SQLite WAL pragmas,
+// and connection pool parameters as NewEntClient. Used by isolated extensions such as internal/commercial.
+func OpenSQLDB(cfg Config) (string, *sql.DB, error) {
+	masterDSN := ensureSQLiteDSN(cfg.Dialect, cfg.DSN, cfg.DisableSQLiteAutoWAL)
+	return openDB(cfg.Dialect, masterDSN, cfg.MaxOpenConns, cfg.MaxIdleConns, cfg.ConnMaxLifetime, cfg.ConnMaxIdleTime)
+}
+
 // openDB opens a sql.DB for the given dialect and DSN, applies pool settings,
 // and returns the ent dialect string along with the DB handle.
 func openDB(dialectName, dsn string, maxOpen, maxIdle int, maxLifetime, maxIdleTime time.Duration) (string, *sql.DB, error) {

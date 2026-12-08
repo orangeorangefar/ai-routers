@@ -53,6 +53,18 @@ export default defineConfig({
           }
         },
       },
+      '/commercial/public': {
+        target: process.env.VITE_API_URL || 'http://localhost:8090',
+        changeOrigin: true,
+      },
+      '/commercial/auth': {
+        target: process.env.VITE_API_URL || 'http://localhost:8090',
+        changeOrigin: true,
+      },
+      '/commercial/payments': {
+        target: process.env.VITE_API_URL || 'http://localhost:8090',
+        changeOrigin: true,
+      },
       '/v1': {
         target: process.env.VITE_API_URL || 'http://localhost:8090',
         changeOrigin: true,

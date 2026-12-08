@@ -1,184 +1,127 @@
 import { AxonHubLogo } from '@/components/axonhub-logo';
+import { usePublicBrand } from '@/config/brand';
 
 /**
- * AutoRouterDiagram
- * A lightweight, dependency-free animated SVG matching the look of the provided mock:
- * - Center concentric rings + curved "Auto Router" label
- * - Left: Azure/OpenAI source badges with flowing dashed connectors
- * - Right: 3 consumer nodes with outgoing connectors
- * - Subtle pulse on the center
- *
- * Colors are tuned for the existing dark slate left panel.
+ * AutoRouterDiagram — Vercel Geist monochrome adaptive topology diagram.
+ * Uses CSS variables so it renders crisply in both Light and Dark themes.
  */
 export default function AutoRouterDiagram() {
+  const { displayName } = usePublicBrand();
   return (
-    <div className='w-full select-none'>
-      <svg
-        viewBox='70 0 536 360'
-        role='img'
-        aria-labelledby='auto-router-title'
-        className='h-auto w-full drop-shadow-[0_10px_30px_rgba(0,0,0,0.25)]'
-        preserveAspectRatio='xMinYMid meet'
-      >
-        <title id='auto-router-title'>Auto Router Diagram</title>
+    <div className='text-foreground w-full select-none'>
+      <svg viewBox='60 10 546 330' role='img' aria-labelledby='auto-router-title' className='h-auto w-full' preserveAspectRatio='xMinYMid meet'>
+        <title id='auto-router-title'>{displayName} Routing Topology</title>
 
-        {/* Inline CSS for animations */}
         <style>{`
           .ar-dash {
-            stroke-dasharray: 6 8;
-            animation: ar-dash-flow 3s linear infinite;
+            stroke-dasharray: 5 7;
+            animation: ar-dash-flow 3.2s linear infinite;
           }
           @keyframes ar-dash-flow {
-            to { stroke-dashoffset: -140; }
+            to { stroke-dashoffset: -120; }
           }
           .ar-pulse {
-            transform-origin: 360px 180px;
-            animation: ar-pulse 2.8s ease-in-out infinite;
+            transform-origin: 356px 175px;
+            animation: ar-pulse 3s ease-in-out infinite;
           }
           @keyframes ar-pulse {
-            0%, 100% { opacity: 0.65; transform: scale(1); }
-            50% { opacity: 1; transform: scale(1.03); }
-          }
-          .ar-fade {
-            animation: ar-fade 1.2s ease-in-out 0.2s both;
-          }
-          @keyframes ar-fade {
-            from { opacity: 0; transform: translateY(6px); }
-            to { opacity: 1; transform: translateY(0); }
+            0%, 100% { opacity: 0.7; transform: scale(1); }
+            50% { opacity: 1; transform: scale(1.025); }
           }
         `}</style>
 
-        {/* Transparent backplate (removed to let page background show through) */}
-
-        {/* Center concentric circles */}
-        <g className='ar-pulse'>
-          <circle cx='360' cy='180' r='78' fill='none' stroke='#ffffff22' strokeWidth='1.5' />
-          <circle cx='360' cy='180' r='52' fill='none' stroke='#ffffff33' strokeWidth='1.5' />
-          <circle cx='360' cy='180' r='30' fill='rgba(212,185,138,0.08)' stroke='#D4B98A' strokeWidth='1.5' />
-        </g>
-
-        {/* Curved text: Auto Router */}
         <defs>
-          <path id='ar-curve' d='M 360 180 m -60 0 a 60 60 0 1 1 132 0' fill='none' />
-          <marker id='arrow' markerWidth='8' markerHeight='8' refX='8' refY='4' orient='auto'>
-            <path d='M0,0 L8,4 L0,8 Z' fill='#e2e8f0' />
+          <marker id='ar-arrow' markerWidth='7' markerHeight='7' refX='7' refY='3.5' orient='auto'>
+            <path d='M0,0 L7,3.5 L0,7 Z' fill='currentColor' fillOpacity='0.65' />
           </marker>
         </defs>
-        <text fontFamily='ui-sans-serif, system-ui, -apple-system' fontSize='18' fill='#e2e8f0'>
-          <textPath href='#ar-curve' startOffset='30%'>
-            AxonHub
-          </textPath>
+
+        {/* Center routing core */}
+        <g className='ar-pulse'>
+          <circle cx='356' cy='175' r='74' fill='none' stroke='currentColor' strokeOpacity='0.1' strokeWidth='1.2' />
+          <circle cx='356' cy='175' r='48' fill='none' stroke='currentColor' strokeOpacity='0.18' strokeWidth='1.2' />
+          <circle cx='356' cy='175' r='28' fill='currentColor' fillOpacity='0.05' stroke='currentColor' strokeOpacity='0.35' strokeWidth='1.4' />
+        </g>
+
+        <text
+          x='356'
+          y='116'
+          textAnchor='middle'
+          fontSize='11'
+          fill='currentColor'
+          fillOpacity='0.55'
+          fontFamily='var(--font-mono, monospace)'
+          letterSpacing='0.08em'
+        >
+          {(displayName || 'AI ROUTERS').toUpperCase()}
         </text>
 
-        {/* Center AxonHub mark */}
-        <AxonHubLogo x='346' y='166' width='28' height='28' className='size-[28px] text-[#F3EEE3] [--logo-accent:#D4B98A]' />
+        <AxonHubLogo x='342' y='161' width='28' height='28' className='text-foreground size-[28px]' />
 
-        {/* Left source badges (no fade) */}
-        <g>
-          {/* Deepseek */}
-          <rect x='70' y='98' rx='10' ry='10' width='120' height='44' fill='rgba(255,255,255,0.06)' stroke='rgba(255,255,255,0.18)' />
-          <text x='130' y='125' textAnchor='middle' fontSize='16' fill='#e2e8f0' fontFamily='ui-sans-serif, system-ui'>
-            Deepseek
-          </text>
-
-          {/* OpenAI */}
-          <rect x='70' y='168' rx='10' ry='10' width='120' height='44' fill='rgba(255,255,255,0.06)' stroke='rgba(255,255,255,0.18)' />
-          <text x='130' y='195' textAnchor='middle' fontSize='16' fill='#e2e8f0' fontFamily='ui-sans-serif, system-ui'>
-            OpenAI
-          </text>
-
-          {/* Anthropic */}
-          <rect x='70' y='238' rx='10' ry='10' width='120' height='44' fill='rgba(255,255,255,0.06)' stroke='rgba(255,255,255,0.18)' />
-          <text x='130' y='265' textAnchor='middle' fontSize='16' fill='#e2e8f0' fontFamily='ui-sans-serif, system-ui'>
-            Anthropic
-          </text>
+        {/* Left upstream providers */}
+        <g fontFamily='var(--font-mono, monospace)' fontSize='12.5'>
+          {[
+            { y: 92, label: 'OpenAI' },
+            { y: 155, label: 'Anthropic' },
+            { y: 218, label: 'Gemini / DS' },
+          ].map((item) => (
+            <g key={item.label}>
+              <rect
+                x='68'
+                y={item.y}
+                rx='6'
+                ry='6'
+                width='126'
+                height='40'
+                fill='var(--card)'
+                stroke='currentColor'
+                strokeOpacity='0.16'
+                strokeWidth='1.2'
+              />
+              <circle cx='84' cy={item.y + 20} r='3' fill='#10b981' />
+              <text x='138' y={item.y + 24} textAnchor='middle' fill='currentColor' fillOpacity='0.88'>
+                {item.label}
+              </text>
+            </g>
+          ))}
         </g>
 
-        {/* Connectors from left to center */}
-        <path
-          d='M190 120 C 240 120, 280 144, 328 164'
-          fill='none'
-          stroke='#cbd5e1'
-          strokeOpacity='0.7'
-          strokeWidth='1.5'
-          className='ar-dash'
-        />
-        <path
-          d='M190 190 C 240 190, 280 184, 328 184'
-          fill='none'
-          stroke='#cbd5e1'
-          strokeOpacity='0.7'
-          strokeWidth='1.5'
-          className='ar-dash'
-        />
-        <path
-          d='M190 260 C 240 260, 280 216, 328 196'
-          fill='none'
-          stroke='#cbd5e1'
-          strokeOpacity='0.7'
-          strokeWidth='1.5'
-          className='ar-dash'
-        />
+        {/* Connectors: upstreams -> router */}
+        <path d='M194 112 C 242 112, 276 142, 326 164' fill='none' stroke='currentColor' strokeOpacity='0.35' strokeWidth='1.4' className='ar-dash' />
+        <path d='M194 175 C 242 175, 276 175, 326 175' fill='none' stroke='#0070f3' strokeOpacity='0.75' strokeWidth='1.6' className='ar-dash' />
+        <path d='M194 238 C 242 238, 276 208, 326 186' fill='none' stroke='currentColor' strokeOpacity='0.35' strokeWidth='1.4' className='ar-dash' />
 
-        {/* Right consumer nodes (aligned vertically with wider spacing) */}
-        <g>
-          {/* top */}
-          <circle cx='588' cy='110' r='18' fill='rgba(255,255,255,0.06)' stroke='rgba(255,255,255,0.18)' />
-          <path
-            d='M588 104 a5 5 0 1 0 0.0001 0 M578 120 c0-5 20-5 20 0'
-            fill='none'
-            stroke='#cbd5e1'
-            strokeWidth='1.2'
-            strokeLinecap='round'
-          />
-          {/* middle */}
-          <circle cx='588' cy='180' r='18' fill='rgba(255,255,255,0.06)' stroke='rgba(255,255,255,0.18)' />
-          <path
-            d='M588 174 a5 5 0 1 0 0.0001 0 M578 190 c0-5 20-5 20 0'
-            fill='none'
-            stroke='#cbd5e1'
-            strokeWidth='1.2'
-            strokeLinecap='round'
-          />
-          {/* bottom */}
-          <circle cx='588' cy='250' r='18' fill='rgba(255,255,255,0.06)' stroke='rgba(255,255,255,0.18)' />
-          <path
-            d='M588 244 a5 5 0 1 0 0.0001 0 M578 260 c0-5 20-5 20 0'
-            fill='none'
-            stroke='#cbd5e1'
-            strokeWidth='1.2'
-            strokeLinecap='round'
-          />
+        {/* Right developer clients */}
+        <g fontFamily='var(--font-mono, monospace)' fontSize='11.5'>
+          {[
+            { y: 92, label: 'Claude Code' },
+            { y: 155, label: 'Codex CLI' },
+            { y: 218, label: 'OpenAI SDK' },
+          ].map((client) => (
+            <g key={client.label}>
+              <rect
+                x='492'
+                y={client.y}
+                rx='6'
+                ry='6'
+                width='104'
+                height='40'
+                fill='var(--card)'
+                stroke='currentColor'
+                strokeOpacity='0.16'
+                strokeWidth='1.2'
+              />
+              <text x='544' y={client.y + 24} textAnchor='middle' fill='currentColor' fillOpacity='0.82'>
+                {client.label}
+              </text>
+            </g>
+          ))}
         </g>
 
-        {/* Connectors from center to consumers */}
-        <path
-          d='M392 180 C 436 180, 470 180, 568 180'
-          fill='none'
-          stroke='#cbd5e1'
-          strokeOpacity='0.75'
-          strokeWidth='1.6'
-          className='ar-dash'
-          markerEnd='url(#arrow)'
-        />
-        <path
-          d='M392 176 C 440 152, 520 128, 568 110'
-          fill='none'
-          stroke='#cbd5e1'
-          strokeOpacity='0.35'
-          strokeWidth='1.3'
-          className='ar-dash'
-          markerEnd='url(#arrow)'
-        />
-        <path
-          d='M392 184 C 440 208, 520 232, 568 250'
-          fill='none'
-          stroke='#cbd5e1'
-          strokeOpacity='0.35'
-          strokeWidth='1.3'
-          className='ar-dash'
-          markerEnd='url(#arrow)'
-        />
+        {/* Connectors: router -> clients */}
+        <path d='M386 168 C 430 146, 456 122, 488 112' fill='none' stroke='currentColor' strokeOpacity='0.35' strokeWidth='1.3' className='ar-dash' markerEnd='url(#ar-arrow)' />
+        <path d='M386 175 C 430 175, 456 175, 488 175' fill='none' stroke='#0070f3' strokeOpacity='0.75' strokeWidth='1.6' className='ar-dash' markerEnd='url(#ar-arrow)' />
+        <path d='M386 182 C 430 204, 456 228, 488 238' fill='none' stroke='currentColor' strokeOpacity='0.35' strokeWidth='1.3' className='ar-dash' markerEnd='url(#ar-arrow)' />
       </svg>
     </div>
   );

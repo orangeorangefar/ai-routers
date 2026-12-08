@@ -16,6 +16,7 @@ import (
 	"go.uber.org/fx"
 	"go.uber.org/zap/zapcore"
 
+	"github.com/looplj/axonhub/internal/commercial"
 	"github.com/looplj/axonhub/internal/log"
 	"github.com/looplj/axonhub/internal/metrics"
 	"github.com/looplj/axonhub/internal/pkg/xcache"
@@ -36,6 +37,7 @@ type Config struct {
 	Cache            xcache.Config       `conf:"cache" yaml:"cache" json:"cache"`
 	ProviderQuota    providerQuotaConfig `conf:"provider_quota" yaml:"provider_quota" json:"provider_quota"`
 	OIDC             biz.OIDCConfig      `conf:"oidc" yaml:"oidc" json:"oidc"`
+	Commercial       commercial.Config   `conf:"commercial" yaml:"commercial" json:"commercial"`
 	DisableSSLVerify bool                `name:"disable_ssl_verify" yaml:"-" json:"-"`
 	AllowNoAuth      bool                `name:"allow_no_auth" yaml:"-" json:"-"`
 	APIKeyPrefix     string              `name:"api_key_prefix" yaml:"-" json:"-"`
@@ -401,6 +403,35 @@ func setDefaults(v *viper.Viper) {
 
 	// OIDC defaults
 	v.SetDefault("oidc.providers", []biz.OIDCProvider{})
+
+	// Commercial extension defaults
+	cd := commercial.DefaultConfig()
+	v.SetDefault("commercial.enabled", cd.Enabled)
+	v.SetDefault("commercial.brand_name", cd.BrandName)
+	v.SetDefault("commercial.brand_name_zh", cd.BrandNameZh)
+	v.SetDefault("commercial.brand_tagline", cd.BrandTagline)
+	v.SetDefault("commercial.brand_tagline_zh", cd.BrandTaglineZh)
+	v.SetDefault("commercial.brand_description", cd.BrandDescription)
+	v.SetDefault("commercial.brand_description_zh", cd.BrandDescriptionZh)
+	v.SetDefault("commercial.brand_logo_url", cd.BrandLogoURL)
+	v.SetDefault("commercial.support_email", cd.SupportEmail)
+	v.SetDefault("commercial.docs_url", cd.DocsURL)
+	v.SetDefault("commercial.public_api_base_url", cd.PublicAPIBaseURL)
+	v.SetDefault("commercial.allow_self_registration", cd.AllowSelfRegistration)
+	v.SetDefault("commercial.enforce_billing", cd.EnforceBilling)
+	v.SetDefault("commercial.enforce_for_owners", cd.EnforceForOwners)
+	v.SetDefault("commercial.default_currency", cd.DefaultCurrency)
+	v.SetDefault("commercial.cny_per_usd", cd.CNYPerUSD)
+	v.SetDefault("commercial.sell_price_multiplier", cd.SellPriceMultiplier)
+	v.SetDefault("commercial.fallback_per_1k_micro_usd", cd.FallbackPer1KMicroUSD)
+	v.SetDefault("commercial.welcome_credit_micro_usd", cd.WelcomeCreditMicroUSD)
+	v.SetDefault("commercial.min_reserve_micro_usd", cd.MinReserveMicroUSD)
+	v.SetDefault("commercial.inflight_ttl", cd.InflightTTL.String())
+	v.SetDefault("commercial.invite_rebate_enabled", cd.InviteRebateEnabled)
+	v.SetDefault("commercial.invite_rebate_mode", cd.InviteRebateMode)
+	v.SetDefault("commercial.invite_rebate_percent", cd.InviteRebatePercent)
+	v.SetDefault("commercial.invite_rebate_fixed_micro_usd", cd.InviteRebateFixed)
+	v.SetDefault("commercial.enable_sandbox_payment", cd.EnableSandboxPayment)
 }
 
 // parseLogLevel converts a string log level to zapcore.Level.

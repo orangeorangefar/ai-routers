@@ -104,6 +104,120 @@
 
 /* ===== COLOR SCHEMES ===== */
 
+/* Vercel Geist Color Scheme (AI Routers Default) */
+.vercel {
+  --logo-accent: #0070f3;
+  --background: #fafafa;
+  --foreground: #171717;
+  --card: #ffffff;
+  --card-foreground: #171717;
+  --popover: #ffffff;
+  --popover-foreground: #171717;
+  --primary: #171717;
+  --primary-foreground: #ffffff;
+  --secondary: #f5f5f5;
+  --secondary-foreground: #171717;
+  --muted: #f5f5f5;
+  --muted-foreground: #666666;
+  --accent: #f0f0f0;
+  --accent-foreground: #171717;
+  --destructive: #ee0000;
+  --destructive-foreground: #ffffff;
+  --border: #ebebeb;
+  --input: #e5e5e5;
+  --ring: #171717;
+  --chart-1: #171717;
+  --chart-2: #0070f3;
+  --chart-3: #00a896;
+  --chart-4: #7928ca;
+  --chart-5: #f5a623;
+  --chart-6: #ff0080;
+
+  --sidebar: #ffffff;
+  --sidebar-foreground: #171717;
+  --sidebar-primary: #171717;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #f5f5f5;
+  --sidebar-accent-foreground: #171717;
+  --sidebar-border: #ebebeb;
+  --sidebar-ring: #171717;
+
+  --font-sans: 'Geist', 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-serif: 'Source Serif 4', ui-serif, Georgia, serif;
+  --font-mono: 'Geist Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --radius: 0.375rem; /* 6px --geist-radius */
+
+  /* Vercel Stacked Subtle Elevation */
+  --shadow-2xs: 0 0 0 1px rgba(0, 0, 0, 0.06);
+  --shadow-xs: 0 1px 1px rgba(0, 0, 0, 0.02), 0 2px 2px rgba(0, 0, 0, 0.04);
+  --shadow-sm: 0 2px 2px rgba(0, 0, 0, 0.04), 0 8px 8px -8px rgba(0, 0, 0, 0.04);
+  --shadow: 0 2px 2px rgba(0, 0, 0, 0.04), 0 8px 16px -4px rgba(0, 0, 0, 0.04);
+  --shadow-md: 0 2px 2px rgba(0, 0, 0, 0.04), 0 8px 16px -4px rgba(0, 0, 0, 0.06);
+  --shadow-lg: 0 1px 1px rgba(0, 0, 0, 0.02), 0 8px 16px -4px rgba(0, 0, 0, 0.06), 0 24px 32px -8px rgba(0, 0, 0, 0.08);
+  --shadow-xl: 0 8px 16px -4px rgba(0, 0, 0, 0.06), 0 24px 32px -8px rgba(0, 0, 0, 0.08);
+  --shadow-2xl: 0 12px 24px -6px rgba(0, 0, 0, 0.1), 0 24px 48px -12px rgba(0, 0, 0, 0.12);
+
+  --table-background: #ffffff;
+  --table-border: #ebebeb;
+  --table-header: #fafafa;
+}
+
+.dark.vercel {
+  --logo-accent: #50e3c2;
+  --background: #000000;
+  --foreground: #ededed;
+  --card: #0a0a0a;
+  --card-foreground: #ededed;
+  --popover: #0a0a0a;
+  --popover-foreground: #ededed;
+  --primary: #ededed;
+  --primary-foreground: #0a0a0a;
+  --secondary: #141414;
+  --secondary-foreground: #ededed;
+  --muted: #141414;
+  --muted-foreground: #888888;
+  --accent: #1a1a1a;
+  --accent-foreground: #ededed;
+  --destructive: #ff4d4d;
+  --destructive-foreground: #ffffff;
+  --border: #262626;
+  --input: #262626;
+  --ring: #ededed;
+  --chart-1: #ededed;
+  --chart-2: #3291ff;
+  --chart-3: #50e3c2;
+  --chart-4: #a855f7;
+  --chart-5: #f5a623;
+  --chart-6: #ff0080;
+
+  --sidebar: #000000;
+  --sidebar-foreground: #ededed;
+  --sidebar-primary: #ededed;
+  --sidebar-primary-foreground: #0a0a0a;
+  --sidebar-accent: #141414;
+  --sidebar-accent-foreground: #ededed;
+  --sidebar-border: #1f1f1f;
+  --sidebar-ring: #ededed;
+
+  --font-sans: 'Geist', 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-serif: 'Source Serif 4', ui-serif, Georgia, serif;
+  --font-mono: 'Geist Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --radius: 0.375rem;
+
+  --shadow-2xs: 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --shadow-sm: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 12px rgba(0, 0, 0, 0.5);
+  --shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 8px 24px rgba(0, 0, 0, 0.6);
+  --shadow-md: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 8px 24px rgba(0, 0, 0, 0.65);
+  --shadow-lg: 0 0 0 1px rgba(255, 255, 255, 0.12), 0 16px 32px rgba(0, 0, 0, 0.7);
+  --shadow-xl: 0 0 0 1px rgba(255, 255, 255, 0.12), 0 24px 48px rgba(0, 0, 0, 0.8);
+  --shadow-2xl: 0 0 0 1px rgba(255, 255, 255, 0.14), 0 32px 64px rgba(0, 0, 0, 0.85);
+
+  --table-background: #0a0a0a;
+  --table-border: #1f1f1f;
+  --table-header: #111111;
+}
+
 .claude {
   --background: #f0f0ef;
   --foreground: #292524;
@@ -1500,6 +1614,117 @@
 
 .dark [data-slot='sidebar-group-label'] {
   color: var(--muted-foreground);
+}
+
+/* ===== VERCEL GEIST ARCHITECTURAL OVERRIDES ===== */
+html {
+  scroll-behavior: smooth;
+}
+
+.vercel ::selection {
+  background-color: #171717;
+  color: #f2f2f2;
+}
+
+.dark.vercel ::selection {
+  background-color: #ededed;
+  color: #0a0a0a;
+}
+
+.vercel [data-slot='sidebar-container'] {
+  background: var(--sidebar);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-radius: 0 !important;
+  border-right: 1px solid var(--sidebar-border) !important;
+  box-shadow: none !important;
+  opacity: 1 !important;
+}
+
+.vercel [data-slot='sidebar-inner'] {
+  background: var(--sidebar);
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+.vercel [data-slot='sidebar-menu-button'],
+.vercel [data-slot='sidebar-menu-sub-button'] {
+  height: 2.125rem;
+  border-radius: 6px;
+  font-size: 0.875rem;
+  letter-spacing: -0.01em;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.vercel [data-slot='sidebar-menu-button'][data-active='true'],
+.vercel [data-slot='sidebar-menu-sub-button'][data-active='true'] {
+  background: var(--sidebar-accent);
+  color: var(--foreground);
+  font-weight: 500;
+  box-shadow: inset 2px 0 0 0 var(--primary);
+}
+
+.vercel [data-slot='sidebar-group-label'] {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted-foreground);
+}
+
+/* Vercel Hero-Scale Atmospheric Mesh Gradient (Hero Scale Only) */
+.vercel-mesh-hero {
+  background:
+    radial-gradient(62% 58% at 18% 22%, rgba(0, 124, 240, 0.22), transparent 72%),
+    radial-gradient(54% 52% at 50% 18%, rgba(0, 223, 216, 0.16), transparent 68%),
+    radial-gradient(58% 54% at 82% 24%, rgba(255, 0, 128, 0.18), transparent 70%),
+    radial-gradient(48% 50% at 68% 62%, rgba(121, 40, 202, 0.14), transparent 70%),
+    radial-gradient(50% 48% at 32% 68%, rgba(249, 203, 40, 0.16), transparent 72%),
+    radial-gradient(44% 44% at 86% 68%, rgba(255, 77, 77, 0.14), transparent 70%);
+}
+
+.dark .vercel-mesh-hero {
+  background:
+    radial-gradient(62% 58% at 18% 22%, rgba(0, 124, 240, 0.28), transparent 72%),
+    radial-gradient(54% 52% at 50% 18%, rgba(0, 223, 216, 0.18), transparent 68%),
+    radial-gradient(58% 54% at 82% 24%, rgba(255, 0, 128, 0.22), transparent 70%),
+    radial-gradient(48% 50% at 68% 62%, rgba(121, 40, 202, 0.22), transparent 70%),
+    radial-gradient(50% 48% at 32% 68%, rgba(249, 203, 40, 0.14), transparent 72%),
+    radial-gradient(44% 44% at 86% 68%, rgba(255, 77, 77, 0.16), transparent 70%);
+}
+
+.vercel-grid-pattern {
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--border) 65%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--border) 65%, transparent) 1px, transparent 1px);
+  background-size: 64px 64px;
+}
+
+.vercel-display-xl {
+  font-weight: 600;
+  letter-spacing: -0.045em;
+  line-height: 1.04;
+  text-wrap: balance;
+}
+
+.vercel-display-lg {
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  line-height: 1.15;
+  text-wrap: balance;
+}
+
+.vercel-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-xs);
+  transition: border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
+}
+
+.vercel-card-interactive:hover {
+  border-color: color-mix(in srgb, var(--foreground) 22%, var(--border));
+  box-shadow: var(--shadow-sm);
 }
 
 @layer utilities {

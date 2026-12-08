@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"go.uber.org/fx"
 
+	"github.com/looplj/axonhub/internal/commercial"
 	"github.com/looplj/axonhub/internal/log"
 	"github.com/looplj/axonhub/internal/server/api"
 	"github.com/looplj/axonhub/internal/server/backup"
@@ -141,6 +142,7 @@ func Run(opts ...fx.Option) {
 			backup.Module,
 			video_storage.Module,
 			api.Module,
+			commercial.Module,
 			fx.Provide(fx.Annotate(func(cfg Config) string { return cfg.PublicURL }, fx.ResultTags(`name:"public_url"`))),
 			fx.Provide(func(cfg Config) safeguards.Config { return cfg.Safeguards }),
 			fx.Provide(func(cfg Config) realtime.Config { return cfg.Realtime }),
@@ -155,8 +157,11 @@ func Run(opts ...fx.Option) {
 				tracing.SetupLogger(log.GetGlobalLogger())
 				slog.SetDefault(log.GetGlobalLogger().AsSlog())
 			}),
-			fx.Invoke(func(usageLogSvc *biz.UsageLogService) {
+			fx.Invoke(func(usageLogSvc *biz.UsageLogService, commercialSvc *commercial.Service) {
 				usageLogSvc.OnUsageLogCreated = gql.InvalidateAllTimeTokenStatsCache
+				if commercialSvc != nil {
+					usageLogSvc.OnUsageLogRecorded = commercialSvc.HandleUsageLogRecorded
+				}
 			}),
 			fx.Invoke(func(cfg Config) {
 				if cfg.Dashboard.AllTimeTokenStatsSoftTTL > 0 && cfg.Dashboard.AllTimeTokenStatsHardTTL > 0 {

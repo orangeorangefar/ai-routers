@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 
 type Theme = 'dark' | 'light' | 'system';
-type ColorScheme = 'blue' | 'green' | 'purple' | 'orange' | 'red' | 'black' | 'cream' | 'claude' | 'starry';
+type ColorScheme = 'vercel' | 'blue' | 'green' | 'purple' | 'orange' | 'red' | 'black' | 'cream' | 'claude' | 'starry';
 
 type ThemeProviderProps = {
   children: React.ReactNode;
@@ -20,7 +20,7 @@ type ThemeProviderState = {
 
 const initialState: ThemeProviderState = {
   theme: 'system',
-  colorScheme: 'blue',
+  colorScheme: 'vercel',
   setTheme: () => null,
   setColorScheme: () => null,
 };
@@ -30,9 +30,9 @@ const ThemeProviderContext = createContext<ThemeProviderState>(initialState);
 export function ThemeProvider({
   children,
   defaultTheme = 'system',
-  defaultColorScheme = 'claude',
-  storageKey = 'axonhub-ui-theme',
-  colorSchemeStorageKey = 'axonhub-ui-color-scheme',
+  defaultColorScheme = 'vercel',
+  storageKey = 'airouters-ui-theme',
+  colorSchemeStorageKey = 'airouters-ui-color-scheme',
   ...props
 }: ThemeProviderProps) {
   const [theme, _setTheme] = useState<Theme>(() => (localStorage.getItem(storageKey) as Theme) || defaultTheme);
@@ -46,7 +46,7 @@ export function ThemeProvider({
 
     const applyTheme = (theme: Theme, colorScheme: ColorScheme) => {
       // Remove existing theme and color scheme classes
-      root.classList.remove('light', 'dark', 'blue', 'green', 'purple', 'orange', 'red', 'black', 'cream', 'claude', 'starry');
+      root.classList.remove('light', 'dark', 'vercel', 'blue', 'green', 'purple', 'orange', 'red', 'black', 'cream', 'claude', 'starry');
 
       const systemTheme = mediaQuery.matches ? 'dark' : 'light';
       const effectiveTheme = theme === 'system' ? systemTheme : theme;

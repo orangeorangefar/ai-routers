@@ -1,0 +1,184 @@
+// 职责: 实现 Stripe Checkout Session 下单与 Stripe-Signature HMAC-SHA256 Webhook 验签。
+// 关联文件:
+//   internal/commercial/payment/provider.go
+//   internal/commercial/service.go
+
+package payment
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const defaultStripeAPIBase = "https://api.stripe.com"
+
+type StripeProvider struct {
+	SecretKey     string
+	WebhookSecret string
+	APIBaseURL    string
+	HTTPClient    *http.Client
+}
+
+func (p *StripeProvider) Name() string { return "stripe" }
+
+func (p *StripeProvider) CreateCheckout(ctx context.Context, req CheckoutRequest) (*CheckoutResult, error) {
+	if strings.TrimSpace(p.SecretKey) == "" {
+		return nil, errors.New("stripe secret key is not configured")
+	}
+
+	form := url.Values{}
+	form.Set("mode", "payment")
+	form.Set("client_reference_id", req.OrderNo)
+	form.Set("metadata[order_no]", req.OrderNo)
+	form.Set("success_url", req.ReturnURL)
+	form.Set("cancel_url", req.ReturnURL)
+	form.Set("line_items[0][quantity]", "1")
+	form.Set("line_items[0][price_data][currency]", "usd")
+	form.Set("line_items[0][price_data][unit_amount]", strconv.FormatInt(req.AmountUSDCents, 10))
+	form.Set("line_items[0][price_data][product_data][name]", req.Subject)
+
+	base := strings.TrimRight(strings.TrimSpace(p.APIBaseURL), "/")
+	if base == "" {
+		base = defaultStripeAPIBase
+	}
+
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/checkout/sessions", strings.NewReader(form.Encode()))
+	if err != nil {
+		return nil, err
+	}
+	httpReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	httpReq.Header.Set("Authorization", "Bearer "+p.SecretKey)
+
+	client := p.HTTPClient
+	if client == nil {
+		client = &http.Client{Timeout: 15 * time.Second}
+	}
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		return nil, fmt.Errorf("stripe create checkout session: %w", err)
+	}
+	defer resp.Body.Close()
+
+	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("stripe api status %d: %s", resp.StatusCode, string(respBody))
+	}
+
+	var parsed struct {
+		ID  string `json:"id"`
+		URL string `json:"url"`
+	}
+	if err := json.Unmarshal(respBody, &parsed); err != nil {
+		return nil, fmt.Errorf("decode stripe session: %w", err)
+	}
+	return &CheckoutResult{
+		PayURL:          parsed.URL,
+		ProviderTradeNo: parsed.ID,
+	}, nil
+}
+
+// ComputeStripeSignature builds a Stripe v1 HMAC-SHA256 signature for timestamp + "." + payload.
+func ComputeStripeSignature(timestamp int64, payload []byte, secret string) string {
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(strconv.FormatInt(timestamp, 10)))
+	mac.Write([]byte("."))
+	mac.Write(payload)
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// VerifyStripeSignature validates the Stripe-Signature header within a 5-minute replay tolerance.
+func VerifyStripeSignature(header string, payload []byte, secret string, now time.Time) error {
+	if strings.TrimSpace(secret) == "" {
+		return errors.New("stripe webhook secret not configured")
+	}
+	var ts int64
+	var sigs []string
+	for _, part := range strings.Split(header, ",") {
+		kv := strings.SplitN(strings.TrimSpace(part), "=", 2)
+		if len(kv) != 2 {
+			continue
+		}
+		switch kv[0] {
+		case "t":
+			if parsed, err := strconv.ParseInt(kv[1], 10, 64); err == nil {
+				ts = parsed
+			}
+		case "v1":
+			sigs = append(sigs, kv[1])
+		}
+	}
+	if ts == 0 || len(sigs) == 0 {
+		return errors.New("malformed Stripe-Signature header")
+	}
+	if math.Abs(float64(now.Unix()-ts)) > 300 {
+		return errors.New("stripe webhook timestamp outside tolerance window")
+	}
+	expected := ComputeStripeSignature(ts, payload, secret)
+	for _, s := range sigs {
+		if hmac.Equal([]byte(strings.ToLower(s)), []byte(expected)) {
+			return nil
+		}
+	}
+	return errors.New("invalid stripe webhook signature")
+}
+
+func (p *StripeProvider) VerifyNotify(r *http.Request, body []byte) (*NotifyResult, error) {
+	if err := VerifyStripeSignature(r.Header.Get("Stripe-Signature"), body, p.WebhookSecret, time.Now()); err != nil {
+		return nil, err
+	}
+	var evt struct {
+		Type string `json:"type"`
+		Data struct {
+			Object struct {
+				ID                string            `json:"id"`
+				ClientReferenceID string            `json:"client_reference_id"`
+				PaymentStatus     string            `json:"payment_status"`
+				AmountTotal       int64             `json:"amount_total"`
+				Currency          string            `json:"currency"`
+				Metadata          map[string]string `json:"metadata"`
+			} `json:"object"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &evt); err != nil {
+		return nil, fmt.Errorf("parse stripe webhook event: %w", err)
+	}
+	orderNo := strings.TrimSpace(evt.Data.Object.Metadata["order_no"])
+	if orderNo == "" {
+		orderNo = strings.TrimSpace(evt.Data.Object.ClientReferenceID)
+	}
+	if orderNo == "" {
+		return nil, errors.New("missing order_no in stripe checkout event")
+	}
+	paid := evt.Type == "checkout.session.completed" && evt.Data.Object.PaymentStatus == "paid"
+	currency := strings.ToUpper(strings.TrimSpace(evt.Data.Object.Currency))
+	if paid {
+		if evt.Data.Object.AmountTotal <= 0 {
+			return nil, errors.New("missing or non-positive amount_total in stripe checkout event")
+		}
+		if currency == "" {
+			return nil, errors.New("missing currency in stripe checkout event")
+		}
+	}
+	return &NotifyResult{
+		OrderNo:         orderNo,
+		ProviderTradeNo: evt.Data.Object.ID,
+		Paid:            paid,
+		PaidAmountCents: evt.Data.Object.AmountTotal,
+		Currency:        currency,
+		VerifyAmount:    paid,
+		AckBody:         `{"received":true}`,
+		AckContentType:  "application/json",
+	}, nil
+}

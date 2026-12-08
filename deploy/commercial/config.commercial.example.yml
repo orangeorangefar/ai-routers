@@ -1,0 +1,75 @@
+# Production Commercial AI API Gateway Configuration
+# Copy to deploy/commercial/config.commercial.yml and customize before deploying.
+
+server:
+  port: 8090
+  host: "0.0.0.0"
+  name: "AI Routers"
+  public_url: "https://api.example.com"
+  trusted_proxies:
+    - "127.0.0.1"
+    - "10.0.0.0/8"
+    - "172.16.0.0/12"
+    - "192.168.0.0/16"
+  llm_request_timeout: "5m"
+  llm_stream_request_timeout: "10m"
+  llm_stream_idle_timeout: "2m"
+  sse_keep_alive:
+    enabled: true
+    interval: "15s"
+  api:
+    auth:
+      allow_no_auth: false
+      key_prefix: "ar"
+
+db:
+  dialect: "postgres"
+  # Overridden by AXONHUB_DB_DSN in docker-compose.prod.yml
+  dsn: "postgres://airouters:change_me@postgres:5432/airouters?sslmode=disable"
+  max_open_conns: 50
+  max_idle_conns: 20
+  conn_max_lifetime: "30m"
+  conn_max_idle_time: "10m"
+
+cache:
+  # Two-level (local memory + Redis) enables distributed rate limiting & Redis Lua atomic inflight reservation
+  mode: "two-level"
+  default_expiration: "5m"
+  cleanup_interval: "10m"
+  redis:
+    addrs:
+      - "redis:6379"
+
+metrics:
+  enabled: true
+
+log:
+  name: "ai-routers"
+  level: "info"
+  encoding: "json"
+  output: "stdio"
+
+commercial:
+  enabled: true
+  brand_name: "AI Routers"
+  brand_name_zh: "AI Routers"
+  brand_tagline: "Route every AI model on one unified cloud."
+  brand_tagline_zh: "统一路由全球大模型，毫秒级生产交付。"
+  support_email: "support@airouters.dev"
+  public_api_base_url: "https://api.example.com"
+  allow_self_registration: true
+  enforce_billing: true
+  enforce_for_owners: false
+  default_currency: "CNY"
+  cny_per_usd: 7.2
+  sell_price_multiplier: 1.2
+  fallback_per_1k_micro_usd: 1000
+  welcome_credit_micro_usd: 1000000
+  min_reserve_micro_usd: 10000
+  inflight_ttl: "5m"
+  register_rate_limit_per_hour: 5
+  invite_rebate_enabled: true
+  invite_rebate_mode: "percent"
+  invite_rebate_percent: 10.0
+  # ALWAYS keep false in production!
+  enable_sandbox_payment: false

@@ -4,6 +4,7 @@ import {
   IconAi,
   IconBaselineDensityMedium,
   IconChartBar,
+  IconCoin,
   IconDatabase,
   IconDatabaseCog,
   IconFlask,
@@ -20,6 +21,7 @@ import {
   IconShield,
   IconUserShield,
   IconUsers,
+  IconWallet,
 } from '@tabler/icons-react';
 
 // Structural definition of the navigation. It intentionally contains no
@@ -90,6 +92,11 @@ export const NAV_MODULE_DEFS: NavModuleDef[] = [
         ],
       },
       {
+        id: 'commercial-admin',
+        titleKey: 'commercial.nav.group',
+        items: [{ titleKey: 'commercial.nav.ops', url: '/commercial', icon: IconCoin }],
+      },
+      {
         id: 'settings',
         titleKey: 'sidebar.groups.settings',
         items: [
@@ -124,6 +131,11 @@ export const NAV_MODULE_DEFS: NavModuleDef[] = [
           { titleKey: 'sidebar.items.threads', url: '/project/threads', icon: IconBaselineDensityMedium },
           { titleKey: 'sidebar.items.usageStats', url: '/project/usage-stats', icon: IconChartBar },
         ],
+      },
+      {
+        id: 'billing',
+        titleKey: 'commercial.nav.group',
+        items: [{ titleKey: 'commercial.nav.billing', url: '/billing', icon: IconWallet }],
       },
       {
         id: 'members',
@@ -180,7 +192,7 @@ function matchesPath(path: string, prefix: string): boolean {
 export function resolveNavModule(pathname: string): NavModuleId | null {
   const path = pathname.split(/[?#]/)[0].replace(/\/+$/, '') || '/';
 
-  if (matchesPath(path, '/project')) {
+  if (matchesPath(path, '/project') || matchesPath(path, '/billing')) {
     return 'project';
   }
   if (matchesPath(path, '/plugins')) {

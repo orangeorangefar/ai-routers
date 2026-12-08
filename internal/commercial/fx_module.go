@@ -1,0 +1,126 @@
+// 职责: 定义商业化扩展的 Uber Fx 依赖注入模块，自动初始化独立账务存储、Redis/内存预扣引擎、默认套餐和生命周期钩子。
+// 关联文件:
+//   internal/commercial/store.go
+//   internal/commercial/reservation.go
+//   internal/commercial/service.go
+//   internal/commercial/handlers.go
+//   internal/server/server.go
+
+package commercial
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"go.uber.org/fx"
+
+	"github.com/looplj/axonhub/internal/ent"
+	"github.com/looplj/axonhub/internal/log"
+	"github.com/looplj/axonhub/internal/pkg/xcache"
+	"github.com/looplj/axonhub/internal/pkg/xredis"
+	"github.com/looplj/axonhub/internal/server/biz"
+	"github.com/looplj/axonhub/internal/server/db"
+)
+
+type ModuleParams struct {
+	fx.In
+
+	Lifecycle      fx.Lifecycle
+	Config         Config
+	DBConfig       db.Config
+	CacheConfig    xcache.Config
+	EntClient      *ent.Client
+	AuthService    *biz.AuthService
+	ProjectService *biz.ProjectService
+	SystemService  *biz.SystemService
+	PublicURL      string `name:"public_url" optional:"true"`
+}
+
+func provideCommercialStore(params ModuleParams) (*Store, error) {
+	dialectName, sqlDB, err := db.OpenSQLDB(params.DBConfig)
+	if err != nil {
+		return nil, err
+	}
+	if normalizeDialect(dialectName) == "sqlite3" {
+		// Serialize SQLite writes inside the commercial store pool to eliminate SQLITE_BUSY contention.
+		sqlDB.SetMaxOpenConns(1)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	store, err := NewStore(ctx, sqlDB, dialectName)
+	if err != nil {
+		_ = sqlDB.Close()
+		return nil, err
+	}
+	if err := store.SeedDefaultPlans(ctx); err != nil {
+		log.Warn(ctx, "failed to seed default commercial plans", log.Cause(err))
+	}
+
+	params.Lifecycle.Append(fx.Hook{
+		OnStop: func(_ context.Context) error {
+			return sqlDB.Close()
+		},
+	})
+	return store, nil
+}
+
+type runtimeBackends struct {
+	Reservations ReservationStore
+	RateLimiter  RateLimiter
+}
+
+func provideRuntimeBackends(lc fx.Lifecycle, cacheCfg xcache.Config) runtimeBackends {
+	mode := strings.ToLower(strings.TrimSpace(cacheCfg.Mode))
+	hasRedis := mode == xcache.ModeRedis || mode == xcache.ModeTwoLevel ||
+		strings.TrimSpace(cacheCfg.Redis.URL) != "" ||
+		strings.TrimSpace(cacheCfg.Redis.Addr) != "" ||
+		len(cacheCfg.Redis.Addrs) > 0
+
+	if hasRedis {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		client, err := xredis.NewClientContext(ctx, cacheCfg.Redis)
+		if err == nil {
+			lc.Append(fx.Hook{
+				OnStop: func(_ context.Context) error {
+					return client.Close()
+				},
+			})
+			log.Info(context.Background(), "commercial inflight reservation and rate limiter initialized with Redis Lua backend")
+			return runtimeBackends{
+				Reservations: NewRedisReservationStore(client),
+				RateLimiter:  NewRedisRateLimiter(client),
+			}
+		}
+		log.Warn(context.Background(), "commercial Redis backend unavailable, falling back to in-memory backend", log.Cause(err))
+	}
+	return runtimeBackends{
+		Reservations: NewMemoryReservationStore(),
+		RateLimiter:  NewMemoryRateLimiter(),
+	}
+}
+
+func provideService(params ModuleParams, store *Store, backends runtimeBackends) *Service {
+	svc := NewService(
+		params.Config,
+		store,
+		backends.Reservations,
+		params.EntClient,
+		params.AuthService,
+		params.ProjectService,
+		params.SystemService,
+		params.PublicURL,
+	)
+	svc.SetRateLimiter(backends.RateLimiter)
+	return svc
+}
+
+var Module = fx.Module("commercial",
+	fx.Provide(provideCommercialStore),
+	fx.Provide(provideRuntimeBackends),
+	fx.Provide(provideService),
+	fx.Provide(NewHandlers),
+)
