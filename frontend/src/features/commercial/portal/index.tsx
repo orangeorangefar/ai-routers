@@ -21,9 +21,11 @@ import {
   Gauge,
   Layers,
   Lock,
+  Menu,
   Search,
   ShieldCheck,
   Terminal,
+  X,
   Zap,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -137,6 +139,7 @@ export default function CommercialPortal() {
   const [displayCurrency, setDisplayCurrency] = useState<'USD' | 'CNY'>('USD');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [previewApiKey, setPreviewApiKey] = useState('');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // Cost estimator state
   const [calcModelId, setCalcModelId] = useState('');
@@ -306,12 +309,12 @@ wire_api = "responses"`,
             </nav>
           </div>
 
-          <div className='flex items-center gap-2'>
+          <div className='flex items-center gap-1.5 sm:gap-2'>
             <LanguageSwitch />
             <ThemeSwitch />
             {hasToken ? (
               <Link to='/billing'>
-                <Button size='sm' className='h-8 rounded-md px-3 text-xs font-medium'>
+                <Button size='sm' className='h-8 rounded-md px-2.5 text-xs font-medium sm:px-3'>
                   {t('commercial.portal.openConsole')}
                   <ArrowRight className='ml-1 size-3.5' />
                 </Button>
@@ -319,21 +322,52 @@ wire_api = "responses"`,
             ) : (
               <>
                 <Link to='/sign-in'>
-                  <Button variant='outline' size='sm' className='bg-card h-8 rounded-md px-3 text-xs font-medium'>
+                  <Button variant='outline' size='sm' className='bg-card h-8 rounded-md px-2.5 text-xs font-medium sm:px-3'>
                     {t('commercial.portal.signIn')}
                   </Button>
                 </Link>
                 {brand.allow_self_registration && (
                   <Link to='/sign-up'>
-                    <Button size='sm' className='h-8 rounded-md px-3 text-xs font-medium'>
+                    <Button size='sm' className='h-8 rounded-md px-2.5 text-xs font-medium sm:px-3'>
                       {t('commercial.portal.getStarted')}
                     </Button>
                   </Link>
                 )}
               </>
             )}
+            <Button
+              type='button'
+              variant='ghost'
+              size='icon'
+              className='size-8 md:hidden'
+              aria-label='Toggle navigation'
+              onClick={() => setMobileMenuOpen((v) => !v)}
+            >
+              {mobileMenuOpen ? <X className='size-4' /> : <Menu className='size-4' />}
+            </Button>
           </div>
         </div>
+        {mobileMenuOpen && (
+          <nav className='border-border bg-background/95 border-t px-4 py-3 md:hidden'>
+            <div className='flex flex-wrap gap-2'>
+              {[
+                { href: '#architecture', label: t('commercial.portal.navArchitecture') },
+                { href: '#pricing', label: t('commercial.portal.viewPricing') },
+                { href: '#plans', label: t('commercial.portal.navPlans') },
+                { href: '#docs', label: t('commercial.portal.viewDocs') },
+              ].map((link) => (
+                <a
+                  key={link.href}
+                  href={link.href}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className='border-border bg-card text-foreground rounded-full border px-3 py-1.5 text-xs font-medium'
+                >
+                  {link.label}
+                </a>
+              ))}
+            </div>
+          </nav>
+        )}
       </header>
 
       {/* Hero Band: Architectural Grid + Multi-Stop Mesh Gradient (Hero Scale Only) */}
@@ -350,13 +384,15 @@ wire_api = "responses"`,
             <span className='text-muted-foreground/60 pointer-events-none absolute -bottom-2.5 -left-2 font-mono text-sm select-none'>+</span>
 
             {/* Hero Copy */}
-            <div className='mx-auto max-w-4xl px-6 pt-12 pb-10 text-center sm:px-10 sm:pt-16 sm:pb-12'>
-              <div className='border-border bg-background/90 text-muted-foreground mb-6 inline-flex items-center gap-2 rounded-full border px-3.5 py-1 text-xs'>
-                <span className='size-1.5 rounded-full bg-emerald-500' />
-                <span className='font-mono uppercase tracking-wider'>{t('commercial.portal.badge')}</span>
+            <div className='mx-auto max-w-5xl px-5 pt-10 pb-10 text-center sm:px-10 sm:pt-16 sm:pb-12'>
+              <div className='border-border bg-background/90 text-muted-foreground mb-6 inline-flex max-w-full flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-full border px-3.5 py-1.5 text-xs'>
+                <span className='inline-flex items-center gap-1.5 whitespace-nowrap'>
+                  <span className='size-1.5 rounded-full bg-emerald-500' />
+                  <span className='font-mono uppercase tracking-wider'>{t('commercial.portal.badge')}</span>
+                </span>
                 {brand.welcome_credit_usd > 0 && brand.allow_self_registration && (
                   <>
-                    <span className='text-border'>|</span>
+                    <span className='text-border hidden sm:inline'>|</span>
                     <span className='text-foreground font-medium'>
                       {t('commercial.auth.welcomeCreditBanner', { amount: brand.welcome_credit_usd.toFixed(2) })}
                     </span>
@@ -364,7 +400,7 @@ wire_api = "responses"`,
                 )}
               </div>
 
-              <h1 className='vercel-display-xl text-4xl sm:text-5xl lg:text-[56px]'>{tagline}</h1>
+              <h1 className='vercel-display-xl text-balance text-3xl sm:text-5xl lg:text-[52px]'>{tagline}</h1>
               <p className='text-muted-foreground mx-auto mt-6 max-w-2xl text-base leading-7 sm:text-lg'>{description}</p>
 
               {/* Marketing-Scale 100px Pill CTAs */}
@@ -412,38 +448,40 @@ wire_api = "responses"`,
 
               <div className='grid lg:grid-cols-12'>
                 {/* Left: Live Routing Topology & Telemetry */}
-                <div className='border-border flex flex-col justify-between p-6 lg:col-span-6 lg:border-r'>
-                  <div>
+                <div className='border-border flex min-w-0 flex-col justify-between p-4 sm:p-6 lg:col-span-6 lg:border-r'>
+                  <div className='min-w-0'>
                     <div className='text-muted-foreground font-mono text-[11px] uppercase tracking-wider'>
                       {t('commercial.portal.simulator.pathLabel')}
                     </div>
                     <div className='mt-4 space-y-2.5'>
-                      <div className='border-border bg-background flex items-center justify-between rounded-md border px-3.5 py-2.5'>
-                        <div className='flex items-center gap-2.5'>
-                          <span className='bg-primary text-primary-foreground rounded px-1.5 py-0.5 font-mono text-[10px]'>01</span>
-                          <span className='font-mono text-xs font-medium'>{activeSim.endpoint}</span>
+                      <div className='border-border bg-background flex min-w-0 items-center justify-between gap-2 rounded-md border px-3 py-2.5'>
+                        <div className='flex min-w-0 items-center gap-2'>
+                          <span className='bg-primary text-primary-foreground shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px]'>01</span>
+                          <span className='truncate font-mono text-xs font-medium'>{activeSim.endpoint}</span>
                         </div>
-                        <span className='text-muted-foreground font-mono text-[11px]'>{activeSim.model}</span>
+                        <span className='text-muted-foreground shrink-0 font-mono text-[11px]'>{activeSim.model}</span>
                       </div>
 
-                      <div className='border-border bg-background flex items-center justify-between rounded-md border px-3.5 py-2.5'>
-                        <div className='flex items-center gap-2.5'>
-                          <span className='rounded bg-sky-500/15 px-1.5 py-0.5 font-mono text-[10px] text-sky-600 dark:text-sky-400'>02</span>
-                          <span className='text-xs font-medium'>Adaptive Scorer + Atomic Reserve</span>
+                      <div className='border-border bg-background flex min-w-0 items-center justify-between gap-2 rounded-md border px-3 py-2.5'>
+                        <div className='flex min-w-0 items-center gap-2'>
+                          <span className='shrink-0 rounded bg-sky-500/15 px-1.5 py-0.5 font-mono text-[10px] text-sky-600 dark:text-sky-400'>02</span>
+                          <span className='truncate text-xs font-medium'>{t('commercial.portal.simulator.scorerStep')}</span>
                         </div>
-                        <span className='font-mono text-[11px] text-emerald-600 dark:text-emerald-400'>OK · 0 overdraw</span>
+                        <span className='shrink-0 font-mono text-[11px] text-emerald-600 dark:text-emerald-400'>
+                          {t('commercial.portal.simulator.okBadge')}
+                        </span>
                       </div>
 
-                      <div className='grid grid-cols-2 gap-2.5'>
-                        <div className='border-emerald-500/40 bg-emerald-500/5 rounded-md border px-3 py-2'>
+                      <div className='grid grid-cols-1 gap-2.5 sm:grid-cols-2'>
+                        <div className='border-emerald-500/40 bg-emerald-500/5 min-w-0 rounded-md border px-3 py-2'>
                           <div className='flex items-center gap-1.5 font-mono text-[10px] text-emerald-600 dark:text-emerald-400'>
                             <span className='size-1.5 rounded-full bg-emerald-500' />
-                            PRIMARY
+                            {t('commercial.portal.simulator.primary')}
                           </div>
                           <div className='mt-1 truncate font-mono text-xs font-medium'>{activeSim.primaryRegion}</div>
                         </div>
-                        <div className='border-border bg-secondary/50 rounded-md border border-dashed px-3 py-2'>
-                          <div className='text-muted-foreground font-mono text-[10px]'>HOT STANDBY</div>
+                        <div className='border-border bg-secondary/50 min-w-0 rounded-md border border-dashed px-3 py-2'>
+                          <div className='text-muted-foreground font-mono text-[10px]'>{t('commercial.portal.simulator.standby')}</div>
                           <div className='text-muted-foreground mt-1 truncate font-mono text-xs'>{activeSim.fallbackRegion}</div>
                         </div>
                       </div>
@@ -466,13 +504,13 @@ wire_api = "responses"`,
                     </div>
                     <div>
                       <div className='text-muted-foreground font-mono text-[10px] uppercase'>{t('commercial.portal.simulator.protocol')}</div>
-                      <div className='mt-1 font-mono text-xs font-medium'>{activeSim.protocol}</div>
+                      <div className='mt-1 truncate font-mono text-xs font-medium'>{activeSim.protocol}</div>
                     </div>
                   </div>
                 </div>
 
                 {/* Right: Polarity-Flipped Dark Terminal Mockup */}
-                <div className='bg-[#0a0a0a] p-6 text-zinc-100 lg:col-span-6 lg:rounded-br-xl'>
+                <div className='min-w-0 bg-[#0a0a0a] p-4 text-zinc-100 sm:p-6 lg:col-span-6 lg:rounded-br-xl'>
                   <div className='mb-4 flex items-center justify-between border-b border-zinc-800 pb-3'>
                     <div className='flex items-center gap-1.5'>
                       <span className='size-2.5 rounded-full bg-zinc-700' />
@@ -525,7 +563,7 @@ wire_api = "responses"`,
       {/* Architecture Band — Clean Hairline 2x2 Grid */}
       <section id='architecture' className='mx-auto max-w-[1360px] px-4 py-20 sm:px-6 sm:py-24'>
         <div className='max-w-2xl'>
-          <div className='text-muted-foreground font-mono text-xs tracking-wider uppercase'>ARCHITECTURE</div>
+          <div className='text-muted-foreground font-mono text-xs tracking-wider uppercase'>{t('commercial.portal.features.eyebrow')}</div>
           <h2 className='vercel-display-lg mt-2 text-3xl sm:text-4xl'>{t('commercial.portal.features.title')}</h2>
           <p className='text-muted-foreground mt-3 text-base leading-7'>{t('commercial.portal.features.subtitle')}</p>
         </div>
@@ -559,7 +597,7 @@ wire_api = "responses"`,
         <section id='plans' className='border-border bg-card border-y py-20 sm:py-24'>
           <div className='mx-auto max-w-[1360px] px-4 sm:px-6'>
             <div className='max-w-2xl'>
-              <div className='text-muted-foreground font-mono text-xs tracking-wider uppercase'>PLANS</div>
+              <div className='text-muted-foreground font-mono text-xs tracking-wider uppercase'>{t('commercial.portal.pricing.plansEyebrow')}</div>
               <h2 className='vercel-display-lg mt-2 text-3xl sm:text-4xl'>{t('commercial.portal.pricing.plansTitle')}</h2>
               <p className='text-muted-foreground mt-3 text-base leading-7'>{t('commercial.portal.pricing.plansSubtitle')}</p>
             </div>
@@ -692,7 +730,11 @@ wire_api = "responses"`,
                 >
                   {calcOptions.map((m) => (
                     <option key={m.model_id} value={m.model_id}>
-                      {m.model_id} — In {formatRate(m.input_per_1m_usd)} / Out {formatRate(m.output_per_1m_usd)} per 1M
+                      {t('commercial.portal.calculator.optionRate', {
+                        model: m.model_id,
+                        inRate: formatRate(m.input_per_1m_usd),
+                        outRate: formatRate(m.output_per_1m_usd),
+                      })}
                     </option>
                   ))}
                 </select>
@@ -781,9 +823,12 @@ wire_api = "responses"`,
                       : `$${costEstimate.monthlyUsd.toFixed(2)}`}
                   </div>
                   <div className='text-muted-foreground mt-1 font-mono text-xs tabular-nums'>
-                    {displayCurrency === 'CNY'
-                      ? `≈ $${costEstimate.monthlyUsd.toFixed(2)} USD / 30d`
-                      : `≈ ¥${(costEstimate.monthlyUsd * cnyPerUsd).toFixed(2)} CNY / 30d`}
+                    {t('commercial.portal.calculator.approxMonthly', {
+                      amount:
+                        displayCurrency === 'CNY'
+                          ? `$${costEstimate.monthlyUsd.toFixed(2)} USD`
+                          : `¥${(costEstimate.monthlyUsd * cnyPerUsd).toFixed(2)} CNY`,
+                    })}
                   </div>
                 </div>
               </div>
@@ -800,7 +845,7 @@ wire_api = "responses"`,
         {/* Live Model Catalog Table */}
         <div className='flex flex-col justify-between gap-4 md:flex-row md:items-end'>
           <div>
-            <div className='text-muted-foreground font-mono text-xs tracking-wider uppercase'>MODEL CATALOG</div>
+            <div className='text-muted-foreground font-mono text-xs tracking-wider uppercase'>{t('commercial.portal.pricing.eyebrow')}</div>
             <h2 className='vercel-display-lg mt-2 text-3xl sm:text-4xl'>{t('commercial.portal.pricing.title')}</h2>
             <p className='text-muted-foreground mt-2 text-sm sm:text-base'>
               {t('commercial.portal.pricing.subtitle')} · {t('commercial.portal.pricing.clickToCopy')}
@@ -843,7 +888,7 @@ wire_api = "responses"`,
           <div className='flex flex-wrap gap-1.5'>
             {(
               [
-                { id: 'all', label: t('commercial.portal.pricing.allDevelopers') },
+                { id: 'all', label: t('commercial.portal.pricing.allCapabilities') },
                 { id: 'reasoning', label: t('commercial.portal.pricing.filterReasoning') },
                 { id: 'vision', label: t('commercial.portal.pricing.filterVision') },
                 { id: 'tools', label: t('commercial.portal.pricing.filterTools') },
@@ -866,16 +911,16 @@ wire_api = "responses"`,
         </div>
 
         <div className='border-border bg-card mt-5 overflow-x-auto rounded-lg border shadow-xs'>
-          <table className='w-full text-left text-sm'>
+          <table className='w-full min-w-[680px] text-left text-sm'>
             <thead className='bg-muted/50 border-border border-b font-mono text-[11px] tracking-wider uppercase'>
               <tr>
-                <th className='text-muted-foreground px-4 py-3 font-medium'>{t('commercial.portal.pricing.model')}</th>
-                <th className='text-muted-foreground px-4 py-3 font-medium'>{t('commercial.portal.pricing.provider')}</th>
-                <th className='text-muted-foreground px-4 py-3 font-medium'>{t('commercial.portal.pricing.inputPrice')}</th>
-                <th className='text-muted-foreground px-4 py-3 font-medium'>{t('commercial.portal.pricing.outputPrice')}</th>
-                <th className='text-muted-foreground px-4 py-3 font-medium'>{t('commercial.portal.pricing.cacheRead')}</th>
-                <th className='text-muted-foreground px-4 py-3 font-medium'>{t('commercial.portal.pricing.context')}</th>
-                <th className='text-muted-foreground px-4 py-3 font-medium'>{t('commercial.portal.pricing.capabilities')}</th>
+                <th className='text-muted-foreground whitespace-nowrap px-4 py-3 font-medium'>{t('commercial.portal.pricing.model')}</th>
+                <th className='text-muted-foreground whitespace-nowrap px-4 py-3 font-medium'>{t('commercial.portal.pricing.provider')}</th>
+                <th className='text-muted-foreground whitespace-nowrap px-4 py-3 font-medium'>{t('commercial.portal.pricing.inputPrice')}</th>
+                <th className='text-muted-foreground whitespace-nowrap px-4 py-3 font-medium'>{t('commercial.portal.pricing.outputPrice')}</th>
+                <th className='text-muted-foreground whitespace-nowrap px-4 py-3 font-medium'>{t('commercial.portal.pricing.cacheRead')}</th>
+                <th className='text-muted-foreground whitespace-nowrap px-4 py-3 font-medium'>{t('commercial.portal.pricing.context')}</th>
+                <th className='text-muted-foreground whitespace-nowrap px-4 py-3 font-medium'>{t('commercial.portal.pricing.capabilities')}</th>
               </tr>
             </thead>
             <tbody className='divide-border divide-y'>

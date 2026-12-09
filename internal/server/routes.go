@@ -102,7 +102,7 @@ func SetupRoutes(server *Server, handlers Handlers, client *ent.Client, services
 		// Health check endpoint - no authentication required
 		publicGroup.GET("/health", handlers.System.Health)
 		publicGroup.GET("/auth/invitations/:token", handlers.Invitation.Get)
-		publicGroup.POST("/auth/invitations/:token/register", handlers.Invitation.Register)
+		publicGroup.POST("/auth/invitations/:token/register", commercial.InvitationRegisterGuardMiddleware(services.CommercialService), handlers.Invitation.Register)
 		if handlers.Commercial != nil {
 			handlers.Commercial.RegisterPublicRoutes(publicGroup)
 		}
@@ -135,31 +135,32 @@ func SetupRoutes(server *Server, handlers Handlers, client *ent.Client, services
 	commercialBillingMiddleware := commercial.BillingMiddleware(services.CommercialService)
 
 	adminGroup := server.Group(adminGroupPath, middleware.WithJWTAuth(services.AuthService), middleware.WithProjectID())
+	channelAdminGuard := commercial.ChannelAdminGuardMiddleware()
 	// 管理员路由 - 使用 JWT 认证
 	{
 		adminGroup.GET(
 			"/playground",
 			middleware.WithTimeout(server.Config.RequestTimeout),
-			gin.WrapH(playground.Handler("AxonHub", server.Config.BasePath+adminGroupPath+"/graphql")),
+			gin.WrapH(playground.Handler("AI Routers", server.Config.BasePath+adminGroupPath+"/graphql")),
 		)
 		adminGroup.POST("/realtime/reconcile", middleware.WithTimeout(server.Config.RequestTimeout), handlers.Realtime.ReconcileAudit)
-		adminGroup.POST("/invitations", handlers.Invitation.Create)
+		adminGroup.POST("/invitations", commercial.InvitationCreateGuardMiddleware(services.CommercialService), handlers.Invitation.Create)
 
-		adminGroup.POST("/codex/oauth/start", handlers.Codex.StartOAuth)
-		adminGroup.POST("/codex/oauth/exchange", handlers.Codex.Exchange)
-		adminGroup.POST("/codex/auth/decode", handlers.Codex.DecodeAuthJSON)
-		adminGroup.POST("/xai/oauth/start", handlers.XAI.StartOAuth)
-		adminGroup.POST("/xai/oauth/exchange", handlers.XAI.Exchange)
-		adminGroup.POST("/xai/oauth/sso", handlers.XAI.DecodeSSO)
+		adminGroup.POST("/codex/oauth/start", channelAdminGuard, handlers.Codex.StartOAuth)
+		adminGroup.POST("/codex/oauth/exchange", channelAdminGuard, handlers.Codex.Exchange)
+		adminGroup.POST("/codex/auth/decode", channelAdminGuard, handlers.Codex.DecodeAuthJSON)
+		adminGroup.POST("/xai/oauth/start", channelAdminGuard, handlers.XAI.StartOAuth)
+		adminGroup.POST("/xai/oauth/exchange", channelAdminGuard, handlers.XAI.Exchange)
+		adminGroup.POST("/xai/oauth/sso", channelAdminGuard, handlers.XAI.DecodeSSO)
 
-		adminGroup.POST("/claudecode/oauth/start", handlers.ClaudeCode.StartOAuth)
-		adminGroup.POST("/claudecode/oauth/exchange", handlers.ClaudeCode.Exchange)
+		adminGroup.POST("/claudecode/oauth/start", channelAdminGuard, handlers.ClaudeCode.StartOAuth)
+		adminGroup.POST("/claudecode/oauth/exchange", channelAdminGuard, handlers.ClaudeCode.Exchange)
 
-		adminGroup.POST("/antigravity/oauth/start", handlers.Antigravity.StartOAuth)
-		adminGroup.POST("/antigravity/oauth/exchange", handlers.Antigravity.Exchange)
+		adminGroup.POST("/antigravity/oauth/start", channelAdminGuard, handlers.Antigravity.StartOAuth)
+		adminGroup.POST("/antigravity/oauth/exchange", channelAdminGuard, handlers.Antigravity.Exchange)
 
-		adminGroup.POST("/copilot/oauth/start", handlers.Copilot.StartOAuth)
-		adminGroup.POST("/copilot/oauth/poll", handlers.Copilot.PollOAuth)
+		adminGroup.POST("/copilot/oauth/start", channelAdminGuard, handlers.Copilot.StartOAuth)
+		adminGroup.POST("/copilot/oauth/poll", channelAdminGuard, handlers.Copilot.PollOAuth)
 
 		// OIDC Manual Linking
 		adminGroup.GET("/oidc/link/:provider", handlers.OIDC.GetLinkAuthorizeURL)
@@ -233,7 +234,7 @@ func SetupRoutes(server *Server, handlers Handlers, client *ent.Client, services
 		})
 		openAPIGroup.GET(
 			"/v1/playground",
-			gin.WrapH(playground.Handler("AxonHub", server.Config.BasePath+openAPIGroup.BasePath()+"/v1/graphql")),
+			gin.WrapH(playground.Handler("AI Routers", server.Config.BasePath+openAPIGroup.BasePath()+"/v1/graphql")),
 		)
 
 		openAPIGroup.POST("/webhook/echo", handlers.System.WebhookEcho)

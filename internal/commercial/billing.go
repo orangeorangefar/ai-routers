@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -42,6 +43,7 @@ type inflightBillingState struct {
 	isOwner        bool
 	requestID      string
 	keepUntilClose bool
+	cancel         context.CancelFunc
 	released       atomic.Bool
 }
 
@@ -96,7 +98,9 @@ func computeReserveMicro(baseReserve int64, r *http.Request) int64 {
 	case strings.Contains(p, "/images/") || strings.Contains(p, "/realtime"):
 		mult = 5
 	}
-	if r.ContentLength > 100*1024 && mult < 5 {
+	// Large payloads (>100KB) or chunked transfers of unknown length (ContentLength < 0)
+	// on billable non-GET requests use a 5x reserve guard to limit single-request overdraft exposure.
+	if (r.ContentLength > 100*1024 || (r.ContentLength < 0 && r.Method != http.MethodGet)) && mult < 5 {
 		mult = 5
 	}
 	return baseReserve * mult
@@ -138,7 +142,7 @@ func peekRequestedModel(c *gin.Context) string {
 	if c.Request.Body == nil || (!strings.Contains(ct, "application/json") && ct != "") {
 		return ""
 	}
-	const maxPeek = 64 * 1024
+	const maxPeek = 128 * 1024
 	origBody := c.Request.Body
 	prefix, err := io.ReadAll(io.LimitReader(origBody, maxPeek))
 	if len(prefix) > 0 {
@@ -190,6 +194,66 @@ func PlaygroundChannelGuardMiddleware() gin.HandlerFunc {
 	}
 }
 
+// ChannelAdminGuardMiddleware restricts upstream channel credential/OAuth/SSO helper routes
+// (/admin/{codex,xai,claudecode,antigravity,copilot}/*) to System Owners or users with write_channels
+// scope so self-registered tenants cannot abuse outbound proxy parameters (SSRF) or flood OAuth state caches.
+func ChannelAdminGuardMiddleware() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		u, ok := contexts.GetUser(c.Request.Context())
+		if !ok || u == nil {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "channel administrator permission required"})
+			return
+		}
+		if u.IsOwner || slices.Contains(u.Scopes, "*") || slices.Contains(u.Scopes, "write_channels") {
+			c.Next()
+			return
+		}
+		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "channel administrator permission required"})
+	}
+}
+
+// InvitationCreateGuardMiddleware prevents self-registered personal-project owners from minting
+// unlimited project invitations to bypass allow_self_registration=false and registration rate limits.
+func InvitationCreateGuardMiddleware(svc *Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if svc == nil || !svc.cfg.Enabled {
+			c.Next()
+			return
+		}
+		u, ok := contexts.GetUser(c.Request.Context())
+		if !ok || u == nil {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "system user-management permission required to create invitations"})
+			return
+		}
+		if u.IsOwner || slices.Contains(u.Scopes, "*") || slices.Contains(u.Scopes, "write_users") {
+			c.Next()
+			return
+		}
+		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "system owner or write_users permission required to create invitations"})
+	}
+}
+
+// InvitationRegisterGuardMiddleware enforces per-IP registration rate limiting on public invitation sign-ups.
+func InvitationRegisterGuardMiddleware(svc *Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if svc == nil || !svc.cfg.Enabled {
+			c.Next()
+			return
+		}
+		allowed, retryAfter, err := svc.CheckRegisterRateLimit(c.Request.Context(), c.ClientIP())
+		if err == nil && !allowed {
+			secs := int(retryAfter.Seconds())
+			if secs < 1 {
+				secs = 60
+			}
+			c.Header("Retry-After", strconv.Itoa(secs))
+			c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{"error": ErrRateLimited.Error()})
+			return
+		}
+		c.Next()
+	}
+}
+
 // BillingMiddleware enforces commercial balance/subscription admission and acquires an atomic
 // inflight balance reservation before forwarding to upstream AI providers.
 // Supports both API-Key-authenticated gateway endpoints and JWT-authenticated Playground endpoints.
@@ -202,7 +266,12 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 
 		ctx := c.Request.Context()
 		rs, err := svc.GetSettings(ctx)
-		if err != nil || !rs.EnforceBilling {
+		if err != nil {
+			log.Error(ctx, "commercial billing load settings failed; failing closed", log.Cause(err))
+			abortBillingUnavailable(c)
+			return
+		}
+		if !rs.EnforceBilling {
 			c.Next()
 			return
 		}
@@ -218,8 +287,14 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 			}
 			projID, _ := contexts.GetProjectID(ctx)
 			userID, isOwner, err = svc.ResolveAPIKeyOwner(ctx, apiKey, projID)
-			if err != nil || userID <= 0 {
-				c.Next()
+			if err != nil {
+				log.Error(ctx, "commercial billing resolve api key owner failed; failing closed", log.Cause(err))
+				abortBillingUnavailable(c)
+				return
+			}
+			if userID <= 0 {
+				log.Warn(ctx, "commercial billing could not resolve api key owner; failing closed")
+				abortInsufficientBalance(c)
 				return
 			}
 		} else if u, ok := contexts.GetUser(ctx); ok && u != nil {
@@ -236,15 +311,15 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 			return
 		}
 
-		// Ensure wallet exists.
+		// Ensure wallet exists (fail closed on DB errors to prevent unmetered traffic).
 		wallet, err := svc.Store().EnsureWallet(ctx, userID, 0, nil)
 		if err != nil {
-			log.Error(ctx, "commercial billing ensure wallet failed", log.Cause(err))
-			c.Next()
+			log.Error(ctx, "commercial billing ensure wallet failed; failing closed", log.Cause(err))
+			abortBillingUnavailable(c)
 			return
 		}
 
-		// Check active subscription quota & model whitelist.
+		// Check active subscription quota & model whitelist (fail-closed when AllowedModels is set and model cannot be parsed).
 		sub, err := svc.Store().GetActiveSubscription(ctx, userID)
 		if err != nil {
 			log.Warn(ctx, "commercial billing load subscription failed", log.Cause(err))
@@ -252,7 +327,7 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 		subRemain := SubscriptionRemainingMicro(sub)
 		if subRemain > 0 && sub != nil && len(sub.AllowedModels) > 0 {
 			reqModel := peekRequestedModel(c)
-			if reqModel != "" && !PlanAllowsModel(sub.AllowedModels, reqModel) {
+			if reqModel == "" || !PlanAllowsModel(sub.AllowedModels, reqModel) {
 				subRemain = 0
 			}
 		}
@@ -262,6 +337,10 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 		ttl := svc.cfg.InflightTTL
 		if ttl <= 0 {
 			ttl = 5 * time.Minute
+		}
+		keepUntilClose := strings.EqualFold(c.GetHeader("Upgrade"), "websocket") || strings.Contains(c.Request.URL.Path, "/realtime")
+		if keepUntilClose && ttl < 30*time.Minute {
+			ttl = 30 * time.Minute
 		}
 
 		reqID := uuid.NewString()
@@ -287,16 +366,24 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 			return
 		}
 
-		keepUntilClose := strings.EqualFold(c.GetHeader("Upgrade"), "websocket") || strings.Contains(c.Request.URL.Path, "/realtime")
+		reqCtx := ctx
+		var wsCancel context.CancelFunc
+		if keepUntilClose {
+			reqCtx, wsCancel = context.WithCancel(ctx)
+		}
 		state := &inflightBillingState{
 			userID:         userID,
 			isOwner:        isOwner,
 			requestID:      reqID,
 			keepUntilClose: keepUntilClose,
+			cancel:         wsCancel,
 		}
-		c.Request = c.Request.WithContext(withBillingState(ctx, state))
+		c.Request = c.Request.WithContext(withBillingState(reqCtx, state))
 
 		defer func() {
+			if wsCancel != nil {
+				wsCancel()
+			}
 			if state.released.CompareAndSwap(false, true) {
 				releaseCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 				defer cancel()
@@ -308,6 +395,16 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 
 		c.Next()
 	}
+}
+
+func abortBillingUnavailable(c *gin.Context) {
+	c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{
+		"error": gin.H{
+			"type":    "billing_unavailable",
+			"code":    "service_unavailable",
+			"message": "Billing verification service is temporarily unavailable. Please retry shortly.",
+		},
+	})
 }
 
 func abortInsufficientBalance(c *gin.Context) {
@@ -410,6 +507,26 @@ func (s *Service) HandleUsageLogRecorded(ctx context.Context, ul *ent.UsageLog) 
 			log.Int("user_id", userID),
 			log.Cause(err),
 		)
+	}
+
+	if state != nil && state.keepUntilClose && state.cancel != nil {
+		// Enforce per-turn balance termination for long-lived WebSocket / Realtime sessions so a
+		// single connection cannot continue issuing unbounded turns after exhausting balance & quota.
+		if w, wErr := s.store.GetWallet(settleCtx, userID); wErr == nil && w != nil {
+			sub, _ := s.store.GetActiveSubscription(settleCtx, userID)
+			subRemain := SubscriptionRemainingMicro(sub)
+			if subRemain > 0 && sub != nil && len(sub.AllowedModels) > 0 && !PlanAllowsModel(sub.AllowedModels, ul.ModelID) {
+				subRemain = 0
+			}
+			if w.BalanceMicro+subRemain <= 0 {
+				log.Warn(settleCtx, "terminating long-lived websocket/realtime session after balance exhaustion",
+					log.Int("user_id", userID),
+					log.Int64("balance_micro", w.BalanceMicro),
+					log.Int64("sub_remain_micro", subRemain),
+				)
+				state.cancel()
+			}
+		}
 	}
 
 	if state != nil && !state.keepUntilClose && state.released.CompareAndSwap(false, true) {

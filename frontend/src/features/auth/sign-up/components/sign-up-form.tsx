@@ -246,7 +246,7 @@ export function SignUpForm({ className, ...props }: SignUpFormProps) {
           />
         )}
         <Button className='mt-2 h-10 w-full rounded-md font-medium' disabled={form.formState.isSubmitting}>
-          {form.formState.isSubmitting ? t('common.buttons.processing') : t('users.invitation.registerButton')}
+          {form.formState.isSubmitting ? t('common.buttons.processing') : t('commercial.auth.registerSubmit')}
         </Button>
       </form>
     </Form>

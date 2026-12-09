@@ -21,7 +21,7 @@ Core design objectives:
    - Batch redeem codes with atomic claim enforcement.
    - Referral/invite recharge rebates (percentage or fixed micro-USD).
 6. **White-Label Bilingual Experience**:
-   - Single-source-of-truth configurable brand (`NexusAPI` / `星枢 API` default; configurable via YAML, env vars, and Admin Console) while preserving Apache-2.0 `NOTICE` compliance in source.
+   - Single-source-of-truth configurable brand (`AI Routers` default; configurable via YAML, env vars, and Admin Console) while preserving Apache-2.0 `NOTICE` compliance in source.
    - Public bilingual Portal (`/portal`) with live retail model pricing table and copy-paste quickstart examples (OpenAI SDK, Anthropic SDK, Claude Code, Codex, Gemini CLI, cURL).
 
 ---

@@ -22,7 +22,12 @@
       "initDescription": "欢迎部署 {{brand}}！请设置首位系统管理员账号与站点品牌名称，完成后即可启用网关与商业化计费。",
       "signInTitle": "登录到 {{brand}}",
       "signInSubtitle": "登录您的 {{brand}} 控制台，管理 API 密钥、额度与用量",
-      "signInAgreement": "登录即表示您同意遵守 {{brand}} 服务条款与 API 合理使用规范。"
+      "signInAgreement": "登录即表示您同意遵守 {{brand}} 服务条款与 API 合理使用规范。",
+      "signInLink": "立即登录",
+      "registerSubmit": "创建账号",
+      "termsFooterPrefix": "创建账号即表示您同意我们的",
+      "termsFooterAnd": "与",
+      "termsFooterSuffix": "。"
     },
     "portal": {
       "badge": "AI 统一路由云",
@@ -40,7 +45,11 @@
         "tps": "输出速率",
         "failover": "故障切换",
         "protocol": "协议透传",
-        "pathLabel": "自适应路由调度链路"
+        "pathLabel": "自适应路由调度链路",
+        "scorerStep": "自适应评分器 + 原子在途预扣",
+        "okBadge": "已放行 · 零刷穿",
+        "primary": "主用节点",
+        "standby": "热备节点"
       },
       "calculator": {
         "eyebrow": "成本估算器",
@@ -52,7 +61,9 @@
         "cacheHit": "提示词缓存命中率",
         "perRequest": "单次估算成本",
         "monthlyCost": "月度估算总支出",
-        "currencyToggle": "计价币种"
+        "currencyToggle": "计价币种",
+        "optionRate": "{{model}} — 输入 {{inRate}} / 输出 {{outRate}}（每百万 Token）",
+        "approxMonthly": "约 {{amount}} / 30 天"
       },
       "heroStats": {
         "failover": "<100ms 故障切换",
@@ -65,6 +76,7 @@
         "observabilityDesc": "请求级耗时、Token 与成本明细追踪"
       },
       "features": {
+        "eyebrow": "核心架构",
         "title": "为生产级 AI 业务与研发团队打造",
         "subtitle": "基于高并发 Go 网关核心构建，兼具企业级智能调度、透明定价与自助化商业计费能力。",
         "adaptive": "自适应延迟感知路由",
@@ -77,10 +89,13 @@
         "billingDesc": "支持包月额度池 + 钱包按量自动兜底、兑换码充值与邀请充值返佣。"
       },
       "pricing": {
+        "eyebrow": "模型目录",
+        "plansEyebrow": "订阅方案",
         "title": "透明模型价格表",
         "subtitle": "实时同步网关已启用模型及零售倍率，按实际消耗 Token 精准计费（美元 / 百万 Token）。",
         "searchPlaceholder": "搜索模型 ID 或厂商...",
         "allDevelopers": "全部厂商",
+        "allCapabilities": "全部能力",
         "model": "模型",
         "provider": "厂商",
         "inputPrice": "输入 / 1M",
@@ -164,7 +179,8 @@
         "openPayUrl": "前往支付页面",
         "qrHint": "请使用微信扫一扫下方二维码内容或复制测试：",
         "sandboxConfirm": "确认沙箱测试支付（演示入账）",
-        "sandboxPaid": "沙箱支付已核销入账！余额已实时更新。"
+        "sandboxPaid": "沙箱支付已核销入账！余额已实时更新。",
+        "minAmountError": "单次充值金额不能低于 $0.50。"
       },
       "ledger": {
         "title": "账户账变流水",
@@ -320,6 +336,12 @@
         "deleteBtn": "删除",
         "created": "套餐创建成功",
         "deleted": "套餐已删除",
+        "dailyQuota": "每日额度",
+        "monthlyQuota": "周期总额度",
+        "priceLabel": "售价",
+        "modelsLabel": "适用模型",
+        "deleteConfirmTitle": "确认删除该订阅套餐？",
+        "deleteConfirmDesc": "若存在生效中的订阅用户或待支付订单，系统会拦截删除以保护已购权益；如需停售，请改为关闭上架开关。",
         "toggleEnabled": "状态",
         "enabled": "已上架",
         "disabled": "已下架",
@@ -397,7 +419,49 @@
         "stripeEnabled": "启用 Stripe 国际支付",
         "stripeSecretKey": "Stripe Secret Key (sk_...)",
         "stripeWebhookSecret": "Stripe Webhook Secret (whsec_...)"
+      },
+      "pagination": {
+        "showing": "第 {{from}}–{{to}} 条，共 {{total}} 条",
+        "prev": "上一页",
+        "next": "下一页"
       }
+    },
+    "legal": {
+      "termsEyebrow": "法律文档 / 服务条款",
+      "privacyEyebrow": "法律文档 / 隐私政策",
+      "termsTitle": "服务条款",
+      "privacyTitle": "隐私政策",
+      "effectiveNote": "适用于 {{brand}} 提供的全部 API 路由网关、控制台及商业化计费服务。",
+      "backToPortal": "返回官网首页",
+      "backToSignUp": "返回注册页面",
+      "terms": {
+        "s1Title": "1. 服务范围与密钥保管",
+        "s1Body": "{{brand}} 提供兼容 OpenAI、Anthropic、Gemini 等协议的统一大模型路由网关服务。您应妥善保管账户密码与 API Key，并对其名下产生的所有调用与费用承担责任。",
+        "s2Title": "2. 计量计费、钱包余额与订阅套餐",
+        "s2Body": "API 调用按实时公开单价与实际 Token 消耗精准结算。在适用模型范围内优先扣减生效套餐额度，超出部分自动从预充值钱包余额扣减。",
+        "s3Title": "3. 合理使用与风控规范",
+        "s3Body": "严禁恶意刷注册、共享账号倒卖、尝试绕过限流或余额风控、或通过本网关传输违法违规内容。{{brand}} 有权对异常或滥用账号采取限流或封禁措施。",
+        "s4Title": "4. 可用性说明与技术支持",
+        "s4Body": "{{brand}} 内置自适应延迟评分与多渠道自动故障切换机制，但上游模型厂商自身服务中断不在直接可控范围内。如需账务或技术支持，请联系 {{email}}。"
+      },
+      "privacy": {
+        "s1Title": "1. 账户与账务信息收集",
+        "s1Body": "{{brand}} 仅收集您的注册邮箱、姓名、钱包账本、订单记录及 API Key 标识，用于身份认证、计费结算与风控审计。",
+        "s2Title": "2. 调用日志与元数据",
+        "s2Body": "网关会记录请求模型、Token 数量、耗时与结算金额用于用量统计与对账。请求体内容留存策略遵循平台管理员配置的数据存储与清理周期。",
+        "s3Title": "3. 第三方支付安全",
+        "s3Body": "充值支付由您选择的第三方支付网关（支付宝、微信支付、Stripe 或易支付）独立完成，{{brand}} 不存储任何银行卡号或支付密码。",
+        "s4Title": "4. 数据安全与删除申请",
+        "s4Body": "系统对用户密码采用强哈希存储，并对支付密钥实施严格脱敏与隔离保护。如需导出数据或注销账号，请联系 {{email}}。"
+      }
+    },
+    "errors": {
+      "notFoundTitle": "页面未找到",
+      "notFoundSubtitle": "您访问的页面不存在或已被移除。",
+      "goBack": "返回上一页",
+      "goPortal": "前往官网首页",
+      "goConsole": "进入控制台",
+      "signIn": "立即登录"
     }
   }
 }

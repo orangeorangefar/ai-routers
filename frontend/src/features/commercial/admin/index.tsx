@@ -5,7 +5,7 @@
 //   frontend/src/locales/en/commercial.json
 //   frontend/src/locales/zh-CN/commercial.json
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -14,6 +14,16 @@ import { Copy, Download, Plus, RefreshCw, Save, Search, ShieldAlert, Trash2, Tre
 import { toast } from 'sonner';
 import { Header } from '@/components/layout/header';
 import { Main } from '@/components/layout/main';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -40,21 +50,9 @@ import {
   type CommercialWallet,
   type RuntimeSettings,
 } from '../api';
+import { downloadSafeCsv } from '../csv';
 
-function downloadCsv(filename: string, headers: string[], rows: (string | number)[][]) {
-  const esc = (v: string | number) => {
-    const s = String(v ?? '');
-    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  const csv = '\uFEFF' + [headers.map(esc).join(','), ...rows.map((r) => r.map(esc).join(','))].join('\n');
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
-}
+const PAGE_SIZE = 20;
 
 export default function CommercialAdminConsole() {
   const { t } = useTranslation();
@@ -63,7 +61,11 @@ export default function CommercialAdminConsole() {
 
   const [overviewDays, setOverviewDays] = useState<number>(14);
   const [orderStatusFilter, setOrderStatusFilter] = useState('');
+  const [ordersPage, setOrdersPage] = useState(0);
   const [walletSearch, setWalletSearch] = useState('');
+  const [walletsPage, setWalletsPage] = useState(0);
+  const [redeemPage, setRedeemPage] = useState(0);
+  const [planToDelete, setPlanToDelete] = useState<CommercialPlan | null>(null);
   const [lastBatchCodes, setLastBatchCodes] = useState<string[]>([]);
   const [adjustTarget, setAdjustTarget] = useState<CommercialWallet | null>(null);
   const [adjustDelta, setAdjustDelta] = useState('10');
@@ -111,13 +113,13 @@ export default function CommercialAdminConsole() {
     enabled: isOwner,
   });
   const ordersQuery = useQuery({
-    queryKey: ['commercial-admin', 'orders', orderStatusFilter],
-    queryFn: () => commercialAdminApi.listOrders(orderStatusFilter, 50, 0),
+    queryKey: ['commercial-admin', 'orders', orderStatusFilter, ordersPage],
+    queryFn: () => commercialAdminApi.listOrders(orderStatusFilter, PAGE_SIZE, ordersPage * PAGE_SIZE),
     enabled: isOwner,
   });
   const walletsQuery = useQuery({
-    queryKey: ['commercial-admin', 'wallets'],
-    queryFn: () => commercialAdminApi.listWallets(50, 0),
+    queryKey: ['commercial-admin', 'wallets', walletSearch, walletsPage],
+    queryFn: () => commercialAdminApi.listWallets(PAGE_SIZE, walletsPage * PAGE_SIZE, walletSearch),
     enabled: isOwner,
   });
   const plansQuery = useQuery({
@@ -126,8 +128,8 @@ export default function CommercialAdminConsole() {
     enabled: isOwner,
   });
   const redeemQuery = useQuery({
-    queryKey: ['commercial-admin', 'redeem-codes'],
-    queryFn: () => commercialAdminApi.listRedeemCodes(50, 0),
+    queryKey: ['commercial-admin', 'redeem-codes', redeemPage],
+    queryFn: () => commercialAdminApi.listRedeemCodes(PAGE_SIZE, redeemPage * PAGE_SIZE),
     enabled: isOwner,
   });
   const settingsQuery = useQuery({
@@ -286,17 +288,10 @@ export default function CommercialAdminConsole() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  const filteredWallets = useMemo(() => {
-    const q = walletSearch.trim().toLowerCase();
-    const list = walletsQuery.data?.items ?? [];
-    if (!q) return list;
-    return list.filter(
-      (w) =>
-        (w.user_email || '').toLowerCase().includes(q) ||
-        String(w.user_id).includes(q) ||
-        w.invite_code.toLowerCase().includes(q)
-    );
-  }, [walletsQuery.data?.items, walletSearch]);
+  const wallets = walletsQuery.data?.items ?? [];
+  const walletsTotal = walletsQuery.data?.total ?? 0;
+  const ordersTotal = ordersQuery.data?.total ?? 0;
+  const redeemTotal = redeemQuery.data?.total ?? 0;
 
   if (!isOwner) {
     return (
@@ -454,7 +449,7 @@ export default function CommercialAdminConsole() {
                             <td className='px-3 py-2.5 font-mono text-xs'>{m.total_tokens.toLocaleString()}</td>
                             <td className='px-3 py-2.5 font-mono text-xs'>{formatUSD(m.upstream_cost_micro, 4)}</td>
                             <td className='px-3 py-2.5 font-mono text-xs'>{formatUSD(m.retail_charge_micro, 4)}</td>
-                            <td className='px-3 py-2.5 font-mono text-xs font-semibold text-emerald-600'>
+                            <td className='px-3 py-2.5 font-mono text-xs font-semibold text-emerald-600 dark:text-emerald-400'>
                               {formatUSD(m.profit_micro, 4)}
                             </td>
                           </tr>
@@ -478,7 +473,10 @@ export default function CommercialAdminConsole() {
                       key={st || 'all'}
                       size='sm'
                       variant={orderStatusFilter === st ? 'default' : 'outline'}
-                      onClick={() => setOrderStatusFilter(st)}
+                      onClick={() => {
+                        setOrderStatusFilter(st);
+                        setOrdersPage(0);
+                      }}
                     >
                       {st ? t(`commercial.billing.orders.statuses.${st}`, { defaultValue: st }) : t('commercial.billing.ledger.allTypes')}
                     </Button>
@@ -489,7 +487,7 @@ export default function CommercialAdminConsole() {
                     className='gap-1.5'
                     onClick={() => {
                       const items = ordersQuery.data?.items ?? [];
-                      downloadCsv(
+                      downloadSafeCsv(
                         `ai-routers-orders-${new Date().toISOString().slice(0, 10)}.csv`,
                         ['OrderNo', 'User', 'Provider', 'Channel', 'CreditUSD', 'Currency', 'PayableCNYCents', 'Status', 'CreatedAt'],
                         items.map((o) => [
@@ -556,6 +554,37 @@ export default function CommercialAdminConsole() {
                     </tbody>
                   </table>
                 </div>
+                {ordersTotal > PAGE_SIZE && (
+                  <div className='mt-3 flex items-center justify-between text-xs'>
+                    <span className='text-muted-foreground font-mono tabular-nums'>
+                      {t('commercial.admin.pagination.showing', {
+                        from: ordersPage * PAGE_SIZE + 1,
+                        to: Math.min((ordersPage + 1) * PAGE_SIZE, ordersTotal),
+                        total: ordersTotal,
+                      })}
+                    </span>
+                    <div className='flex gap-2'>
+                      <Button
+                        size='sm'
+                        variant='outline'
+                        className='h-7 text-xs'
+                        disabled={ordersPage === 0}
+                        onClick={() => setOrdersPage((p) => Math.max(0, p - 1))}
+                      >
+                        {t('commercial.admin.pagination.prev')}
+                      </Button>
+                      <Button
+                        size='sm'
+                        variant='outline'
+                        className='h-7 text-xs'
+                        disabled={(ordersPage + 1) * PAGE_SIZE >= ordersTotal}
+                        onClick={() => setOrdersPage((p) => p + 1)}
+                      >
+                        {t('commercial.admin.pagination.next')}
+                      </Button>
+                    </div>
+                  </div>
+                )}
               </CardContent>
             </Card>
           </TabsContent>
@@ -570,7 +599,10 @@ export default function CommercialAdminConsole() {
                     <Search className='text-muted-foreground absolute top-2.5 left-2.5 size-4' />
                     <Input
                       value={walletSearch}
-                      onChange={(e) => setWalletSearch(e.target.value)}
+                      onChange={(e) => {
+                        setWalletSearch(e.target.value);
+                        setWalletsPage(0);
+                      }}
                       placeholder={t('commercial.admin.wallets.searchPlaceholder')}
                       className='h-9 pl-8 text-xs'
                     />
@@ -580,10 +612,10 @@ export default function CommercialAdminConsole() {
                     variant='outline'
                     className='h-9 gap-1.5'
                     onClick={() =>
-                      downloadCsv(
+                      downloadSafeCsv(
                         `ai-routers-wallets-${new Date().toISOString().slice(0, 10)}.csv`,
                         ['UserID', 'Email', 'BalanceUSD', 'InflightUSD', 'RechargedUSD', 'ConsumedUSD', 'InviteCode'],
-                        filteredWallets.map((w) => [
+                        wallets.map((w) => [
                           w.user_id,
                           w.user_email || '',
                           microToUSD(w.balance_micro).toFixed(4),
@@ -615,7 +647,7 @@ export default function CommercialAdminConsole() {
                       </tr>
                     </thead>
                     <tbody className='divide-y'>
-                      {filteredWallets.map((w) => (
+                      {wallets.map((w) => (
                         <tr key={w.user_id}>
                           <td className='px-3 py-2.5 text-xs'>
                             <div className='font-medium'>{w.user_email || `User #${w.user_id}`}</div>
@@ -636,6 +668,37 @@ export default function CommercialAdminConsole() {
                     </tbody>
                   </table>
                 </div>
+                {walletsTotal > PAGE_SIZE && (
+                  <div className='mt-3 flex items-center justify-between text-xs'>
+                    <span className='text-muted-foreground font-mono tabular-nums'>
+                      {t('commercial.admin.pagination.showing', {
+                        from: walletsPage * PAGE_SIZE + 1,
+                        to: Math.min((walletsPage + 1) * PAGE_SIZE, walletsTotal),
+                        total: walletsTotal,
+                      })}
+                    </span>
+                    <div className='flex gap-2'>
+                      <Button
+                        size='sm'
+                        variant='outline'
+                        className='h-7 text-xs'
+                        disabled={walletsPage === 0}
+                        onClick={() => setWalletsPage((p) => Math.max(0, p - 1))}
+                      >
+                        {t('commercial.admin.pagination.prev')}
+                      </Button>
+                      <Button
+                        size='sm'
+                        variant='outline'
+                        className='h-7 text-xs'
+                        disabled={(walletsPage + 1) * PAGE_SIZE >= walletsTotal}
+                        onClick={() => setWalletsPage((p) => p + 1)}
+                      >
+                        {t('commercial.admin.pagination.next')}
+                      </Button>
+                    </div>
+                  </div>
+                )}
               </CardContent>
             </Card>
           </TabsContent>
@@ -713,19 +776,23 @@ export default function CommercialAdminConsole() {
                         <CardTitle className='text-base'>{p.name_zh} / {p.name_en}</CardTitle>
                         <CardDescription className='font-mono text-xs'>{p.slug}</CardDescription>
                       </div>
-                      <Button size='icon' variant='ghost' onClick={() => deletePlanMutation.mutate(p.id)}>
+                      <Button size='icon' variant='ghost' onClick={() => setPlanToDelete(p)}>
                         <Trash2 className='text-destructive size-4' />
                       </Button>
                     </div>
                   </CardHeader>
                   <CardContent className='space-y-2 text-xs'>
-                    <div>Price: <strong className='font-mono tabular-nums'>{formatUSD(p.price_micro, 2)}</strong> / {p.duration_days}d</div>
+                    <div>
+                      {t('commercial.admin.plans.priceLabel')}:{' '}
+                      <strong className='font-mono tabular-nums'>{formatUSD(p.price_micro, 2)}</strong> / {p.duration_days}d
+                    </div>
                     <div className='font-mono tabular-nums'>
-                      Daily: {formatUSD(p.daily_quota_micro, 2)} · Monthly: {formatUSD(p.monthly_quota_micro, 2)}
+                      {t('commercial.admin.plans.dailyQuota')}: {formatUSD(p.daily_quota_micro, 2)} ·{' '}
+                      {t('commercial.admin.plans.monthlyQuota')}: {formatUSD(p.monthly_quota_micro, 2)}
                     </div>
                     {p.allowed_models && p.allowed_models.length > 0 && (
                       <div className='text-muted-foreground font-mono text-[11px]'>
-                        Models: {p.allowed_models.join(', ')}
+                        {t('commercial.admin.plans.modelsLabel')}: {p.allowed_models.join(', ')}
                       </div>
                     )}
                     <div className='border-border flex items-center justify-between border-t pt-2.5'>
@@ -843,6 +910,37 @@ export default function CommercialAdminConsole() {
                     </tbody>
                   </table>
                 </div>
+                {redeemTotal > PAGE_SIZE && (
+                  <div className='mt-3 flex items-center justify-between text-xs'>
+                    <span className='text-muted-foreground font-mono tabular-nums'>
+                      {t('commercial.admin.pagination.showing', {
+                        from: redeemPage * PAGE_SIZE + 1,
+                        to: Math.min((redeemPage + 1) * PAGE_SIZE, redeemTotal),
+                        total: redeemTotal,
+                      })}
+                    </span>
+                    <div className='flex gap-2'>
+                      <Button
+                        size='sm'
+                        variant='outline'
+                        className='h-7 text-xs'
+                        disabled={redeemPage === 0}
+                        onClick={() => setRedeemPage((p) => Math.max(0, p - 1))}
+                      >
+                        {t('commercial.admin.pagination.prev')}
+                      </Button>
+                      <Button
+                        size='sm'
+                        variant='outline'
+                        className='h-7 text-xs'
+                        disabled={(redeemPage + 1) * PAGE_SIZE >= redeemTotal}
+                        onClick={() => setRedeemPage((p) => p + 1)}
+                      >
+                        {t('commercial.admin.pagination.next')}
+                      </Button>
+                    </div>
+                  </div>
+                )}
               </CardContent>
             </Card>
           </TabsContent>
@@ -1263,6 +1361,31 @@ export default function CommercialAdminConsole() {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+
+        {/* Confirm Plan Deletion Dialog */}
+        <AlertDialog open={Boolean(planToDelete)} onOpenChange={(open) => !open && setPlanToDelete(null)}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{t('commercial.admin.plans.deleteConfirmTitle')}</AlertDialogTitle>
+              <AlertDialogDescription>
+                {t('commercial.admin.plans.deleteConfirmDesc')} ({planToDelete?.slug})
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>{t('common.buttons.cancel', { defaultValue: 'Cancel' })}</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={() => {
+                  if (planToDelete) {
+                    deletePlanMutation.mutate(planToDelete.id);
+                    setPlanToDelete(null);
+                  }
+                }}
+              >
+                {t('commercial.admin.plans.deleteBtn')}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </Main>
     </>
   );

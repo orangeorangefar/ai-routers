@@ -31,6 +31,7 @@ var (
 	ErrRedeemUnavailable    = errors.New("redeem code invalid, expired, or exhausted")
 	ErrRedeemAlreadyClaimed = errors.New("redeem code already claimed by this user")
 	ErrPlanUnavailable      = errors.New("subscription plan not available")
+	ErrPlanInUse            = errors.New("subscription plan has active subscribers or pending orders; disable it instead of deleting")
 )
 
 type Store struct {
@@ -457,18 +458,47 @@ func (s *Store) FindUserIDByInviteCode(ctx context.Context, inviteCode string) (
 }
 
 func (s *Store) ListWallets(ctx context.Context, limit, offset int) ([]Wallet, int64, error) {
+	return s.ListWalletsFiltered(ctx, "", nil, limit, offset)
+}
+
+// ListWalletsFiltered lists wallets paginated across the full database, optionally filtering by
+// invite code substring, exact numeric user_id, or a pre-resolved list of matching user IDs (e.g. email match).
+func (s *Store) ListWalletsFiltered(ctx context.Context, query string, matchedUserIDs []int, limit, offset int) ([]Wallet, int64, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	q := strings.TrimSpace(query)
+	where := ""
+	args := []any{}
+	if q != "" {
+		orClauses := []string{"UPPER(invite_code) LIKE ?"}
+		args = append(args, "%"+strings.ToUpper(q)+"%")
+		if len(matchedUserIDs) > 0 {
+			placeholders := make([]string, len(matchedUserIDs))
+			for i, uid := range matchedUserIDs {
+				placeholders[i] = "?"
+				args = append(args, uid)
+			}
+			orClauses = append(orClauses, "user_id IN ("+strings.Join(placeholders, ",")+")")
+		}
+		where = "WHERE (" + strings.Join(orClauses, " OR ") + ")"
+	}
+
 	var total int64
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM commercial_wallets`).Scan(&total); err != nil {
+	if err := s.db.QueryRowContext(ctx, s.rebind("SELECT COUNT(*) FROM commercial_wallets "+where), args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
+
+	qArgs := append(append([]any{}, args...), limit, offset)
 	rows, err := s.db.QueryContext(ctx, s.rebind(`
 		SELECT user_id, balance_micro, total_recharged_micro, total_consumed_micro, total_bonus_micro,
 		       invite_code, invited_by_user_id, created_at, updated_at
-		FROM commercial_wallets ORDER BY updated_at DESC LIMIT ? OFFSET ?
-	`), limit, offset)
+		FROM commercial_wallets `+where+` ORDER BY updated_at DESC LIMIT ? OFFSET ?
+	`), qArgs...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -748,20 +778,53 @@ func (s *Store) UpdatePlan(ctx context.Context, p Plan) (*Plan, error) {
 }
 
 func (s *Store) DeletePlan(ctx context.Context, id int64) error {
-	res, err := s.db.ExecContext(ctx, s.rebind(`DELETE FROM commercial_plans WHERE id = ?`), id)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	now := time.Now().UTC()
+	var activeSubs int64
+	if err := tx.QueryRowContext(ctx, s.rebind(`
+		SELECT COUNT(*) FROM commercial_user_subscriptions
+		WHERE plan_id = ? AND status = ? AND expires_at > ?
+	`), id, SubStatusActive, now).Scan(&activeSubs); err != nil {
+		return err
+	}
+	if activeSubs > 0 {
+		return ErrPlanInUse
+	}
+
+	var pendingOrders int64
+	if err := tx.QueryRowContext(ctx, s.rebind(`
+		SELECT COUNT(*) FROM commercial_orders
+		WHERE plan_id = ? AND status = ?
+	`), id, OrderStatusPending).Scan(&pendingOrders); err != nil {
+		return err
+	}
+	if pendingOrders > 0 {
+		return ErrPlanInUse
+	}
+
+	res, err := tx.ExecContext(ctx, s.rebind(`DELETE FROM commercial_plans WHERE id = ?`), id)
 	if err != nil {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
 	}
-	return nil
+	return tx.Commit()
 }
 
 func (s *Store) GetPlan(ctx context.Context, id int64) (*Plan, error) {
+	return s.getPlanQuery(ctx, s.db, id)
+}
+
+func (s *Store) getPlanQuery(ctx context.Context, qr queryRower, id int64) (*Plan, error) {
 	var p Plan
 	var allowedRaw string
-	err := s.db.QueryRowContext(ctx, s.rebind(`
+	err := qr.QueryRowContext(ctx, s.rebind(`
 		SELECT id, slug, name_zh, name_en, desc_zh, desc_en, price_micro, duration_days,
 		       daily_quota_micro, monthly_quota_micro, allowed_models_json, sort_order, enabled, created_at, updated_at
 		FROM commercial_plans WHERE id = ?
@@ -1209,7 +1272,8 @@ func (s *Store) CompleteOrderPaid(ctx context.Context, orderNo, providerTradeNo 
 	}
 
 	if order.OrderType == OrderTypePlan && order.PlanID != nil {
-		plan, err := s.GetPlan(ctx, *order.PlanID)
+		// Query plan through tx (not s.db) to avoid SQLite MaxOpenConns(1) pool deadlock.
+		plan, err := s.getPlanQuery(ctx, tx, *order.PlanID)
 		if err != nil {
 			return nil, false, err
 		}

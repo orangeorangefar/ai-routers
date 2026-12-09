@@ -4,10 +4,12 @@ name: Test
 on:
   push:
     branches:
+      - "main"
       - "unstable"
       - "release/**"
   pull_request:
     branches:
+      - "main"
       - "unstable"
       - "release/**"
 env:
@@ -42,6 +44,9 @@ jobs:
 
       - name: Generate GraphQL and Ent code
         run: make generate
+
+      - name: Test Commercial Layer (-race)
+        run: go test -race -v ./internal/commercial/...
 
       - name: Test
         run: make test-backend-all

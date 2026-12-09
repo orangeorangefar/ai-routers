@@ -1,6 +1,5 @@
 import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
-import { appPath } from '@/lib/app-path';
 import AuthLayout from '../auth-layout';
 import TwoColumnAuth from '../components/two-column-auth';
 import AnimatedLineBackground from '../sign-in/components/animated-line-background';
@@ -19,21 +18,21 @@ export default function SignUp() {
           <>
             {hasInvitation ? t('users.invitation.registrationDescription') : t('commercial.auth.alreadyHaveAccount')}{' '}
             <Link to='/sign-in' className='text-foreground font-medium underline underline-offset-4 hover:opacity-80'>
-              {t('users.invitation.signIn')}
+              {t('commercial.auth.signInLink')}
             </Link>
           </>
         }
         rightFooter={
           <p className='text-muted-foreground text-xs leading-relaxed sm:text-sm'>
-            {t('users.invitation.termsPrefix')}{' '}
-            <a href={appPath('/terms')} className='text-foreground font-medium underline underline-offset-4 hover:opacity-80'>
-              {t('users.invitation.terms')}
-            </a>{' '}
-            {t('users.invitation.termsAnd')}{' '}
-            <a href={appPath('/privacy')} className='text-foreground font-medium underline underline-offset-4 hover:opacity-80'>
-              {t('users.invitation.privacy')}
-            </a>
-            .
+            {t('commercial.auth.termsFooterPrefix')}{' '}
+            <Link to='/terms' className='text-foreground font-medium underline underline-offset-4 hover:opacity-80'>
+              {t('commercial.legal.termsTitle')}
+            </Link>{' '}
+            {t('commercial.auth.termsFooterAnd')}{' '}
+            <Link to='/privacy' className='text-foreground font-medium underline underline-offset-4 hover:opacity-80'>
+              {t('commercial.legal.privacyTitle')}
+            </Link>
+            {t('commercial.auth.termsFooterSuffix')}
           </p>
         }
         rightMaxWidthClassName='max-w-xl'

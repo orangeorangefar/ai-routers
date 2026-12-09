@@ -98,17 +98,33 @@ func currentUser(c *gin.Context) (*ent.User, bool) {
 
 func requestOrigin(c *gin.Context) string {
 	scheme := "http"
-	if c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https") {
+	// Only trust X-Forwarded-Proto when Gin verified the peer is in server.trusted_proxies.
+	trustedProxy := c.ClientIP() != c.RemoteIP()
+	if c.Request.TLS != nil || (trustedProxy && strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https")) {
 		scheme = "https"
 	}
-	host := c.GetHeader("X-Forwarded-Host")
-	if host == "" {
-		host = c.Request.Host
-	}
-	if host == "" {
+	// Never trust unvalidated X-Forwarded-Host from arbitrary clients; rely on Host (or configured public_web_base_url).
+	host := strings.TrimSpace(c.Request.Host)
+	if host == "" || strings.ContainsAny(host, " \t\r\n/@\\") {
 		return ""
 	}
 	return scheme + "://" + host
+}
+
+func validatePlanInput(p Plan) error {
+	if strings.TrimSpace(p.Slug) == "" {
+		return errors.New("slug is required")
+	}
+	if p.PriceMicro <= 0 {
+		return errors.New("price_micro must be positive")
+	}
+	if p.DurationDays <= 0 || p.DurationDays > 3650 {
+		return errors.New("duration_days must be between 1 and 3650")
+	}
+	if p.DailyQuotaMicro < 0 || p.MonthlyQuotaMicro < 0 {
+		return errors.New("daily_quota_micro and monthly_quota_micro must be non-negative")
+	}
+	return nil
 }
 
 func parsePage(c *gin.Context) (int, int) {
@@ -473,6 +489,10 @@ func (h *Handlers) AdminUpdateSettings(c *gin.Context) {
 	}
 	updated, err := h.svc.UpdateSettings(c.Request.Context(), req)
 	if err != nil {
+		if errors.Is(err, ErrInvalidInput) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
@@ -495,12 +515,11 @@ func (h *Handlers) AdminListOrders(c *gin.Context) {
 
 func (h *Handlers) AdminListWallets(c *gin.Context) {
 	limit, offset := parsePage(c)
-	items, total, err := h.svc.Store().ListWallets(c.Request.Context(), limit, offset)
+	items, total, err := h.svc.SearchWallets(c.Request.Context(), c.Query("q"), limit, offset)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	items = h.svc.EnrichWallets(c.Request.Context(), items)
 	if items == nil {
 		items = []Wallet{}
 	}
@@ -534,6 +553,15 @@ func (h *Handlers) AdminAdjustWallet(c *gin.Context) {
 	if adminUser != nil {
 		refID = "admin:" + strconv.Itoa(adminUser.ID)
 	}
+	exists, err := h.svc.UserExists(c.Request.Context(), targetUserID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	if !exists {
+		c.JSON(http.StatusNotFound, gin.H{"error": "target user not found"})
+		return
+	}
 	deltaMicro := USDToMicro(req.DeltaUSD)
 	w, err := h.svc.Store().AdjustWallet(c.Request.Context(), targetUserID, deltaMicro, LedgerTypeAdminAdjust, refID, note, false, deltaMicro > 0)
 	if err != nil {
@@ -565,8 +593,8 @@ func (h *Handlers) AdminCreatePlan(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	if strings.TrimSpace(req.Slug) == "" || req.PriceMicro <= 0 || req.DurationDays <= 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "slug, positive price_micro, and duration_days are required"})
+	if err := validatePlanInput(req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 	created, err := h.svc.Store().CreatePlan(c.Request.Context(), req)
@@ -585,6 +613,10 @@ func (h *Handlers) AdminUpdatePlan(c *gin.Context) {
 	}
 	var req Plan
 	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if err := validatePlanInput(req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
@@ -608,6 +640,10 @@ func (h *Handlers) AdminDeletePlan(c *gin.Context) {
 		return
 	}
 	if err := h.svc.Store().DeletePlan(c.Request.Context(), id); err != nil {
+		if errors.Is(err, ErrPlanInUse) {
+			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+			return
+		}
 		if errors.Is(err, ErrNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "plan not found"})
 			return

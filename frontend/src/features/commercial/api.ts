@@ -370,10 +370,13 @@ export const commercialAdminApi = {
       `/admin/commercial/manage/orders?limit=${limit}&offset=${offset}${status ? `&status=${encodeURIComponent(status)}` : ''}`,
       { requireAuth: true }
     ),
-  listWallets: (limit = 50, offset = 0) =>
-    apiRequest<{ items: CommercialWallet[]; total: number }>(`/admin/commercial/manage/wallets?limit=${limit}&offset=${offset}`, {
-      requireAuth: true,
-    }),
+  listWallets: (limit = 50, offset = 0, q = '') =>
+    apiRequest<{ items: CommercialWallet[]; total: number }>(
+      `/admin/commercial/manage/wallets?limit=${limit}&offset=${offset}${q.trim() ? `&q=${encodeURIComponent(q.trim())}` : ''}`,
+      {
+        requireAuth: true,
+      }
+    ),
   adjustWallet: (userId: number, deltaUsd: number, note: string) =>
     apiRequest<CommercialWallet>(`/admin/commercial/manage/wallets/${userId}/adjust`, {
       method: 'POST',

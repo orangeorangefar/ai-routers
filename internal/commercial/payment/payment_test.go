@@ -150,7 +150,7 @@ func TestAlipayRSA2CheckoutAndNotify(t *testing.T) {
 
 	res, err := p.CreateCheckout(context.Background(), CheckoutRequest{
 		OrderNo:        "ORD-ALI-01",
-		Subject:        "NexusAPI Credits",
+		Subject:        "AI Routers Credits",
 		AmountCNYCents: 9900,
 		NotifyURL:      "https://api.example.com/commercial/payments/webhook/alipay",
 		ReturnURL:      "https://api.example.com/billing",

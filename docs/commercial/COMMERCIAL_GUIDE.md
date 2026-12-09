@@ -27,10 +27,10 @@
 make build-frontend
 
 # 2. 构建后端单二进制（使用 Go 1.27 工具链）
-GOTOOLCHAIN=auto go build -ldflags "-s -w" -tags=nomsgpack -o nexusapi ./cmd/axonhub
+GOTOOLCHAIN=auto go build -ldflags "-s -w" -tags=nomsgpack -o ai-routers ./cmd/axonhub
 
 # 3. 启动服务（默认 SQLite + 内存缓存，端口 8090）
-./nexusapi
+./ai-routers
 ```
 
 启动后访问：

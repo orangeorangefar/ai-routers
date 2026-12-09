@@ -18,6 +18,8 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -44,6 +46,7 @@ var (
 	ErrProviderDisabled     = errors.New("selected payment provider is not enabled")
 	ErrForbidden            = errors.New("permission denied")
 	ErrRateLimited          = errors.New("too many registration attempts from this IP, please try again later")
+	ErrInvalidInput         = errors.New("invalid input")
 )
 
 type cachedOwner struct {
@@ -251,23 +254,47 @@ func (s *Service) UpdateSettings(ctx context.Context, incoming RuntimeSettings) 
 	incoming.Payment.StripeSecretKey = preserveSecret(incoming.Payment.StripeSecretKey, current.Payment.StripeSecretKey)
 	incoming.Payment.StripeWebhookSecret = preserveSecret(incoming.Payment.StripeWebhookSecret, current.Payment.StripeWebhookSecret)
 
-	if incoming.CNYPerUSD <= 0 {
+	if math.IsNaN(incoming.CNYPerUSD) || math.IsInf(incoming.CNYPerUSD, 0) || incoming.CNYPerUSD <= 0 {
 		incoming.CNYPerUSD = 7.2
 	}
-	if incoming.SellPriceMultiplier <= 0 {
+	if math.IsNaN(incoming.SellPriceMultiplier) || math.IsInf(incoming.SellPriceMultiplier, 0) || incoming.SellPriceMultiplier <= 0 {
 		incoming.SellPriceMultiplier = 1.0
 	}
 	if incoming.DefaultCurrency == "" {
 		incoming.DefaultCurrency = "CNY"
 	}
+	if incoming.WelcomeCreditMicroUSD < 0 {
+		incoming.WelcomeCreditMicroUSD = 0
+	}
+	if incoming.MinReserveMicroUSD < 0 {
+		incoming.MinReserveMicroUSD = 0
+	}
+	if incoming.FallbackPer1KMicroUSD < 0 {
+		incoming.FallbackPer1KMicroUSD = 0
+	}
+	if incoming.InviteRebateFixed < 0 {
+		incoming.InviteRebateFixed = 0
+	}
 	if incoming.InviteRebateMode != "fixed" {
 		incoming.InviteRebateMode = "percent"
 	}
-	if incoming.InviteRebatePercent < 0 {
+	if math.IsNaN(incoming.InviteRebatePercent) || math.IsInf(incoming.InviteRebatePercent, 0) || incoming.InviteRebatePercent < 0 {
 		incoming.InviteRebatePercent = 0
 	}
 	if incoming.InviteRebatePercent > 50 {
 		incoming.InviteRebatePercent = 50
+	}
+	if err := validateOptionalHTTPURL(incoming.BrandLogoURL, true); err != nil {
+		return nil, fmt.Errorf("%w: invalid brand_logo_url: %v", ErrInvalidInput, err)
+	}
+	if err := validateOptionalHTTPURL(incoming.DocsURL, false); err != nil {
+		return nil, fmt.Errorf("%w: invalid docs_url: %v", ErrInvalidInput, err)
+	}
+	if err := validateOptionalHTTPURL(incoming.PublicAPIBaseURL, false); err != nil {
+		return nil, fmt.Errorf("%w: invalid public_api_base_url: %v", ErrInvalidInput, err)
+	}
+	if err := validateOptionalHTTPURL(incoming.PublicWebBaseURL, false); err != nil {
+		return nil, fmt.Errorf("%w: invalid public_web_base_url: %v", ErrInvalidInput, err)
 	}
 
 	if err := s.store.SaveRuntimeSettings(ctx, &incoming); err != nil {
@@ -304,15 +331,19 @@ func (s *Service) GetPublicBrand(ctx context.Context, requestOrigin string) (*Pu
 		apiBase = strings.TrimRight(strings.TrimSpace(requestOrigin), "/")
 	}
 
-	brandName := rs.BrandName
-	brandLogo := rs.BrandLogoURL
-	if s.systemService != nil {
+	brandName := strings.TrimSpace(rs.BrandName)
+	brandLogo := strings.TrimSpace(rs.BrandLogoURL)
+	if s.systemService != nil && (brandName == "" || brandLogo == "") {
 		_ = authz.RunWithSystemBypassVoid(ctx, "commercial-read-brand", func(bctx context.Context) error {
-			if bn, err := s.systemService.BrandName(bctx); err == nil && strings.TrimSpace(bn) != "" && bn != "AxonHub" {
-				brandName = bn
+			if brandName == "" {
+				if bn, err := s.systemService.BrandName(bctx); err == nil && strings.TrimSpace(bn) != "" && bn != "AxonHub" {
+					brandName = bn
+				}
 			}
-			if bl, err := s.systemService.BrandLogo(bctx); err == nil && strings.TrimSpace(bl) != "" && brandLogo == "" {
-				brandLogo = bl
+			if brandLogo == "" {
+				if bl, err := s.systemService.BrandLogo(bctx); err == nil && strings.TrimSpace(bl) != "" {
+					brandLogo = bl
+				}
 			}
 			return nil
 		})
@@ -914,6 +945,68 @@ func (s *Service) lookupEmails(ctx context.Context, userIDs []int) map[int]strin
 	return out
 }
 
+func validateOptionalHTTPURL(raw string, allowRelativePath bool) error {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil
+	}
+	if allowRelativePath && strings.HasPrefix(trimmed, "/") && !strings.HasPrefix(trimmed, "//") {
+		return nil
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil {
+		return err
+	}
+	if !strings.EqualFold(u.Scheme, "http") && !strings.EqualFold(u.Scheme, "https") {
+		return errors.New("URL must use http or https scheme")
+	}
+	if strings.TrimSpace(u.Host) == "" {
+		return errors.New("URL must include host")
+	}
+	return nil
+}
+
+// UserExists reports whether targetUserID exists in the AxonHub users table.
+// When entClient is nil (standalone unit tests), it returns true.
+func (s *Service) UserExists(ctx context.Context, targetUserID int) (bool, error) {
+	if s.entClient == nil {
+		return true, nil
+	}
+	return authz.RunWithSystemBypass(ctx, "commercial-user-exists", func(bctx context.Context) (bool, error) {
+		return s.entClient.User.Query().Where(user.IDEQ(targetUserID)).Exist(bctx)
+	})
+}
+
+// SearchWallets queries wallets across the entire store with optional email/userID/inviteCode filtering.
+func (s *Service) SearchWallets(ctx context.Context, query string, limit, offset int) ([]Wallet, int64, error) {
+	q := strings.TrimSpace(query)
+	var matchedIDs []int
+	if q != "" {
+		if id, err := strconv.Atoi(q); err == nil && id > 0 {
+			matchedIDs = append(matchedIDs, id)
+		}
+		if s.entClient != nil {
+			users, err := authz.RunWithSystemBypass(ctx, "commercial-search-users", func(bctx context.Context) ([]*ent.User, error) {
+				return s.entClient.User.Query().
+					Where(user.EmailContainsFold(q)).
+					Limit(200).
+					All(bctx)
+			})
+			if err == nil {
+				for _, u := range users {
+					matchedIDs = append(matchedIDs, u.ID)
+				}
+			}
+		}
+		matchedIDs = lo.Uniq(matchedIDs)
+	}
+	items, total, err := s.store.ListWalletsFiltered(ctx, q, matchedIDs, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	return s.EnrichWallets(ctx, items), total, nil
+}
+
 func (s *Service) EnrichWallets(ctx context.Context, wallets []Wallet) []Wallet {
 	ids := make([]int, 0, len(wallets))
 	for _, w := range wallets {
@@ -984,7 +1077,7 @@ func (s *Service) ResolveAPIKeyOwner(ctx context.Context, apiKey *ent.APIKey, pr
 			s.ownerCache[apiKey.ID] = cachedOwner{
 				userID:    uid,
 				isOwner:   owner,
-				expiresAt: time.Now().Add(5 * time.Minute),
+				expiresAt: time.Now().Add(60 * time.Second),
 			}
 			s.ownerCacheMu.Unlock()
 		}

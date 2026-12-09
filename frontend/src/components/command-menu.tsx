@@ -167,6 +167,9 @@ export function CommandMenu() {
   // from /admin/graphql, and a 401 there would leave the OIDC callback
   // before /oauth/oidc/exchange runs.
   if (
+    currentPath.startsWith('/portal') ||
+    currentPath.startsWith('/terms') ||
+    currentPath.startsWith('/privacy') ||
     currentPath.startsWith('/sign-in') ||
     currentPath.startsWith('/sign-up') ||
     currentPath.startsWith('/initialization') ||

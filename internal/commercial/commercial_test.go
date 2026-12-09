@@ -729,3 +729,284 @@ func TestAdversarial_RegisterIPRateLimiter(t *testing.T) {
 		runCase(t, NewRedisRateLimiter(client))
 	})
 }
+
+func TestAdversarial_SQLiteMaxOpenConns1_PlanOrderNoDeadlock(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	// Reproduce production SQLite single-writer pool (MaxOpenConns=1).
+	store := newTestStore(t)
+	store.db.SetMaxOpenConns(1)
+
+	plan, err := store.CreatePlan(ctx, Plan{
+		Slug:              "sqlite-plan-order",
+		NameZh:            "直购套餐",
+		NameEn:            "Direct Plan",
+		PriceMicro:        9_900_000,
+		DurationDays:      30,
+		DailyQuotaMicro:   1_000_000,
+		MonthlyQuotaMicro: 20_000_000,
+		Enabled:           true,
+	})
+	require.NoError(t, err)
+
+	ord, err := store.CreateOrder(ctx, Order{
+		OrderNo:          "ORD-SQLITE-PLAN-001",
+		UserID:           601,
+		OrderType:        OrderTypePlan,
+		PlanID:           &plan.ID,
+		Provider:         "sandbox",
+		PayChannel:       "sandbox",
+		AmountMicro:      plan.PriceMicro,
+		PayAmountCNYCent: 7128,
+		Currency:         "CNY",
+		Status:           OrderStatusPending,
+		ExpiresAt:        time.Now().UTC().Add(30 * time.Minute),
+	})
+	require.NoError(t, err)
+
+	paid, alreadyPaid, err := store.CompleteOrderPaid(ctx, ord.OrderNo, "TX-PLAN-1", nil)
+	require.NoError(t, err, "CompleteOrderPaid for OrderTypePlan must not deadlock on SQLite MaxOpenConns=1")
+	require.False(t, alreadyPaid)
+	require.Equal(t, OrderStatusPaid, paid.Status)
+
+	sub, err := store.GetActiveSubscription(ctx, 601)
+	require.NoError(t, err)
+	require.NotNil(t, sub)
+	require.Equal(t, plan.ID, sub.PlanID)
+}
+
+func TestAdversarial_ChannelAdminAndInvitationGuards(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	store := newTestStore(t)
+	cfg := DefaultConfig()
+	svc := NewService(cfg, store, NewMemoryReservationStore(), nil, nil, nil, nil, "")
+
+	router := gin.New()
+	router.POST("/admin/copilot/oauth/start", func(c *gin.Context) {
+		roleHeader := c.GetHeader("X-Test-Role")
+		u := &ent.User{ID: 701, IsOwner: roleHeader == "owner"}
+		if roleHeader == "channel_admin" {
+			u.Scopes = []string{"write_channels"}
+		}
+		c.Request = c.Request.WithContext(contexts.WithUser(c.Request.Context(), u))
+		c.Next()
+	}, ChannelAdminGuardMiddleware(), func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"ok": true})
+	})
+
+	router.POST("/admin/invitations", func(c *gin.Context) {
+		roleHeader := c.GetHeader("X-Test-Role")
+		u := &ent.User{ID: 702, IsOwner: roleHeader == "owner"}
+		if roleHeader == "user_admin" {
+			u.Scopes = []string{"write_users"}
+		}
+		c.Request = c.Request.WithContext(contexts.WithUser(c.Request.Context(), u))
+		c.Next()
+	}, InvitationCreateGuardMiddleware(svc), func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"ok": true})
+	})
+
+	// Self-registered tenant MUST be blocked with 403 on OAuth helper routes (SSRF prevention).
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/admin/copilot/oauth/start", nil)
+	router.ServeHTTP(w, req)
+	require.Equal(t, http.StatusForbidden, w.Code)
+
+	// Channel admin & owner pass.
+	for _, role := range []string{"owner", "channel_admin"} {
+		w = httptest.NewRecorder()
+		req = httptest.NewRequest(http.MethodPost, "/admin/copilot/oauth/start", nil)
+		req.Header.Set("X-Test-Role", role)
+		router.ServeHTTP(w, req)
+		require.Equal(t, http.StatusOK, w.Code, "role=%s should be allowed", role)
+	}
+
+	// Self-registered tenant MUST be blocked with 403 on invitation creation.
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/admin/invitations", nil)
+	router.ServeHTTP(w, req)
+	require.Equal(t, http.StatusForbidden, w.Code)
+
+	for _, role := range []string{"owner", "user_admin"} {
+		w = httptest.NewRecorder()
+		req = httptest.NewRequest(http.MethodPost, "/admin/invitations", nil)
+		req.Header.Set("X-Test-Role", role)
+		router.ServeHTTP(w, req)
+		require.Equal(t, http.StatusOK, w.Code, "role=%s should be allowed", role)
+	}
+}
+
+func TestAdversarial_WhitelistPaddingFailClosedAndChunkedReserve(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ctx := context.Background()
+	store := newTestStore(t)
+	cfg := DefaultConfig()
+	cfg.MinReserveMicroUSD = 10_000
+	svc := NewService(cfg, store, NewMemoryReservationStore(), nil, nil, nil, nil, "")
+
+	// 1. Chunked transfer (ContentLength = -1) on POST must scale reserve 5x.
+	chunkedReq := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	chunkedReq.ContentLength = -1
+	require.Equal(t, int64(50_000), computeReserveMicro(10_000, chunkedReq))
+
+	// 2. Plan with AllowedModels must fail CLOSED when "model" is hidden past 128KB padding.
+	plan, err := store.CreatePlan(ctx, Plan{
+		Slug:              "mini-only-pad",
+		NameZh:            "Mini 专属",
+		NameEn:            "Mini Only",
+		PriceMicro:        1_000_000,
+		DurationDays:      30,
+		DailyQuotaMicro:   5_000_000,
+		MonthlyQuotaMicro: 20_000_000,
+		AllowedModels:     []string{"gpt-4o-mini"},
+		Enabled:           true,
+	})
+	require.NoError(t, err)
+	_, err = store.AdjustWallet(ctx, 703, 1_000_000, LedgerTypeTopup, "top-703", "test", true, false)
+	require.NoError(t, err)
+	_, _, err = store.SubscribeFromWallet(ctx, 703, plan.ID) // wallet now $0
+	require.NoError(t, err)
+
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		key := &ent.APIKey{ID: 703, UserID: 703, ProjectID: 1, Type: apikey.TypeUser}
+		c.Request = c.Request.WithContext(contexts.WithAPIKey(c.Request.Context(), key))
+		c.Next()
+	})
+	router.Use(BillingMiddleware(svc))
+	router.POST("/v1/chat/completions", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"ok": true})
+	})
+
+	padded := make([]byte, 0, 140*1024)
+	padded = append(padded, '{')
+	padded = append(padded, bytes.Repeat([]byte(" "), 135*1024)...)
+	padded = append(padded, []byte(`"model":"claude-opus-4-6","messages":[]}`)...)
+
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewReader(padded))
+	req.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(w, req)
+	require.Equal(t, http.StatusPaymentRequired, w.Code, "unparseable padded model on whitelisted plan must fail closed with 402")
+}
+
+func TestAdversarial_WebSocketMultiTurnExhaustionCancelsContext(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ctx := context.Background()
+	store := newTestStore(t)
+	cfg := DefaultConfig()
+	cfg.MinReserveMicroUSD = 10_000 // 5x for /realtime => $0.05
+	svc := NewService(cfg, store, NewMemoryReservationStore(), nil, nil, nil, nil, "")
+
+	// Give user $0.06 so initial Realtime WS admission passes.
+	_, err := store.AdjustWallet(ctx, 704, 60_000, LedgerTypeTopup, "top-704", "test", true, false)
+	require.NoError(t, err)
+
+	var wsCancelled bool
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		key := &ent.APIKey{ID: 704, UserID: 704, ProjectID: 1, Type: apikey.TypeUser}
+		c.Request = c.Request.WithContext(contexts.WithAPIKey(c.Request.Context(), key))
+		c.Next()
+	})
+	router.Use(BillingMiddleware(svc))
+	router.GET("/v1/realtime", func(c *gin.Context) {
+		// Simulate first turn costing $0.10 (> $0.06 balance).
+		cost := 0.10
+		svc.HandleUsageLogRecorded(c.Request.Context(), &ent.UsageLog{
+			ID:        70401,
+			ProjectID: 1,
+			ModelID:   "gpt-4o-realtime-preview",
+			TotalCost: &cost,
+		})
+		wsCancelled = c.Request.Context().Err() != nil
+		c.JSON(http.StatusOK, gin.H{"cancelled": wsCancelled})
+	})
+
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/v1/realtime?model=gpt-4o-realtime-preview", nil)
+	req.Header.Set("Upgrade", "websocket")
+	router.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+	require.True(t, wsCancelled, "WS session context must be cancelled once settled balance drops <= 0")
+}
+
+func TestAdversarial_DeletePlanProtectedAndUpdatePlanValidated(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ctx := context.Background()
+	store := newTestStore(t)
+	svc := NewService(DefaultConfig(), store, NewMemoryReservationStore(), nil, nil, nil, nil, "")
+	handlers := NewHandlers(svc)
+
+	plan, err := store.CreatePlan(ctx, Plan{
+		Slug:              "active-sub-plan",
+		NameZh:            "活跃套餐",
+		NameEn:            "Active Plan",
+		PriceMicro:        5_000_000,
+		DurationDays:      30,
+		DailyQuotaMicro:   1_000_000,
+		MonthlyQuotaMicro: 15_000_000,
+		Enabled:           true,
+	})
+	require.NoError(t, err)
+	_, err = store.AdjustWallet(ctx, 705, 5_000_000, LedgerTypeTopup, "top-705", "test", true, false)
+	require.NoError(t, err)
+	_, _, err = store.SubscribeFromWallet(ctx, 705, plan.ID)
+	require.NoError(t, err)
+
+	// Deleting plan with active subscriber MUST return ErrPlanInUse and HTTP 409.
+	require.ErrorIs(t, store.DeletePlan(ctx, plan.ID), ErrPlanInUse)
+
+	router := gin.New()
+	admin := router.Group("/admin", func(c *gin.Context) {
+		c.Request = c.Request.WithContext(contexts.WithUser(c.Request.Context(), &ent.User{ID: 1, IsOwner: true}))
+		c.Next()
+	})
+	handlers.RegisterAdminRoutes(admin)
+
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/admin/commercial/manage/plans/%d", plan.ID), nil)
+	router.ServeHTTP(w, req)
+	require.Equal(t, http.StatusConflict, w.Code)
+
+	// AdminUpdatePlan must reject negative price / negative quota / empty slug.
+	w = httptest.NewRecorder()
+	badBody := `{"slug":"active-sub-plan","price_micro":-100,"duration_days":30,"daily_quota_micro":-5}`
+	req = httptest.NewRequest(http.MethodPut, fmt.Sprintf("/admin/commercial/manage/plans/%d", plan.ID), bytes.NewBufferString(badBody))
+	req.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(w, req)
+	require.Equal(t, http.StatusBadRequest, w.Code)
+}
+
+func TestAdversarial_RequestOriginIgnoresSpoofedForwardedHostAndSafeSettingsURL(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ctx := context.Background()
+	store := newTestStore(t)
+	svc := NewService(DefaultConfig(), store, NewMemoryReservationStore(), nil, nil, nil, nil, "")
+
+	// 1. Spoofed X-Forwarded-Host must NOT poison requestOrigin.
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	req := httptest.NewRequest(http.MethodGet, "http://legit.airouters.dev/commercial/public/brand", nil)
+	req.Host = "legit.airouters.dev"
+	req.Header.Set("X-Forwarded-Host", "evil.attacker.com")
+	req.Header.Set("X-Forwarded-Proto", "https")
+	c.Request = req
+	require.Equal(t, "http://legit.airouters.dev", requestOrigin(c))
+
+	// 2. UpdateSettings must reject javascript: brand_logo_url and clamp negative micro values.
+	badSettings := *svc.defaultRuntimeSettings()
+	badSettings.BrandLogoURL = "javascript:alert(1)"
+	_, err := svc.UpdateSettings(ctx, badSettings)
+	require.ErrorIs(t, err, ErrInvalidInput)
+
+	negSettings := *svc.defaultRuntimeSettings()
+	negSettings.WelcomeCreditMicroUSD = -500
+	negSettings.MinReserveMicroUSD = -100
+	negSettings.BrandLogoURL = "https://cdn.airouters.dev/logo.svg"
+	saved, err := svc.UpdateSettings(ctx, negSettings)
+	require.NoError(t, err)
+	require.Equal(t, int64(0), saved.WelcomeCreditMicroUSD)
+	require.Equal(t, int64(0), saved.MinReserveMicroUSD)
+}

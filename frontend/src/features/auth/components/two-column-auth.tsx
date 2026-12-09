@@ -28,13 +28,13 @@ export default function TwoColumnAuth({
         <div className='vercel-grid-pattern pointer-events-none absolute inset-0 opacity-50' />
         <div className='vercel-mesh-hero pointer-events-none absolute inset-x-0 top-0 h-[420px] opacity-80' />
 
-        <div className='relative z-10 mx-auto w-full max-w-lg'>
+        <div className='relative z-10 mx-auto w-full max-w-xl'>
           <div className='mb-8'>
             <div className='border-border bg-background/90 text-muted-foreground mb-5 inline-flex items-center gap-2 rounded-full border px-3 py-1 font-mono text-[11px] tracking-wider uppercase'>
               <span className='size-1.5 rounded-full bg-emerald-500' />
               <span>{displayName}</span>
             </div>
-            <h1 className='vercel-display-lg text-3xl xl:text-4xl'>{tagline || t('auth.brand.title')}</h1>
+            <h1 className='vercel-display-lg text-balance text-3xl xl:text-[34px]'>{tagline || t('auth.brand.title')}</h1>
             <p className='text-muted-foreground mt-4 text-sm leading-6 sm:text-base'>
               {brandDescription || t('auth.brand.description')}
             </p>

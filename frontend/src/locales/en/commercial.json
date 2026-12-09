@@ -22,7 +22,12 @@
       "initDescription": "Welcome to {{brand}}! Configure the initial System Owner account and platform brand name to activate your gateway.",
       "signInTitle": "Log in to {{brand}}",
       "signInSubtitle": "Sign in to your {{brand}} console to manage API keys, balance & usage",
-      "signInAgreement": "By signing in, you agree to the {{brand}} Terms of Service and Acceptable API Use Policy."
+      "signInAgreement": "By signing in, you agree to the {{brand}} Terms of Service and Acceptable API Use Policy.",
+      "signInLink": "Sign in",
+      "registerSubmit": "Create Account",
+      "termsFooterPrefix": "By creating an account, you agree to our",
+      "termsFooterAnd": "and",
+      "termsFooterSuffix": "."
     },
     "portal": {
       "badge": "AI Routing Cloud",
@@ -40,7 +45,11 @@
         "tps": "Throughput",
         "failover": "Failover",
         "protocol": "Protocol",
-        "pathLabel": "Adaptive Routing Pipeline"
+        "pathLabel": "Adaptive Routing Pipeline",
+        "scorerStep": "Adaptive Scorer + Atomic Reserve",
+        "okBadge": "OK · 0 overdraw",
+        "primary": "PRIMARY",
+        "standby": "HOT STANDBY"
       },
       "calculator": {
         "eyebrow": "COST ESTIMATOR",
@@ -52,7 +61,9 @@
         "cacheHit": "Prompt cache hit",
         "perRequest": "Est. per request",
         "monthlyCost": "Est. monthly spend",
-        "currencyToggle": "Display currency"
+        "currencyToggle": "Display currency",
+        "optionRate": "{{model}} — In {{inRate}} / Out {{outRate}} per 1M",
+        "approxMonthly": "≈ {{amount}} / 30d"
       },
       "heroStats": {
         "failover": "<100ms Failover",
@@ -65,6 +76,7 @@
         "observabilityDesc": "Request-level cost & latency analytics"
       },
       "features": {
+        "eyebrow": "ARCHITECTURE",
         "title": "Built for Production AI Workloads",
         "subtitle": "Engineered on a high-concurrency Go gateway with enterprise routing, transparent pricing, and instant key management.",
         "adaptive": "Adaptive Latency Routing",
@@ -77,10 +89,13 @@
         "billingDesc": "Combine monthly coding plans with wallet balance spillover, redeem vouchers, and referral rebates."
       },
       "pricing": {
+        "eyebrow": "MODEL CATALOG",
+        "plansEyebrow": "PLANS",
         "title": "Transparent Model Pricing",
         "subtitle": "Live pricing synced directly from active gateway models. Pay only for what you use (USD per 1M tokens).",
         "searchPlaceholder": "Search model ID or provider...",
         "allDevelopers": "All Providers",
+        "allCapabilities": "All Capabilities",
         "model": "Model",
         "provider": "Provider",
         "inputPrice": "Input / 1M",
@@ -164,7 +179,8 @@
         "openPayUrl": "Open Payment Page",
         "qrHint": "Scan this QR code string in WeChat Pay or copy to test:",
         "sandboxConfirm": "Confirm Sandbox Payment (Test)",
-        "sandboxPaid": "Sandbox payment settled! Balance updated."
+        "sandboxPaid": "Sandbox payment settled! Balance updated.",
+        "minAmountError": "Top-up amount must be at least $0.50."
       },
       "ledger": {
         "title": "Account Ledger",
@@ -320,6 +336,12 @@
         "deleteBtn": "Delete",
         "created": "Plan created",
         "deleted": "Plan deleted",
+        "dailyQuota": "Daily",
+        "monthlyQuota": "Monthly",
+        "priceLabel": "Price",
+        "modelsLabel": "Models",
+        "deleteConfirmTitle": "Delete subscription plan?",
+        "deleteConfirmDesc": "If this plan has active subscribers or pending orders, deletion will be blocked. Disable it instead to preserve active quotas.",
         "toggleEnabled": "Status",
         "enabled": "Active",
         "disabled": "Hidden",
@@ -397,7 +419,49 @@
         "stripeEnabled": "Enable Stripe Checkout",
         "stripeSecretKey": "Stripe Secret Key (sk_...)",
         "stripeWebhookSecret": "Stripe Webhook Secret (whsec_...)"
+      },
+      "pagination": {
+        "showing": "Showing {{from}}–{{to}} of {{total}}",
+        "prev": "Previous",
+        "next": "Next"
       }
+    },
+    "legal": {
+      "termsEyebrow": "LEGAL / TERMS",
+      "privacyEyebrow": "LEGAL / PRIVACY",
+      "termsTitle": "Terms of Service",
+      "privacyTitle": "Privacy Policy",
+      "effectiveNote": "Applies to all API, Console, and Billing services operated under {{brand}}.",
+      "backToPortal": "Back to Portal",
+      "backToSignUp": "Return to Sign Up",
+      "terms": {
+        "s1Title": "1. Service Scope & API Access",
+        "s1Body": "{{brand}} provides a unified commercial AI API routing gateway supporting OpenAI, Anthropic, Gemini, and compatible protocols. You are responsible for safeguarding your API keys and all traffic billed under your account.",
+        "s2Title": "2. Billing, Credits & Subscriptions",
+        "s2Body": "API requests are metered by actual token usage at published retail pricing. Subscription plan quotas are applied first within eligible model scopes, with overflow billed to your prepaid wallet balance. Prepaid credits and active periods follow the platform refund policy.",
+        "s3Title": "3. Acceptable Use & Fair Limits",
+        "s3Body": "Automated abuse, credential sharing, bypassing rate or balance controls, or routing prohibited content is strictly forbidden. {{brand}} may throttle or suspend accounts engaged in abusive behavior to protect platform reliability.",
+        "s4Title": "4. Availability & Support",
+        "s4Body": "While {{brand}} employs adaptive latency routing and automatic failover across upstream providers, upstream provider outages remain outside our direct control. For billing or technical inquiries, contact {{email}}."
+      },
+      "privacy": {
+        "s1Title": "1. Account & Billing Data",
+        "s1Body": "{{brand}} collects your email address, profile name, wallet ledger, order metadata, and API key identifiers strictly to authenticate access, settle usage, and prevent billing fraud.",
+        "s2Title": "2. API Request Metadata",
+        "s2Body": "Gateway logs record model IDs, token counts, latency, and settlement amounts for usage analytics and reconciliation. Request payload storage is controlled by the platform administrator's data retention policy.",
+        "s3Title": "3. Payment Processing",
+        "s3Body": "Checkout transactions are processed through configured third-party gateways (Alipay, WeChat Pay, Stripe, or EasyPay). {{brand}} never stores raw bank card numbers or payment passwords.",
+        "s4Title": "4. Security & Data Inquiries",
+        "s4Body": "All authentication credentials and gateway secrets are encrypted or hashed at rest. To request account deletion or data export, contact {{email}}."
+      }
+    },
+    "errors": {
+      "notFoundTitle": "Page Not Found",
+      "notFoundSubtitle": "The page you requested does not exist or has been moved.",
+      "goBack": "Go Back",
+      "goPortal": "Go to Portal",
+      "goConsole": "Open Console",
+      "signIn": "Sign In"
     }
   }
 }
