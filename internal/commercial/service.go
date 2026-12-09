@@ -285,16 +285,16 @@ func (s *Service) UpdateSettings(ctx context.Context, incoming RuntimeSettings) 
 		incoming.InviteRebatePercent = 50
 	}
 	if err := validateOptionalHTTPURL(incoming.BrandLogoURL, true); err != nil {
-		return nil, fmt.Errorf("%w: invalid brand_logo_url: %v", ErrInvalidInput, err)
+		return nil, fmt.Errorf("%w: invalid brand_logo_url: %w", ErrInvalidInput, err)
 	}
 	if err := validateOptionalHTTPURL(incoming.DocsURL, false); err != nil {
-		return nil, fmt.Errorf("%w: invalid docs_url: %v", ErrInvalidInput, err)
+		return nil, fmt.Errorf("%w: invalid docs_url: %w", ErrInvalidInput, err)
 	}
 	if err := validateOptionalHTTPURL(incoming.PublicAPIBaseURL, false); err != nil {
-		return nil, fmt.Errorf("%w: invalid public_api_base_url: %v", ErrInvalidInput, err)
+		return nil, fmt.Errorf("%w: invalid public_api_base_url: %w", ErrInvalidInput, err)
 	}
 	if err := validateOptionalHTTPURL(incoming.PublicWebBaseURL, false); err != nil {
-		return nil, fmt.Errorf("%w: invalid public_web_base_url: %v", ErrInvalidInput, err)
+		return nil, fmt.Errorf("%w: invalid public_web_base_url: %w", ErrInvalidInput, err)
 	}
 
 	if err := s.store.SaveRuntimeSettings(ctx, &incoming); err != nil {
