@@ -2,6 +2,8 @@
 // 关联文件:
 //   internal/commercial/service_settings.go
 //   internal/commercial/handlers.go
+// 注意事项:
+//   响应在设置字段之外带 locked_by_server：被服务器配置锁定的 JSON 路径，管理端应显示为只读。
 
 package commercial
 
@@ -17,13 +19,19 @@ func (h *Handlers) registerSettingsRoutes(_, m *gin.RouterGroup) {
 	m.PUT("/settings", h.AdminUpdateSettings)
 }
 
+// adminSettingsResponse is the masked settings plus the JSON paths the server config locks (read-only in the UI).
+type adminSettingsResponse struct {
+	*RuntimeSettings
+	LockedByServer []string `json:"locked_by_server"`
+}
+
 func (h *Handlers) AdminGetSettings(c *gin.Context) {
 	rs, err := h.svc.GetMaskedSettings(c.Request.Context())
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, rs)
+	c.JSON(http.StatusOK, adminSettingsResponse{rs, h.svc.LockedByServer()})
 }
 
 func (h *Handlers) AdminUpdateSettings(c *gin.Context) {
@@ -41,5 +49,5 @@ func (h *Handlers) AdminUpdateSettings(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, updated)
+	c.JSON(http.StatusOK, adminSettingsResponse{updated, h.svc.LockedByServer()})
 }

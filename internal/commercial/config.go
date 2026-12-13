@@ -47,7 +47,7 @@ type Config struct {
 	InviteRebateFixed   int64   `conf:"invite_rebate_fixed_micro_usd" yaml:"invite_rebate_fixed_micro_usd" json:"invite_rebate_fixed_micro_usd"`
 
 	// EnableSandboxPayment exposes a deterministic test payment gateway for local dev / CI.
-	// Always keep false in production.
+	// Always keep false in production: false locks sandbox payment off whatever the runtime settings say.
 	EnableSandboxPayment bool `conf:"enable_sandbox_payment" yaml:"enable_sandbox_payment" json:"enable_sandbox_payment"`
 
 	// SecretKey encrypts commercial secrets at rest: 64-char hex or base64 of 32 bytes, any other value is

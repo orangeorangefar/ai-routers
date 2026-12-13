@@ -7,7 +7,8 @@
 //   internal/commercial/service_audit.go
 // 注意事项:
 //   secretFields 列出的密钥在管理端读取时脱敏为 "***"，更新时遇到 "***" 自动保留原值；新增密钥设置必须加入该列表。
-//   DB 中存在设置后整体以 DB 为准，配置文件只在首次保存前提供默认值。
+//   DB 中存在设置后整体以 DB 为准，配置文件只在首次保存前提供默认值；applyServerLocks 锁定的字段例外，
+//   由服务器配置强制（commercial.enable_sandbox_payment=false 时沙箱支付恒为关闭），读设置必须经过 GetSettings。
 
 package commercial
 
@@ -68,8 +69,35 @@ func (s *Service) defaultRuntimeSettings() *RuntimeSettings {
 	}
 }
 
-// GetSettings returns live runtime commercial settings (cached briefly in memory).
+// GetSettings returns the effective runtime settings: the stored settings with server locks applied.
+// Every reader goes through here, so a locked field cannot be switched on from the database.
 func (s *Service) GetSettings(ctx context.Context) (*RuntimeSettings, error) {
+	rs, err := s.loadSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s.applyServerLocks(rs)
+	return rs, nil
+}
+
+// LockedByServer returns the JSON paths of settings the server config currently forces.
+func (s *Service) LockedByServer() []string {
+	return s.applyServerLocks(&RuntimeSettings{})
+}
+
+// applyServerLocks forces the settings locked by the server config and returns their JSON paths.
+// commercial.enable_sandbox_payment=false keeps sandbox payment off whatever the stored setting says.
+func (s *Service) applyServerLocks(rs *RuntimeSettings) []string {
+	locked := []string{}
+	if !s.cfg.EnableSandboxPayment {
+		rs.Payment.SandboxEnabled = false
+		locked = append(locked, "payment.sandbox_enabled")
+	}
+	return locked
+}
+
+// loadSettings returns a copy of the stored runtime settings, cached in memory for 10 seconds.
+func (s *Service) loadSettings(ctx context.Context) (*RuntimeSettings, error) {
 	s.settingsMu.RLock()
 	if s.cachedSettings != nil && time.Since(s.settingsLoaded) < 10*time.Second {
 		cp := *s.cachedSettings

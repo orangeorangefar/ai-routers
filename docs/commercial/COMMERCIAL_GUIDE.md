@@ -61,7 +61,27 @@ docker compose -f docker-compose.prod.yml up -d --build
 - Stripe Webhook：`https://api.yourdomain.com/commercial/payments/webhook/stripe`（订阅事件 `checkout.session.completed`）
 
 ### 运营安全检查清单
-- 生产环境务必保持 `commercial.enable_sandbox_payment: false`。
+- 生产环境务必保持 `commercial.enable_sandbox_payment: false`，此时后台无法打开沙箱支付（见「四、设置优先级」）。
 - 在 **商业运营后台 → 品牌与支付配置** 中填写准确的 `public_web_base_url` 与 `public_api_base_url`。
 - 建议开启大报文 S3 对象存储（AxonHub 原生 Data Storages），避免多模态大请求膨胀数据库。
 - 面向国内公众提供商业化生成式 AI API 服务前，请按所在司法辖区要求完成上游授权、备案、实名与内容安全合规义务。
+
+---
+
+## 四、设置优先级 / Settings Precedence
+
+商业设置有两个来源：服务器配置（配置文件中的 `commercial.*` 或 `AXONHUB_COMMERCIAL_*` 环境变量，启动时读取），以及管理员在 **商业运营后台** 保存到数据库 `commercial_settings` 中的运行时设置。
+
+1. 数据库中还没有保存过运行时设置时，使用服务器配置中的值作为默认值。
+2. 后台保存过一次后，运行时设置整体以数据库为准，之后修改配置文件不会覆盖它们（品牌名为空时回落到配置值）。
+3. **服务器配置锁定**：少数安全敏感的开关以服务器配置为上限，数据库中的值只在服务器允许时生效。目前只有沙箱支付：实际是否开启 = `commercial.enable_sandbox_payment` **且** 后台的沙箱支付开关。配置为 `false` 时，无论数据库如何设置，都不展示沙箱渠道、不能创建 `provider=sandbox` 的订单，`sandbox-pay` 接口也拒绝核销。
+4. 管理端设置接口（`GET/PUT /admin/commercial/manage/settings`）对锁定字段返回生效值，并在 `locked_by_server` 中列出其路径（如 `["payment.sandbox_enabled"]`），后台应将其显示为只读。锁定期间保存设置会把提交的值写入数据库，但不会生效；放开服务器配置后，请在后台重新确认该开关。
+5. `commercial.secret_key`（环境变量 `AXONHUB_COMMERCIAL_SECRET_KEY`）只能由服务器配置提供，后台不可查看或修改，`config preview` 也不会输出它。
+
+Commercial settings come from two places: the server config (`commercial.*` in the config file or `AXONHUB_COMMERCIAL_*` environment variables, read at startup) and the runtime settings an administrator saves in the **Commercial Admin console**, stored in the `commercial_settings` table.
+
+1. Until runtime settings are saved for the first time, the server config provides their defaults.
+2. Once saved, the stored runtime settings win as a whole; later config edits do not override them (an empty brand name falls back to the config value).
+3. **Server locks**: a few safety-critical switches are capped by the server config, so the stored value only takes effect when the server allows it. Today this covers sandbox payment, which is on only when `commercial.enable_sandbox_payment` **and** the console's sandbox switch are both on. With the config set to `false`, the sandbox channel is hidden, `provider=sandbox` orders are rejected, and the `sandbox-pay` endpoint refuses to settle orders, whatever the database says.
+4. The admin settings endpoints (`GET/PUT /admin/commercial/manage/settings`) return the effective value of each locked field and list its path in `locked_by_server` (for example `["payment.sandbox_enabled"]`); the console should show these fields read-only. Saving settings while a field is locked stores the submitted value without applying it, so confirm the switch in the console again after the server config allows it.
+5. `commercial.secret_key` (`AXONHUB_COMMERCIAL_SECRET_KEY`) comes only from the server config: the console cannot view or change it, and `config preview` omits it.
