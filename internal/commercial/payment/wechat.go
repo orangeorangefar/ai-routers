@@ -1,4 +1,4 @@
-// 职责: 实现微信支付官方 APIv3 Native 扫码下单、SHA256-RSA 签名、AEAD_AES_256_GCM 回调解密验签与按商户订单号查单。
+// 职责: 实现微信支付官方 APIv3 Native 扫码下单、SHA256-RSA 签名、AEAD_AES_256_GCM 回调解密验签，以及按商户订单号查单与关单。
 // 关联文件:
 //   internal/commercial/payment/provider.go
 //   internal/commercial/service_orders.go
@@ -225,30 +225,38 @@ func (p *WechatPayProvider) VerifyNotify(r *http.Request, body []byte) (*NotifyR
 	return p.transactionResult(plain)
 }
 
-// QueryOrder fetches the transaction by out_trade_no. The answer is trusted on TLS; its platform
-// signature is not checked.
-func (p *WechatPayProvider) QueryOrder(ctx context.Context, orderNo, _ string) (*NotifyResult, error) {
+// api sends a merchant-signed APIv3 call (body nil for GET) and returns the HTTP status and body. Answers
+// are trusted on TLS; their platform signature is not checked.
+func (p *WechatPayProvider) api(ctx context.Context, method, apiPath string, body []byte) (int, []byte, error) {
 	if strings.TrimSpace(p.MchID) == "" || strings.TrimSpace(p.SerialNo) == "" || strings.TrimSpace(p.PrivateKey) == "" {
-		return nil, errors.New("wechat pay APIv3 is not configured")
+		return 0, nil, errors.New("wechat pay APIv3 is not configured")
 	}
 	priv, err := ParseRSAPrivateKey(p.PrivateKey)
 	if err != nil {
-		return nil, err
+		return 0, nil, err
 	}
-	apiPath := "/v3/pay/transactions/out-trade-no/" + url.PathEscape(orderNo) + "?mchid=" + url.QueryEscape(p.MchID)
-	authHeader, err := BuildWechatAuthHeader(http.MethodGet, apiPath, "", p.MchID, p.SerialNo, priv)
+	authHeader, err := BuildWechatAuthHeader(method, apiPath, string(body), p.MchID, p.SerialNo, priv)
 	if err != nil {
-		return nil, err
+		return 0, nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.apiBase()+apiPath, nil)
+	req, err := http.NewRequestWithContext(ctx, method, p.apiBase()+apiPath, bytes.NewReader(body))
 	if err != nil {
-		return nil, fmt.Errorf("wechat order query: %w", err)
+		return 0, nil, err
 	}
 	req.Header.Set("Accept", "application/json")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	req.Header.Set("Authorization", authHeader)
-	status, body, err := doQuery(req)
+	return doQuery(req)
+}
+
+// QueryOrder fetches the transaction by out_trade_no.
+func (p *WechatPayProvider) QueryOrder(ctx context.Context, orderNo, _ string) (*NotifyResult, error) {
+	apiPath := "/v3/pay/transactions/out-trade-no/" + url.PathEscape(orderNo) + "?mchid=" + url.QueryEscape(p.MchID)
+	status, body, err := p.api(ctx, http.MethodGet, apiPath, nil)
 	if err != nil {
-		return nil, fmt.Errorf("wechat %w", err)
+		return nil, fmt.Errorf("wechat order query: %w", err)
 	}
 	if status != http.StatusOK {
 		var e struct{ Code, Message string }
@@ -266,6 +274,34 @@ func (p *WechatPayProvider) QueryOrder(ctx context.Context, orderNo, _ string) (
 		return nil, fmt.Errorf("wechat order query answered for order %q", res.OrderNo)
 	}
 	return res, nil
+}
+
+// CloseOrder closes the transaction: POST …/out-trade-no/{out_trade_no}/close. When WeChat Pay refuses,
+// the order is queried to tell a paid one from one closed already.
+func (p *WechatPayProvider) CloseOrder(ctx context.Context, orderNo, _ string) (*NotifyResult, error) {
+	body, err := json.Marshal(map[string]string{"mchid": p.MchID})
+	if err != nil {
+		return nil, err
+	}
+	status, ans, err := p.api(ctx, http.MethodPost, "/v3/pay/transactions/out-trade-no/"+url.PathEscape(orderNo)+"/close", body)
+	if err != nil {
+		return nil, fmt.Errorf("wechat order close: %w", err)
+	}
+	if status == http.StatusNoContent || status == http.StatusOK {
+		return nil, nil
+	}
+	var e struct{ Code, Message string }
+	_ = json.Unmarshal(ans, &e)
+	res, err := p.QueryOrder(ctx, orderNo, "")
+	switch {
+	case err != nil:
+		return nil, fmt.Errorf("wechat order close failed: HTTP %d %s %s, then %w", status, e.Code, e.Message, err)
+	case res.Paid:
+		return res, nil
+	case res.TradeStatus == "CLOSED", res.TradeStatus == "ORDER_NOT_EXIST":
+		return nil, nil
+	}
+	return nil, fmt.Errorf("wechat order close failed: HTTP %d %s %s with trade state %s", status, e.Code, e.Message, res.TradeStatus)
 }
 
 // transactionResult checks a WeChat Pay transaction, from a decrypted callback or a query answer, against

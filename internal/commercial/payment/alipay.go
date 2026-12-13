@@ -1,4 +1,4 @@
-// 职责: 实现支付宝官方开放平台 RSA2 (SHA256WithRSA) 电脑网站下单、异步回调验签与 alipay.trade.query 查单。
+// 职责: 实现支付宝官方开放平台 RSA2 (SHA256WithRSA) 电脑网站下单、异步回调验签、alipay.trade.query 查单与 alipay.trade.close 关单。
 // 关联文件:
 //   internal/commercial/payment/provider.go
 //   internal/commercial/service_orders.go
@@ -143,39 +143,51 @@ func (p *AlipayProvider) CreateCheckout(_ context.Context, req CheckoutRequest) 
 	}, nil
 }
 
-// QueryOrder calls alipay.trade.query. The answer is trusted on TLS; its signature is not checked.
-func (p *AlipayProvider) QueryOrder(ctx context.Context, orderNo, _ string) (*NotifyResult, error) {
+// alipayAnswer is the common part of an Alipay API answer plus the fields alipay.trade.query adds.
+type alipayAnswer struct {
+	Code        string `json:"code"`
+	SubCode     string `json:"sub_code"`
+	SubMsg      string `json:"sub_msg"`
+	TradeNo     string `json:"trade_no"`
+	OutTradeNo  string `json:"out_trade_no"`
+	TradeStatus string `json:"trade_status"`
+	TotalAmount string `json:"total_amount"`
+}
+
+// call sends a signed Alipay API request about orderNo and decodes the "<method>_response" object of
+// the answer. Answers are trusted on TLS; their signature is not checked.
+func (p *AlipayProvider) call(ctx context.Context, method, orderNo string) (*alipayAnswer, error) {
 	if strings.TrimSpace(p.AppID) == "" || strings.TrimSpace(p.PrivateKey) == "" {
-		return nil, errors.New("alipay official is not configured")
+		return nil, errors.New("official Alipay is not configured")
 	}
-	values, err := p.signedParams("alipay.trade.query", map[string]any{"out_trade_no": orderNo}, nil)
+	values, err := p.signedParams(method, map[string]any{"out_trade_no": orderNo}, nil)
 	if err != nil {
 		return nil, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.gateway(), strings.NewReader(values.Encode()))
 	if err != nil {
-		return nil, fmt.Errorf("alipay order query: %w", err)
+		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded;charset=utf-8")
 	status, body, err := doQuery(req)
 	if err != nil {
-		return nil, fmt.Errorf("alipay %w", err)
+		return nil, err
 	}
-	var ans struct {
-		R struct {
-			Code        string `json:"code"`
-			SubCode     string `json:"sub_code"`
-			SubMsg      string `json:"sub_msg"`
-			TradeNo     string `json:"trade_no"`
-			OutTradeNo  string `json:"out_trade_no"`
-			TradeStatus string `json:"trade_status"`
-			TotalAmount string `json:"total_amount"`
-		} `json:"alipay_trade_query_response"`
+	var envelope map[string]json.RawMessage
+	var r alipayAnswer
+	if status != http.StatusOK || json.Unmarshal(body, &envelope) != nil ||
+		json.Unmarshal(envelope[strings.ReplaceAll(method, ".", "_")+"_response"], &r) != nil {
+		return nil, fmt.Errorf("unexpected answer (HTTP %d)", status)
 	}
-	if status != http.StatusOK || json.Unmarshal(body, &ans) != nil {
-		return nil, fmt.Errorf("alipay order query: unexpected answer (HTTP %d)", status)
+	return &r, nil
+}
+
+// QueryOrder calls alipay.trade.query.
+func (p *AlipayProvider) QueryOrder(ctx context.Context, orderNo, _ string) (*NotifyResult, error) {
+	r, err := p.call(ctx, "alipay.trade.query", orderNo)
+	if err != nil {
+		return nil, fmt.Errorf("alipay order query: %w", err)
 	}
-	r := ans.R
 	switch {
 	case r.SubCode == "ACQ.TRADE_NOT_EXIST": // the buyer never opened the payment
 		return &NotifyResult{OrderNo: orderNo, Currency: "CNY", TradeStatus: "TRADE_NOT_EXIST"}, nil
@@ -202,6 +214,32 @@ func (p *AlipayProvider) QueryOrder(ctx context.Context, orderNo, _ string) (*No
 		res.PaidAmountCents = cents
 	}
 	return res, nil
+}
+
+// CloseOrder calls alipay.trade.close. Alipay opens a page-pay trade only when the buyer visits the
+// payment page, so an unvisited one has nothing to close, though its page stays payable until time_expire.
+func (p *AlipayProvider) CloseOrder(ctx context.Context, orderNo, _ string) (*NotifyResult, error) {
+	r, err := p.call(ctx, "alipay.trade.close", orderNo)
+	if err != nil {
+		return nil, fmt.Errorf("alipay order close: %w", err)
+	}
+	switch {
+	case r.Code == "10000", r.SubCode == "ACQ.TRADE_NOT_EXIST":
+		return nil, nil
+	case r.SubCode != "ACQ.TRADE_STATUS_ERROR":
+		return nil, fmt.Errorf("alipay order close failed: %s %s %s", r.Code, r.SubCode, r.SubMsg)
+	}
+	// Only a trade waiting for payment can be closed: this one is paid, or closed already.
+	res, err := p.QueryOrder(ctx, orderNo, "")
+	switch {
+	case err != nil:
+		return nil, fmt.Errorf("alipay order close failed: %s, then %w", r.SubCode, err)
+	case res.Paid:
+		return res, nil
+	case res.TradeStatus == "TRADE_CLOSED":
+		return nil, nil
+	}
+	return nil, fmt.Errorf("alipay order close failed: %s with trade status %s", r.SubCode, res.TradeStatus)
 }
 
 func (p *AlipayProvider) VerifyNotify(r *http.Request, body []byte) (*NotifyResult, error) {

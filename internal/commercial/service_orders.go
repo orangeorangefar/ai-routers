@@ -286,19 +286,23 @@ const (
 	paymentEventCallback   = "callback"
 	paymentEventQuery      = "query"
 	paymentEventSandboxPay = "sandbox_pay"
+	paymentEventClose      = "close"  // an order cancelled, closed at the gateway first
+	paymentEventManual     = "manual" // an Owner marked the order paid by hand
 
 	paymentResultCredited    = "credited"
 	paymentResultAlreadyPaid = "already_paid"
 	paymentResultUnpaid      = "unpaid"
 	paymentResultRejected    = "rejected"
 	paymentResultError       = "error"
+	paymentResultCancelled   = "cancelled"
 )
 
 // ErrPaymentMismatch marks a verified paid answer that does not fit its order: provider, currency or amount.
 var ErrPaymentMismatch = errors.New("payment does not match the order")
 
 // applyPaymentResult settles a verified gateway answer that reports the order paid, files the answer as a
-// payment event and alerts when a paid answer cannot be settled. It returns the event result.
+// payment event and alerts when a paid answer cannot be settled. It returns the event result. A manual
+// answer comes from an Owner, not the gateway, and is filed unverified.
 func (s *Service) applyPaymentResult(ctx context.Context, rs *RuntimeSettings, providerName, eventType string, res *payment.NotifyResult, detail map[string]any) (string, error) {
 	if detail == nil {
 		detail = map[string]any{}
@@ -333,7 +337,7 @@ func (s *Service) applyPaymentResult(ctx context.Context, rs *RuntimeSettings, p
 		s.alerter.Notify(ctx, "payment_settle_failed", providerName,
 			map[string]any{"order_no": res.OrderNo, "event_type": eventType, "result": result, "error": errText(err)})
 	}
-	s.recordPaymentEvent(ctx, PaymentEvent{OrderNo: res.OrderNo, Provider: providerName, EventType: eventType, Verified: true, Result: result}, detail)
+	s.recordPaymentEvent(ctx, PaymentEvent{OrderNo: res.OrderNo, Provider: providerName, EventType: eventType, Verified: eventType != paymentEventManual, Result: result}, detail)
 	return result, err
 }
 
@@ -412,7 +416,11 @@ func (s *Service) CompleteSandboxOrder(ctx context.Context, userID int, isOwner 
 	if !isOwner && ord.UserID != userID {
 		return nil, false, ErrForbidden
 	}
-	// Unlike a gateway confirming money that already moved, sandbox-pay starts a payment: refuse expired orders.
+	// Unlike a gateway confirming money that already moved, sandbox-pay starts a payment: refuse expired
+	// and cancelled orders.
+	if ord.Status == OrderStatusCancelled {
+		return nil, false, ErrOrderCancelled
+	}
 	if ord.Status == OrderStatusExpired || (ord.Status == OrderStatusPending && !ord.ExpiresAt.IsZero() && time.Now().UTC().After(ord.ExpiresAt)) {
 		return nil, false, ErrOrderExpired
 	}

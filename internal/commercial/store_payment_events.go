@@ -22,9 +22,9 @@ type PaymentEvent struct {
 	ID        int64           `json:"id"`
 	OrderNo   string          `json:"order_no"`
 	Provider  string          `json:"provider"`
-	EventType string          `json:"event_type"` // callback | query | sandbox_pay
-	Verified  bool            `json:"verified"`   // the gateway's answer was authenticated (signature or TLS query)
-	Result    string          `json:"result"`     // credited | already_paid | unpaid | rejected | error
+	EventType string          `json:"event_type"` // callback | query | sandbox_pay | close | manual
+	Verified  bool            `json:"verified"`   // the gateway's answer was authenticated (signature or TLS call)
+	Result    string          `json:"result"`     // credited | already_paid | unpaid | rejected | error | cancelled
 	Detail    json.RawMessage `json:"detail"`
 	CreatedAt time.Time       `json:"created_at"`
 }

@@ -20,17 +20,20 @@ import (
 )
 
 // fakeAlipay answers alipay.trade.query: orders in paid report TRADE_SUCCESS with that total_amount,
-// the rest WAIT_BUYER_PAY; with fail set every query fails. hits counts the queries per order.
+// closed ones TRADE_CLOSED, the rest WAIT_BUYER_PAY; with fail set every call fails. alipay.trade.close
+// closes an unpaid order and refuses a paid one. hits counts the queries per order, closes the closes.
 type fakeAlipay struct {
-	mu   sync.Mutex
-	paid map[string]string
-	fail bool
-	hits map[string]int
+	mu     sync.Mutex
+	paid   map[string]string
+	closed map[string]bool
+	fail   bool
+	hits   map[string]int
+	closes map[string]int
 }
 
 func newFakeAlipay(t *testing.T) (*fakeAlipay, *httptest.Server) {
 	t.Helper()
-	f := &fakeAlipay{paid: map[string]string{}, hits: map[string]int{}}
+	f := &fakeAlipay{paid: map[string]string{}, closed: map[string]bool{}, hits: map[string]int{}, closes: map[string]int{}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		var biz struct {
@@ -39,13 +42,28 @@ func newFakeAlipay(t *testing.T) (*fakeAlipay, *httptest.Server) {
 		_ = json.Unmarshal([]byte(r.PostForm.Get("biz_content")), &biz)
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		f.hits[biz.OutTradeNo]++
 		amount, paid := f.paid[biz.OutTradeNo]
+		if r.PostForm.Get("method") == "alipay.trade.close" {
+			f.closes[biz.OutTradeNo]++
+			switch {
+			case f.fail:
+				_, _ = w.Write([]byte(`{"alipay_trade_close_response":{"code":"20000","sub_code":"ACQ.SYSTEM_ERROR","sub_msg":"busy"}}`))
+			case paid || f.closed[biz.OutTradeNo]:
+				_, _ = w.Write([]byte(`{"alipay_trade_close_response":{"code":"40004","sub_code":"ACQ.TRADE_STATUS_ERROR","sub_msg":"bad trade status"}}`))
+			default:
+				f.closed[biz.OutTradeNo] = true
+				_, _ = fmt.Fprintf(w, `{"alipay_trade_close_response":{"code":"10000","out_trade_no":%q}}`, biz.OutTradeNo)
+			}
+			return
+		}
+		f.hits[biz.OutTradeNo]++
 		switch {
 		case f.fail:
 			_, _ = w.Write([]byte(`{"alipay_trade_query_response":{"code":"40002","sub_code":"isv.invalid-signature","sub_msg":"bad sign"}}`))
 		case paid:
 			_, _ = fmt.Fprintf(w, `{"alipay_trade_query_response":{"code":"10000","trade_no":"ALI-%s","out_trade_no":%q,"trade_status":"TRADE_SUCCESS","total_amount":%q}}`, biz.OutTradeNo, biz.OutTradeNo, amount)
+		case f.closed[biz.OutTradeNo]:
+			_, _ = fmt.Fprintf(w, `{"alipay_trade_query_response":{"code":"10000","out_trade_no":%q,"trade_status":"TRADE_CLOSED","total_amount":"1.00"}}`, biz.OutTradeNo)
 		default:
 			_, _ = fmt.Fprintf(w, `{"alipay_trade_query_response":{"code":"10000","out_trade_no":%q,"trade_status":"WAIT_BUYER_PAY","total_amount":"1.00"}}`, biz.OutTradeNo)
 		}
@@ -64,6 +82,12 @@ func (f *fakeAlipay) hitsFor(orderNo string) int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.hits[orderNo]
+}
+
+func (f *fakeAlipay) closesFor(orderNo string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.closes[orderNo]
 }
 
 // newAlipayService returns a service with official Alipay enabled against gatewayURL, alerts going to alertURL.

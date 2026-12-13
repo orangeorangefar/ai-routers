@@ -1,4 +1,4 @@
-// 职责: 实现易支付 (EasyPay) 聚合支付协议下单、MD5 排序签名、异步回调验签与 api.php 查单。
+// 职责: 实现易支付 (EasyPay) 聚合支付协议下单、MD5 排序签名、异步回调验签与 api.php 查单（协议没有关单接口）。
 // 关联文件:
 //   internal/commercial/payment/provider.go
 //   internal/commercial/service_orders.go
@@ -172,7 +172,7 @@ func (p *EasyPayProvider) QueryOrder(ctx context.Context, orderNo, _ string) (*N
 	}
 	status, body, err := doQuery(req)
 	if err != nil {
-		return nil, fmt.Errorf("easypay %w", err)
+		return nil, fmt.Errorf("easypay order query: %w", err)
 	}
 	// Forks send code, pid, money and status as JSON numbers or strings; json.Number takes both.
 	var ans struct {
@@ -215,4 +215,9 @@ func (p *EasyPayProvider) QueryOrder(ctx context.Context, orderNo, _ string) (*N
 		res.PaidAmountCents = cents
 	}
 	return res, nil
+}
+
+// CloseOrder is not supported: the EasyPay protocol cannot close an order, whose page stays payable.
+func (p *EasyPayProvider) CloseOrder(context.Context, string, string) (*NotifyResult, error) {
+	return nil, ErrCloseNotSupported
 }

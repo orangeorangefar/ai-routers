@@ -1,6 +1,7 @@
-// 职责: 处理支付渠道列表、下单、订单查询、沙箱付款与支付回调接口，以及管理员订单列表、支付事件查询与手动同步订单状态。
+// 职责: 处理支付渠道列表、下单、订单查询、取消订单、沙箱付款与支付回调接口，以及管理员订单列表、支付事件查询、手动同步订单状态与人工标记已付。
 // 关联文件:
 //   internal/commercial/service_orders.go
+//   internal/commercial/service_order_close.go
 //   internal/commercial/store_orders.go
 //   internal/commercial/handlers.go
 // 注意事项:
@@ -25,9 +26,11 @@ func (h *Handlers) registerOrderRoutes(u, m *gin.RouterGroup) {
 	u.GET("/orders", h.ListMyOrders)
 	u.GET("/orders/:orderNo", h.GetOrder)
 	u.POST("/orders/:orderNo/sandbox-pay", h.SandboxPayOrder)
+	u.POST("/orders/:orderNo/cancel", h.CancelOrder)
 	m.GET("/orders", h.AdminListOrders)
 	m.GET("/payment-events", h.AdminListPaymentEvents)
 	m.POST("/orders/:orderNo/sync", h.AdminSyncOrder)
+	m.POST("/orders/:orderNo/mark-paid", h.AdminMarkOrderPaid)
 }
 
 func (h *Handlers) PaymentWebhook(c *gin.Context) {
@@ -141,7 +144,7 @@ func (h *Handlers) SandboxPayOrder(c *gin.Context) {
 			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
 		case errors.Is(err, ErrNotFound):
 			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
-		case errors.Is(err, ErrOrderExpired):
+		case errors.Is(err, ErrOrderExpired), errors.Is(err, ErrOrderCancelled):
 			c.JSON(http.StatusGone, gin.H{"error": err.Error()})
 		default:
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -149,6 +152,62 @@ func (h *Handlers) SandboxPayOrder(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"order": ord, "already_paid": alreadyPaid})
+}
+
+// CancelOrder cancels one of the caller's unpaid orders (any order for a System Owner), closing it at the
+// gateway first; an order the gateway reports paid is settled instead.
+func (h *Handlers) CancelOrder(c *gin.Context) {
+	u, ok := currentUser(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
+	ord, result, err := h.svc.CancelOrder(c.Request.Context(), u.ID, u.IsOwner, c.Param("orderNo"))
+	if err != nil {
+		c.JSON(orderActionStatus(err), gin.H{"error": err.Error(), "result": result})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"order": ord, "result": result})
+}
+
+// AdminMarkOrderPaid settles an order by hand; the body needs provider_trade_no and note.
+func (h *Handlers) AdminMarkOrderPaid(c *gin.Context) {
+	u, ok := currentUser(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
+	var req struct {
+		ProviderTradeNo string `json:"provider_trade_no"`
+		Note            string `json:"note"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	ord, result, err := h.svc.MarkOrderPaid(c.Request.Context(), u.ID, c.Param("orderNo"), req.ProviderTradeNo, req.Note)
+	if err != nil {
+		c.JSON(orderActionStatus(err), gin.H{"error": err.Error(), "result": result})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"order": ord, "result": result})
+}
+
+// orderActionStatus maps an error of an order action (sync, cancel, mark paid) to its HTTP status.
+func orderActionStatus(err error) int {
+	switch {
+	case errors.Is(err, ErrNotFound):
+		return http.StatusNotFound
+	case errors.Is(err, ErrForbidden):
+		return http.StatusForbidden
+	case errors.Is(err, ErrInvalidInput), errors.Is(err, payment.ErrQueryNotSupported), errors.Is(err, ErrProviderDisabled):
+		return http.StatusBadRequest
+	case errors.Is(err, ErrPaymentMismatch), errors.Is(err, ErrAlreadyPaid):
+		return http.StatusConflict
+	case errors.Is(err, ErrGatewayQuery), errors.Is(err, ErrGatewayClose):
+		return http.StatusBadGateway
+	}
+	return http.StatusInternalServerError
 }
 
 // AdminListPaymentEvents lists payment events newest first, optionally for one order_no.
@@ -171,18 +230,7 @@ func (h *Handlers) AdminSyncOrder(c *gin.Context) {
 	}
 	ord, result, tradeStatus, err := h.svc.SyncOrder(c.Request.Context(), u.ID, c.Param("orderNo"))
 	if err != nil {
-		status := http.StatusInternalServerError
-		switch {
-		case errors.Is(err, ErrNotFound):
-			status = http.StatusNotFound
-		case errors.Is(err, payment.ErrQueryNotSupported), errors.Is(err, ErrProviderDisabled):
-			status = http.StatusBadRequest
-		case errors.Is(err, ErrPaymentMismatch), errors.Is(err, ErrAlreadyPaid):
-			status = http.StatusConflict
-		case errors.Is(err, ErrGatewayQuery):
-			status = http.StatusBadGateway
-		}
-		c.JSON(status, gin.H{"error": err.Error(), "result": result, "trade_status": tradeStatus})
+		c.JSON(orderActionStatus(err), gin.H{"error": err.Error(), "result": result, "trade_status": tradeStatus})
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"order": ord, "result": result, "trade_status": tradeStatus})

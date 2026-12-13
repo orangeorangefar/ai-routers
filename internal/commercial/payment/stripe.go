@@ -1,4 +1,4 @@
-// 职责: 实现 Stripe Checkout Session 下单、Stripe-Signature HMAC-SHA256 Webhook 验签与 Checkout Session 查单。
+// 职责: 实现 Stripe Checkout Session 下单、Stripe-Signature HMAC-SHA256 Webhook 验签，以及 Checkout Session 查单与过期关单。
 // 关联文件:
 //   internal/commercial/payment/provider.go
 //   internal/commercial/service_orders.go
@@ -167,31 +167,52 @@ func (p *StripeProvider) VerifyNotify(r *http.Request, body []byte) (*NotifyResu
 	return evt.Data.Object.result(evt.Type == "checkout.session.completed" && evt.Data.Object.PaymentStatus == "paid")
 }
 
-// QueryOrder retrieves the order's Checkout Session; sessionID is the session id saved at checkout.
-func (p *StripeProvider) QueryOrder(ctx context.Context, orderNo, sessionID string) (*NotifyResult, error) {
+// stripeError is a Stripe answer other than 200 OK.
+type stripeError struct {
+	Status  int    `json:"-"`
+	Code    string `json:"code"` // e.g. resource_missing
+	Message string `json:"message"`
+}
+
+func (e *stripeError) Error() string { return fmt.Sprintf("HTTP %d %s", e.Status, e.Message) }
+
+// api sends a Stripe API call without parameters and decodes a 200 answer into out; any other answer
+// comes back as a *stripeError.
+func (p *StripeProvider) api(ctx context.Context, method, path string, out any) error {
 	if strings.TrimSpace(p.SecretKey) == "" {
-		return nil, errors.New("stripe secret key is not configured")
+		return errors.New("stripe secret key is not configured")
 	}
-	if strings.TrimSpace(sessionID) == "" {
-		return nil, errors.New("stripe order has no checkout session id")
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.apiBase()+"/v1/checkout/sessions/"+url.PathEscape(sessionID), nil)
+	req, err := http.NewRequestWithContext(ctx, method, p.apiBase()+path, nil)
 	if err != nil {
-		return nil, fmt.Errorf("stripe order query: %w", err)
+		return err
 	}
 	req.Header.Set("Authorization", "Bearer "+p.SecretKey)
 	status, body, err := doQuery(req)
 	if err != nil {
-		return nil, fmt.Errorf("stripe %w", err)
+		return err
 	}
 	if status != http.StatusOK {
-		var e struct{ Error struct{ Message string } }
-		_ = json.Unmarshal(body, &e)
-		return nil, fmt.Errorf("stripe order query failed: HTTP %d %s", status, e.Error.Message)
+		var ans struct {
+			Error stripeError `json:"error"`
+		}
+		_ = json.Unmarshal(body, &ans)
+		ans.Error.Status = status
+		return &ans.Error
+	}
+	if err := json.Unmarshal(body, out); err != nil {
+		return fmt.Errorf("decode answer: %w", err)
+	}
+	return nil
+}
+
+// QueryOrder retrieves the order's Checkout Session; sessionID is the session id saved at checkout.
+func (p *StripeProvider) QueryOrder(ctx context.Context, orderNo, sessionID string) (*NotifyResult, error) {
+	if strings.TrimSpace(sessionID) == "" {
+		return nil, errors.New("stripe order has no checkout session id")
 	}
 	var session stripeSession
-	if err := json.Unmarshal(body, &session); err != nil {
-		return nil, fmt.Errorf("decode stripe checkout session: %w", err)
+	if err := p.api(ctx, http.MethodGet, "/v1/checkout/sessions/"+url.PathEscape(sessionID), &session); err != nil {
+		return nil, fmt.Errorf("stripe order query failed: %w", err)
 	}
 	res, err := session.result(session.PaymentStatus == "paid")
 	if err != nil {
@@ -203,10 +224,42 @@ func (p *StripeProvider) QueryOrder(ctx context.Context, orderNo, sessionID stri
 	return res, nil
 }
 
+// CloseOrder expires the order's Checkout Session. Stripe expires only open sessions, so on a refusal
+// the session is looked up: paid means the payment is in, expired means it was closed already.
+func (p *StripeProvider) CloseOrder(ctx context.Context, orderNo, sessionID string) (*NotifyResult, error) {
+	if strings.TrimSpace(sessionID) == "" {
+		return nil, nil // checkout never created a session, so nothing can be paid
+	}
+	path := "/v1/checkout/sessions/" + url.PathEscape(sessionID)
+	var session stripeSession
+	closeErr := p.api(ctx, http.MethodPost, path+"/expire", &session)
+	if closeErr == nil {
+		return nil, nil
+	}
+	if err := p.api(ctx, http.MethodGet, path, &session); err != nil {
+		return nil, fmt.Errorf("stripe order close failed: %w, then the session lookup failed: %w", closeErr, err)
+	}
+	switch {
+	case session.PaymentStatus == "paid":
+		res, err := session.result(true)
+		if err != nil {
+			return nil, err
+		}
+		if res.OrderNo != orderNo {
+			return nil, fmt.Errorf("stripe checkout session belongs to order %q", res.OrderNo)
+		}
+		return res, nil
+	case session.Status == "expired":
+		return nil, nil
+	}
+	return nil, fmt.Errorf("stripe order close failed: %w (session %s, payment %s)", closeErr, session.Status, session.PaymentStatus)
+}
+
 // stripeSession is the part of a Checkout Session that settles an order.
 type stripeSession struct {
 	ID                string            `json:"id"`
 	ClientReferenceID string            `json:"client_reference_id"`
+	Status            string            `json:"status"` // open | complete | expired
 	PaymentStatus     string            `json:"payment_status"`
 	AmountTotal       int64             `json:"amount_total"`
 	Currency          string            `json:"currency"`

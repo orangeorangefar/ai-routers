@@ -1,4 +1,4 @@
-// 职责: 定义商业化支付网关统一接口（下单、回调验签、查单）、请求/响应结构，以及查单 HTTP 与 PEM 密钥解析等通用工具。
+// 职责: 定义商业化支付网关统一接口（下单、回调验签、查单、关单）、请求/响应结构，以及网关 API 调用与 PEM 密钥解析等通用工具。
 // 关联文件:
 //   internal/commercial/payment/easypay.go
 //   internal/commercial/payment/alipay.go
@@ -6,8 +6,9 @@
 //   internal/commercial/payment/stripe.go
 //   internal/commercial/service_orders.go
 // 注意事项:
-//   查单答复不验签、只信 TLS：doQuery 要求 https（测试用的回环地址除外）且不跟随重定向；
+//   查单和关单的答复不验签、只信 TLS：doQuery 要求 https（测试用的回环地址除外）且不跟随重定向；
 //   易支付把商户密钥放在查单 URL 里，doQuery 返回的错误不能带 URL。
+//   CloseOrder 遇到渠道拒绝关单时要先查单分清「已付」和「早已关闭」：已付返回付款结果交给调用方核销，不能当成关单失败。
 
 package payment
 
@@ -157,36 +158,45 @@ type Provider interface {
 	// QueryOrder asks the gateway about orderNo; providerTradeNo is the gateway id saved at checkout
 	// (Stripe's session id). A gateway that never saw the order answers unpaid. Ack fields are unset.
 	QueryOrder(ctx context.Context, orderNo, providerTradeNo string) (*NotifyResult, error)
+	// CloseOrder closes the order at the gateway so that it takes no payment from now on, and returns
+	// nil, nil; an order the gateway never opened counts as closed. When the gateway has already taken
+	// the payment it returns that paid answer instead, to be settled like a callback (Ack fields unset).
+	CloseOrder(ctx context.Context, orderNo, providerTradeNo string) (*NotifyResult, error)
 }
 
-// ErrQueryNotSupported is QueryOrder's answer for a channel without an order query.
-var ErrQueryNotSupported = errors.New("this payment channel has no order query")
+var (
+	// ErrQueryNotSupported is QueryOrder's answer for a channel without an order query.
+	ErrQueryNotSupported = errors.New("this payment channel has no order query")
+	// ErrCloseNotSupported is CloseOrder's answer for a channel that cannot close orders: its payment
+	// page stays usable until the gateway's own timeout.
+	ErrCloseNotSupported = errors.New("this payment channel cannot close orders")
+)
 
-// queryClient never follows redirects: a query answer is trusted on TLS alone, so it must come from the
-// configured host itself.
+// queryClient never follows redirects: query and close answers are trusted on TLS alone, so they must
+// come from the configured host itself.
 var queryClient = &http.Client{
 	Timeout:       15 * time.Second,
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
-// doQuery sends an order query and returns the HTTP status and up to 1 MiB of body. Answers are not
-// signature-checked, so the URL must be https (loopback hosts aside, for tests). Errors leave the URL
-// out: EasyPay puts the merchant key in it.
+// doQuery sends an order query or close call and returns the HTTP status and up to 1 MiB of body.
+// Answers are not signature-checked, so the URL must be https (loopback hosts aside, for tests). Errors
+// leave the URL out: EasyPay puts the merchant key in it. Callers prefix errors with the call made.
 func doQuery(req *http.Request) (int, []byte, error) {
 	if host := req.URL.Hostname(); req.URL.Scheme != "https" && host != "localhost" && !net.ParseIP(host).IsLoopback() {
-		return 0, nil, fmt.Errorf("order query needs an https gateway URL, not %s://%s", req.URL.Scheme, host)
+		return 0, nil, fmt.Errorf("needs an https gateway URL, not %s://%s", req.URL.Scheme, host)
 	}
 	resp, err := queryClient.Do(req)
 	if err != nil {
 		if ue, ok := errors.AsType[*url.Error](err); ok {
 			err = ue.Err
 		}
-		return 0, nil, fmt.Errorf("order query: %w", err)
+		return 0, nil, err
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return 0, nil, fmt.Errorf("read order query answer: %w", err)
+		return 0, nil, fmt.Errorf("read answer: %w", err)
 	}
 	return resp.StatusCode, body, nil
 }

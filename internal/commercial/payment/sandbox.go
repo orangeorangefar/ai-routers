@@ -30,6 +30,11 @@ func (p *SandboxProvider) QueryOrder(context.Context, string, string) (*NotifyRe
 	return nil, ErrQueryNotSupported
 }
 
+// CloseOrder has nothing to close: sandbox orders never reach a gateway.
+func (p *SandboxProvider) CloseOrder(context.Context, string, string) (*NotifyResult, error) {
+	return nil, nil
+}
+
 func (p *SandboxProvider) VerifyNotify(_ *http.Request, body []byte) (*NotifyResult, error) {
 	var payload struct {
 		OrderNo string `json:"order_no"`

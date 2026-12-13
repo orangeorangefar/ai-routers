@@ -34,15 +34,15 @@ type orderPoll struct {
 	Attempts int
 }
 
-// DueOrderPolls lists up to limit unpaid (pending or expired) orders handed to a real gateway in the last
-// orderPollWindow whose next poll is due.
+// DueOrderPolls lists up to limit unpaid (pending, expired or cancelled) orders handed to a real gateway in
+// the last orderPollWindow whose next poll is due. Cancelled ones too: some gateways cannot close an order.
 func (s *Store) DueOrderPolls(ctx context.Context, now time.Time, limit int) ([]orderPoll, error) {
 	rows, err := s.db.QueryContext(ctx, s.rebind(`
 		SELECT order_no, poll_attempts FROM commercial_orders
-		WHERE status IN (?, ?) AND provider <> ? AND created_at > ? AND (pay_url <> '' OR qr_code <> '')
+		WHERE status IN (?, ?, ?) AND provider <> ? AND created_at > ? AND (pay_url <> '' OR qr_code <> '')
 		  AND (next_poll_at <= ? OR (next_poll_at IS NULL AND created_at <= ?))
 		ORDER BY id LIMIT ?
-	`), OrderStatusPending, OrderStatusExpired, "sandbox", now.Add(-orderPollWindow), now, now.Add(-orderPollDelays[0]), limit)
+	`), OrderStatusPending, OrderStatusExpired, OrderStatusCancelled, "sandbox", now.Add(-orderPollWindow), now, now.Add(-orderPollDelays[0]), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -64,8 +64,8 @@ func (s *Store) ClaimOrderPoll(ctx context.Context, orderNo string, attempts int
 	next := now.Add(orderPollDelays[min(attempts+1, len(orderPollDelays)-1)])
 	res, err := s.db.ExecContext(ctx, s.rebind(`
 		UPDATE commercial_orders SET poll_attempts = ?, next_poll_at = ?
-		WHERE order_no = ? AND poll_attempts = ? AND status IN (?, ?)
-	`), attempts+1, next, orderNo, attempts, OrderStatusPending, OrderStatusExpired)
+		WHERE order_no = ? AND poll_attempts = ? AND status IN (?, ?, ?)
+	`), attempts+1, next, orderNo, attempts, OrderStatusPending, OrderStatusExpired, OrderStatusCancelled)
 	if err != nil {
 		return false, err
 	}

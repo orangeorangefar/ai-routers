@@ -24,11 +24,12 @@ const (
 	OrderTypeTopup = "topup"
 	OrderTypePlan  = "plan"
 
-	OrderStatusPending  = "pending"
-	OrderStatusPaid     = "paid"
-	OrderStatusExpired  = "expired"
-	OrderStatusFailed   = "failed"
-	OrderStatusRefunded = "refunded"
+	OrderStatusPending   = "pending"
+	OrderStatusPaid      = "paid"
+	OrderStatusExpired   = "expired"
+	OrderStatusCancelled = "cancelled" // closed at the gateway on request; a payment that still arrives settles it
+	OrderStatusFailed    = "failed"
+	OrderStatusRefunded  = "refunded"
 
 	SubStatusActive    = "active"
 	SubStatusExpired   = "expired"

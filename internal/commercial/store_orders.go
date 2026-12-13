@@ -1,12 +1,12 @@
-// 职责: 实现支付订单的创建与查询、超时订单置为 expired，以及 pending/expired→paid 的幂等核销（入账或开通套餐，并发放邀请返佣）。
+// 职责: 实现支付订单的创建与查询、超时订单置为 expired、未付订单置为 cancelled，以及未付→paid 的幂等核销（入账或开通套餐，并发放邀请返佣）。
 // 关联文件:
 //   internal/commercial/store.go
 //   internal/commercial/store_plans.go
 //   internal/commercial/service_orders.go
 //   internal/commercial/models.go
 // 注意事项:
-//   CompleteOrderPaid 以 UPDATE … WHERE status IN ('pending','expired') 的影响行数判定首次核销，重复回调返回 alreadyPaid。
-//   过期只表示不再发起新支付：渠道确认已付的过期订单照常入账；套餐已被删除时改为把实付金额充进钱包。
+//   CompleteOrderPaid 以 UPDATE … WHERE status IN ('pending','expired','cancelled') 的影响行数判定首次核销，重复回调返回 alreadyPaid。
+//   过期和取消只表示不再发起新支付：渠道确认已付的过期或已取消订单照常入账；套餐已被删除时改为把实付金额充进钱包。
 //   核销事务内查询套餐必须用 getPlanQuery(ctx, tx, …)，不能走 s.db，否则 SQLite 单连接会死锁。
 
 package commercial
@@ -21,8 +21,9 @@ import (
 )
 
 var (
-	ErrAlreadyPaid  = errors.New("order already paid or not pending")
-	ErrOrderExpired = errors.New("order has expired")
+	ErrAlreadyPaid    = errors.New("order already paid or not pending")
+	ErrOrderExpired   = errors.New("order has expired")
+	ErrOrderCancelled = errors.New("order has been cancelled")
 )
 
 func (s *Store) CreateOrder(ctx context.Context, o Order) (*Order, error) {
@@ -70,6 +71,15 @@ func (s *Store) ExpireOrders(ctx context.Context, now time.Time) (int64, error) 
 		return 0, err
 	}
 	return res.RowsAffected()
+}
+
+// CancelOrder marks the order cancelled if it is still unpaid (pending or expired).
+func (s *Store) CancelOrder(ctx context.Context, orderNo string, now time.Time) error {
+	_, err := s.db.ExecContext(ctx, s.rebind(`
+		UPDATE commercial_orders SET status = ?, updated_at = ?
+		WHERE order_no = ? AND status IN (?, ?)
+	`), OrderStatusCancelled, now, orderNo, OrderStatusPending, OrderStatusExpired)
+	return err
 }
 
 func (s *Store) UpdateOrderCheckout(ctx context.Context, orderNo, payURL, qrCode, providerTradeNo string) error {
@@ -170,7 +180,7 @@ func (s *Store) ListOrders(ctx context.Context, userID *int, status string, limi
 	return list, total, rows.Err()
 }
 
-// CompleteOrderPaid transitions an order from pending or expired to paid idempotently inside a single transaction,
+// CompleteOrderPaid transitions an unpaid (pending, expired or cancelled) order to paid idempotently inside a single transaction,
 // credits wallet or activates subscription plan, and pays out referral rebate if configured.
 // Returns (order, alreadyPaid, error).
 func (s *Store) CompleteOrderPaid(ctx context.Context, orderNo, providerTradeNo string, rs *RuntimeSettings) (*Order, bool, error) {
@@ -181,8 +191,8 @@ func (s *Store) CompleteOrderPaid(ctx context.Context, orderNo, providerTradeNo 
 	if order.Status == OrderStatusPaid {
 		return order, true, nil
 	}
-	// Expiry only stops new payments being started: once the gateway confirms the money, it lands.
-	if order.Status != OrderStatusPending && order.Status != OrderStatusExpired {
+	// Expiry and cancellation only stop new payments being started: once the gateway confirms the money, it lands.
+	if order.Status != OrderStatusPending && order.Status != OrderStatusExpired && order.Status != OrderStatusCancelled {
 		return nil, false, ErrAlreadyPaid
 	}
 
@@ -202,14 +212,14 @@ func (s *Store) CompleteOrderPaid(ctx context.Context, orderNo, providerTradeNo 
 		UPDATE commercial_orders
 		SET status = ?, provider_trade_no = CASE WHEN ? <> '' THEN ? ELSE provider_trade_no END,
 		    paid_at = ?, updated_at = ?
-		WHERE order_no = ? AND status IN (?, ?)
-	`), OrderStatusPaid, providerTradeNo, providerTradeNo, now, now, orderNo, OrderStatusPending, OrderStatusExpired)
+		WHERE order_no = ? AND status IN (?, ?, ?)
+	`), OrderStatusPaid, providerTradeNo, providerTradeNo, now, now, orderNo, OrderStatusPending, OrderStatusExpired, OrderStatusCancelled)
 	if err != nil {
 		return nil, false, err
 	}
 	affected, _ := res.RowsAffected()
 	if affected == 0 {
-		// Another settlement beat us to it, or the order left pending/expired meanwhile.
+		// Another settlement beat us to it, or the order stopped being unpaid meanwhile.
 		_ = tx.Rollback()
 		latest, getErr := s.GetOrderByNo(ctx, orderNo)
 		if getErr != nil {
