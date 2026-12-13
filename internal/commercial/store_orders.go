@@ -1,4 +1,4 @@
-// 职责: 实现支付订单的创建与查询、超时订单置为 expired、未付订单置为 cancelled，以及未付→paid 的幂等核销（入账或开通套餐并记下订阅，发放邀请返佣）。
+// 职责: 实现支付订单的创建与查询、超时订单置为 expired、未付订单置为 cancelled 或（付款被拒）failed，以及未付→paid 的幂等核销（入账或开通套餐并记下订阅，发放邀请返佣）。
 // 关联文件:
 //   internal/commercial/store.go
 //   internal/commercial/store_plans.go
@@ -81,6 +81,16 @@ func (s *Store) CancelOrder(ctx context.Context, orderNo string, now time.Time) 
 		UPDATE commercial_orders SET status = ?, updated_at = ?
 		WHERE order_no = ? AND status IN (?, ?)
 	`), OrderStatusCancelled, now, orderNo, OrderStatusPending, OrderStatusExpired)
+	return err
+}
+
+// FailOrder marks the order failed if it is still unpaid (pending or expired): its payment was declined
+// after checkout, e.g. a bank debit returned. A payment that still arrives settles it.
+func (s *Store) FailOrder(ctx context.Context, orderNo string, now time.Time) error {
+	_, err := s.db.ExecContext(ctx, s.rebind(`
+		UPDATE commercial_orders SET status = ?, updated_at = ?
+		WHERE order_no = ? AND status IN (?, ?)
+	`), OrderStatusFailed, now, orderNo, OrderStatusPending, OrderStatusExpired)
 	return err
 }
 

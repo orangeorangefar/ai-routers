@@ -66,14 +66,33 @@ type NotifyResult struct {
 	AckContentType  string
 
 	// Kind says what a callback reports: "" is a payment answer as above, else one of the Notify* kinds.
-	Kind   string
-	Refund *RefundResult // NotifyRefund: the refund's new state
+	Kind          string
+	EventID       string        // the gateway's id of the event, when it has one: each event is applied once
+	EventType     string        // the gateway's name of the event, e.g. checkout.session.completed
+	Refund        *RefundResult // NotifyRefund: the refund's new state
+	RefundedCents int64         // NotifyChargeRefunded: all the gateway has refunded of the payment so far
+	Dispute       *Dispute      // NotifyDispute
 }
 
-// Callback kinds besides a payment answer, see NotifyResult.Kind.
+// Callback kinds besides a payment answer, see NotifyResult.Kind. OrderNo is "" when no order of this
+// site made the payment.
 const (
-	NotifyRefund = "refund" // a refund of the order changed state
+	NotifyRefund         = "refund"          // a refund of the order changed state
+	NotifyPaymentFailed  = "payment_failed"  // the order's payment failed after checkout; it will not arrive
+	NotifyChargeRefunded = "charge_refunded" // the gateway refunded some of the payment, maybe not through this site
+	NotifyDispute        = "dispute"         // the payer disputed the payment with their bank
+	NotifyIgnored        = "ignored"         // a verified event this site does not act on
 )
+
+// Dispute is a payer's chargeback of an order's payment.
+type Dispute struct {
+	ID          string
+	ChargeID    string
+	AmountCents int64
+	Currency    string
+	Reason      string // e.g. fraudulent
+	Status      string // e.g. needs_response
+}
 
 var claimedOrderNoPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 

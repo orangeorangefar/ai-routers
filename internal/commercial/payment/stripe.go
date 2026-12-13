@@ -1,7 +1,11 @@
-// 职责: 实现 Stripe Checkout Session 下单、Stripe-Signature HMAC-SHA256 Webhook 验签、Checkout Session 查单与过期关单，以及按 PaymentIntent 退款与查询退款。
+// 职责: 实现 Stripe Checkout Session 下单、Stripe-Signature HMAC-SHA256 Webhook 验签与事件解析（付款、异步付款成败、退款、拒付）、Checkout Session 查单与过期关单，以及按 PaymentIntent 退款与查询退款。
 // 关联文件:
 //   internal/commercial/payment/provider.go
 //   internal/commercial/service_orders.go
+//   internal/commercial/service_stripe_events.go
+// 注意事项:
+//   只处理列出的事件类型，其他已验签事件回 200 忽略，免得 Stripe 对不关心的事件重发三天。
+//   charge.refunded 和 charge.dispute.created 的对象里不一定有订单号：经 PaymentIntent 反查创建它的 Checkout Session，查不到时订单号为空。
 
 package payment
 
@@ -49,6 +53,7 @@ func (p *StripeProvider) CreateCheckout(ctx context.Context, req CheckoutRequest
 	form.Set("mode", "payment")
 	form.Set("client_reference_id", req.OrderNo)
 	form.Set("metadata[order_no]", req.OrderNo)
+	form.Set("payment_intent_data[metadata][order_no]", req.OrderNo)
 	form.Set("success_url", req.ReturnURL)
 	form.Set("cancel_url", req.ReturnURL)
 	form.Set("line_items[0][quantity]", "1")
@@ -156,15 +161,122 @@ func (p *StripeProvider) VerifyNotify(r *http.Request, body []byte) (*NotifyResu
 		return nil, err
 	}
 	var evt struct {
+		ID   string `json:"id"`
 		Type string `json:"type"`
 		Data struct {
-			Object stripeSession `json:"object"`
+			Object json.RawMessage `json:"object"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(body, &evt); err != nil {
 		return nil, fmt.Errorf("parse stripe webhook event: %w", err)
 	}
-	return evt.Data.Object.result(evt.Type == "checkout.session.completed" && evt.Data.Object.PaymentStatus == "paid")
+	res, err := p.eventResult(r.Context(), evt.Type, evt.Data.Object)
+	if err != nil {
+		return nil, err
+	}
+	res.EventID, res.EventType = evt.ID, evt.Type
+	res.AckBody, res.AckContentType = `{"received":true}`, "application/json"
+	return res, nil
+}
+
+// eventResult reads the events this site acts on; any other verified event is acknowledged and ignored.
+func (p *StripeProvider) eventResult(ctx context.Context, eventType string, object json.RawMessage) (*NotifyResult, error) {
+	switch eventType {
+	case "checkout.session.completed", "checkout.session.async_payment_succeeded",
+		"checkout.session.async_payment_failed", "checkout.session.expired":
+		var session stripeSession
+		if err := json.Unmarshal(object, &session); err != nil {
+			return nil, fmt.Errorf("parse stripe checkout session: %w", err)
+		}
+		// completed is paid at once for cards; a bank debit completes unpaid and is paid or failed later.
+		paid := (eventType == "checkout.session.completed" || eventType == "checkout.session.async_payment_succeeded") &&
+			session.PaymentStatus == "paid"
+		res, err := session.result(paid)
+		if err == nil && eventType == "checkout.session.async_payment_failed" {
+			res.Kind = NotifyPaymentFailed
+		}
+		return res, err
+	case "charge.refunded":
+		var charge stripeCharge
+		if err := json.Unmarshal(object, &charge); err != nil {
+			return nil, fmt.Errorf("parse stripe charge: %w", err)
+		}
+		orderNo, err := p.orderOfPayment(ctx, charge.Metadata, charge.PaymentIntent, "")
+		if err != nil {
+			return nil, err
+		}
+		return &NotifyResult{
+			Kind: NotifyChargeRefunded, OrderNo: orderNo, ProviderTradeNo: charge.ID,
+			RefundedCents: charge.AmountRefunded, Currency: strings.ToUpper(charge.Currency),
+		}, nil
+	case "charge.dispute.created":
+		var d stripeDispute
+		if err := json.Unmarshal(object, &d); err != nil {
+			return nil, fmt.Errorf("parse stripe dispute: %w", err)
+		}
+		orderNo, err := p.orderOfPayment(ctx, nil, d.PaymentIntent, d.Charge)
+		if err != nil {
+			return nil, err
+		}
+		currency := strings.ToUpper(d.Currency)
+		return &NotifyResult{
+			Kind: NotifyDispute, OrderNo: orderNo, ProviderTradeNo: d.Charge, TradeStatus: d.Status, Currency: currency,
+			Dispute: &Dispute{ID: d.ID, ChargeID: d.Charge, AmountCents: d.Amount, Currency: currency, Reason: d.Reason, Status: d.Status},
+		}, nil
+	}
+	return &NotifyResult{Kind: NotifyIgnored}, nil
+}
+
+// stripeCharge is the part of a Charge that ties it to an order.
+type stripeCharge struct {
+	ID             string            `json:"id"`
+	PaymentIntent  string            `json:"payment_intent"`
+	AmountRefunded int64             `json:"amount_refunded"`
+	Currency       string            `json:"currency"`
+	Metadata       map[string]string `json:"metadata"`
+}
+
+// stripeDispute is the part of a Dispute an alert tells.
+type stripeDispute struct {
+	ID            string `json:"id"`
+	Charge        string `json:"charge"`
+	PaymentIntent string `json:"payment_intent"`
+	Amount        int64  `json:"amount"`
+	Currency      string `json:"currency"`
+	Reason        string `json:"reason"`
+	Status        string `json:"status"`
+}
+
+// orderOfPayment finds the order a charge or dispute is about: metadata[order_no] when the charge carries
+// it, else the order of the Checkout Session that made the PaymentIntent, looked up through the charge when
+// the PaymentIntent is not given. "" means no checkout of this site made the payment.
+func (p *StripeProvider) orderOfPayment(ctx context.Context, metadata map[string]string, paymentIntent, chargeID string) (string, error) {
+	if orderNo := strings.TrimSpace(metadata["order_no"]); orderNo != "" {
+		return orderNo, nil
+	}
+	if paymentIntent == "" && chargeID != "" {
+		var charge stripeCharge
+		if err := p.api(ctx, http.MethodGet, "/v1/charges/"+url.PathEscape(chargeID), nil, "", &charge); err != nil {
+			return "", fmt.Errorf("stripe charge lookup: %w", err)
+		}
+		if orderNo := strings.TrimSpace(charge.Metadata["order_no"]); orderNo != "" {
+			return orderNo, nil
+		}
+		paymentIntent = charge.PaymentIntent
+	}
+	if paymentIntent == "" {
+		return "", nil
+	}
+	var list struct {
+		Data []stripeSession `json:"data"`
+	}
+	if err := p.api(ctx, http.MethodGet, "/v1/checkout/sessions?limit=1&payment_intent="+url.QueryEscape(paymentIntent), nil, "", &list); err != nil {
+		return "", fmt.Errorf("stripe checkout session lookup: %w", err)
+	}
+	if len(list.Data) == 0 {
+		return "", nil
+	}
+	return list.Data[0].orderNo(), nil
 }
 
 // stripeError is a Stripe answer other than 200 OK.
@@ -278,13 +390,11 @@ func (p *StripeProvider) CloseOrder(ctx context.Context, orderNo, sessionID stri
 // errNoPaymentIntent is a Stripe order without a PaymentIntent to refund: its session never took a payment.
 var errNoPaymentIntent = errors.New("stripe order has no payment intent to refund")
 
-// paymentIntent returns the PaymentIntent a refund of the order applies to: the one saved at settlement,
-// else the one of its Checkout Session. An Owner's manual mark-paid may have saved a pi_ id itself.
+// paymentIntent returns the PaymentIntent a refund of the order applies to: the one of its Checkout
+// Session. An Owner's manual mark-paid may have saved a pi_ id as the trade number instead.
 func (p *StripeProvider) paymentIntent(ctx context.Context, req RefundRequest) (string, error) {
 	id := strings.TrimSpace(req.ProviderTradeNo)
 	switch {
-	case req.PaymentID != "":
-		return req.PaymentID, nil
 	case strings.HasPrefix(id, "pi_"):
 		return id, nil
 	case !strings.HasPrefix(id, "cs_"):
@@ -407,12 +517,16 @@ type stripeSession struct {
 	Metadata          map[string]string `json:"metadata"`
 }
 
+func (s *stripeSession) orderNo() string {
+	if orderNo := strings.TrimSpace(s.Metadata["order_no"]); orderNo != "" {
+		return orderNo
+	}
+	return strings.TrimSpace(s.ClientReferenceID)
+}
+
 // result turns the session into a NotifyResult; paid says whether it settles the order.
 func (s *stripeSession) result(paid bool) (*NotifyResult, error) {
-	orderNo := strings.TrimSpace(s.Metadata["order_no"])
-	if orderNo == "" {
-		orderNo = strings.TrimSpace(s.ClientReferenceID)
-	}
+	orderNo := s.orderNo()
 	if orderNo == "" {
 		return nil, errors.New("missing order_no in stripe checkout session")
 	}
@@ -435,7 +549,5 @@ func (s *stripeSession) result(paid bool) (*NotifyResult, error) {
 		Currency:        currency,
 		VerifyAmount:    paid,
 		TradeStatus:     s.PaymentStatus,
-		AckBody:         `{"received":true}`,
-		AckContentType:  "application/json",
 	}, nil
 }

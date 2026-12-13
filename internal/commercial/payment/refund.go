@@ -20,7 +20,6 @@ import (
 type RefundRequest struct {
 	OrderNo          string // merchant order number (out_trade_no)
 	ProviderTradeNo  string // the gateway's trade id saved at settlement; Stripe: the Checkout Session id
-	PaymentID        string // Stripe PaymentIntent id, when known
 	RefundNo         string // merchant refund number: the gateway's idempotency key for this refund
 	ProviderRefundID string // the gateway's own refund id, once known
 	AmountCents      int64  // this refund in the order's minor unit: CNY fen or USD cents

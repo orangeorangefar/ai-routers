@@ -1,4 +1,4 @@
-// 职责: 列出启用的支付渠道，创建充值或套餐订单并向渠道下单，校验支付回调后幂等核销并记录支付事件（退款通知转给退款处理），以及沙箱订单付款。
+// 职责: 列出启用的支付渠道，创建充值或套餐订单并向渠道下单，校验支付回调后幂等核销并记录支付事件（其他回调按类型分发、按事件 ID 去重），以及沙箱订单付款。
 // 关联文件:
 //   internal/commercial/payment/provider.go
 //   internal/commercial/store_orders.go
@@ -8,7 +8,7 @@
 // 注意事项:
 //   公开回调一律拒绝 sandbox，沙箱订单只能经登录后的 sandbox-pay 接口核销。
 //   回调核销前校验订单渠道、币种与实付金额，CNY 订单比对下单时快照的 pay_amount_cny_cents。
-//   每次回调都写一条支付事件，验签失败的每渠道每分钟最多 60 条；事件和告警在业务提交之后写，不能放进 Store 事务（SQLite 单连接会死锁）。
+//   每次回调都写一条支付事件（不处理的事件类型和同一事件 ID 的重发除外），验签失败的每渠道每分钟最多 60 条；事件和告警在业务提交之后写，不能放进 Store 事务（SQLite 单连接会死锁）。
 //   回调只依赖已保存的验签密钥、不看渠道开关（paymentProvider），渠道关闭前发出的订单仍能入账；只有新下单要求开关打开（checkoutProvider）。
 //   gatewayAPIBases 只给测试把微信支付和 Stripe 指到本地服务器，生产环境为 nil。
 
@@ -293,13 +293,45 @@ func (s *Service) HandlePaymentWebhook(ctx context.Context, providerName string,
 		}
 		return nil, err
 	}
-	if res.Kind == payment.NotifyRefund {
-		return res, s.applyRefundNotify(ctx, normalized, res)
+	once := res.EventID != "" && res.Kind != payment.NotifyIgnored
+	if once {
+		seen, err := s.store.WebhookEventSeen(ctx, normalized, res.EventID)
+		if err != nil {
+			return nil, err
+		}
+		if seen {
+			return res, nil // applied before: the gateway sends an event again until it gets a 2xx
+		}
 	}
-	if _, err := s.applyPaymentResult(ctx, rs, normalized, paymentEventCallback, res, nil); err != nil {
+	if err := s.applyNotify(ctx, rs, normalized, res); err != nil {
 		return nil, err
 	}
+	if once {
+		if err := s.store.MarkWebhookEvent(ctx, normalized, res.EventID, res.EventType); err != nil {
+			log.Warn(ctx, "commercial webhook event not recorded; a repeat is applied again",
+				log.String("provider", normalized), log.String("event_id", res.EventID), log.Cause(err))
+		}
+	}
 	return res, nil
+}
+
+// applyNotify applies a verified callback by what it reports.
+func (s *Service) applyNotify(ctx context.Context, rs *RuntimeSettings, providerName string, res *payment.NotifyResult) error {
+	switch res.Kind {
+	case payment.NotifyIgnored:
+		return nil
+	case payment.NotifyRefund:
+		return s.applyRefundNotify(ctx, providerName, res)
+	case payment.NotifyPaymentFailed:
+		return s.applyPaymentFailed(ctx, providerName, res)
+	case payment.NotifyChargeRefunded:
+		return s.applyChargeRefunded(ctx, rs, providerName, res)
+	case payment.NotifyDispute:
+		s.applyDispute(ctx, providerName, res)
+		return nil
+	}
+	_, err := s.applyPaymentResult(ctx, rs, providerName, paymentEventCallback, res, nil)
+	return err
 }
 
 // Payment event types and results, see PaymentEvent.
@@ -328,7 +360,7 @@ func (s *Service) applyPaymentResult(ctx context.Context, rs *RuntimeSettings, p
 	if detail == nil {
 		detail = map[string]any{}
 	}
-	for k, v := range map[string]any{"trade_no": res.ProviderTradeNo, "trade_status": res.TradeStatus, "currency": res.Currency} {
+	for k, v := range map[string]any{"trade_no": res.ProviderTradeNo, "trade_status": res.TradeStatus, "currency": res.Currency, "gateway_event": res.EventType} {
 		if v != "" {
 			detail[k] = v
 		}
