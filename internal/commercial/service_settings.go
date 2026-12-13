@@ -296,6 +296,11 @@ func (s *Service) UpdateSettings(ctx context.Context, incoming RuntimeSettings) 
 	// billing
 
 	// payments
+	if incoming.Payment != current.Payment { // left alone, values saved before these checks keep working
+		if err := validatePaymentSettings(&incoming.Payment); err != nil {
+			return nil, err
+		}
+	}
 
 	// security
 

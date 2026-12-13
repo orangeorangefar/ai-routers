@@ -172,8 +172,13 @@ func TestStripeQueryOrder(t *testing.T) {
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "Bearer sk_test_1", r.Header.Get("Authorization"))
-		body, ok := sessions[strings.TrimPrefix(r.URL.Path, "/v1/checkout/sessions/")]
-		if !ok {
+		id := strings.TrimPrefix(r.URL.Path, "/v1/checkout/sessions/")
+		body, ok := sessions[id]
+		switch {
+		case id == "cs_unknown":
+			w.WriteHeader(http.StatusNotFound)
+			body = `{"error":{"code":"resource_missing","message":"No such checkout.session: 'cs_unknown'"}}`
+		case !ok:
 			w.WriteHeader(http.StatusNotFound)
 			body = `{"error":{"message":"No such checkout.session"}}`
 		}
@@ -186,6 +191,7 @@ func TestStripeQueryOrder(t *testing.T) {
 		{orderNo: "ORD-ST-1", tradeNo: "cs_open", status: "unpaid"},
 		{orderNo: "ORD-ST-1", tradeNo: "cs_other", err: "belongs to order"},
 		{orderNo: "ORD-ST-1", tradeNo: "cs_gone", err: "No such checkout.session"},
+		{orderNo: "ORD-ST-1", tradeNo: "cs_unknown", status: "NOT_FOUND"}, // never made under this account
 		{orderNo: "ORD-ST-1", err: "no checkout session id"},
 	})
 }

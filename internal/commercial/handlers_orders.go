@@ -1,4 +1,4 @@
-// 职责: 处理支付渠道列表、下单、订单查询、取消订单、沙箱付款与支付回调接口，以及管理员订单列表、支付事件查询、手动同步订单状态与人工标记已付。
+// 职责: 处理支付渠道列表、下单、订单查询、取消订单、沙箱付款与支付回调接口，以及管理员订单列表、支付事件查询、手动同步订单状态、人工标记已付与渠道凭证测试。
 // 关联文件:
 //   internal/commercial/service_orders.go
 //   internal/commercial/service_order_close.go
@@ -31,6 +31,7 @@ func (h *Handlers) registerOrderRoutes(u, m *gin.RouterGroup) {
 	m.GET("/payment-events", h.AdminListPaymentEvents)
 	m.POST("/orders/:orderNo/sync", h.AdminSyncOrder)
 	m.POST("/orders/:orderNo/mark-paid", h.AdminMarkOrderPaid)
+	m.POST("/payment-channels/:provider/test", h.AdminTestPaymentChannel)
 }
 
 func (h *Handlers) PaymentWebhook(c *gin.Context) {
@@ -191,6 +192,21 @@ func (h *Handlers) AdminMarkOrderPaid(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"order": ord, "result": result})
+}
+
+// AdminTestPaymentChannel checks a channel's saved credentials against its gateway. A gateway that refuses
+// them is a test result, answered 200 with ok false and the reason.
+func (h *Handlers) AdminTestPaymentChannel(c *gin.Context) {
+	provider := c.Param("provider")
+	tradeStatus, err := h.svc.TestPaymentChannel(c.Request.Context(), provider)
+	switch {
+	case err == nil:
+		c.JSON(http.StatusOK, gin.H{"ok": true, "provider": provider, "trade_status": tradeStatus})
+	case errors.Is(err, ErrGatewayQuery):
+		c.JSON(http.StatusOK, gin.H{"ok": false, "provider": provider, "error": err.Error()})
+	default:
+		c.JSON(orderActionStatus(err), gin.H{"error": err.Error()})
+	}
 }
 
 // orderActionStatus maps an error of an order action (sync, cancel, mark paid) to its HTTP status.

@@ -177,14 +177,15 @@ func TestCreateOrderSendsExpiryToGateway(t *testing.T) {
 	ctx := context.Background()
 	store := newTestStore(t)
 	svc := NewService(DefaultConfig(), store, nil, nil, nil, nil, nil, "")
-	privPEM, pubPEM, _ := testRSAKeyPEM(t)
+	privPEM, _, _ := testRSAKeyPEM(t)
+	_, alipayPubPEM, _ := testRSAKeyPEM(t) // Alipay's own key pair, not the app's
 	rs, err := svc.GetSettings(ctx)
 	require.NoError(t, err)
 	in := *rs
 	in.Payment.AlipayEnabled = true
 	in.Payment.AlipayAppID = "2026000"
 	in.Payment.AlipayPrivateKey = privPEM
-	in.Payment.AlipayPublicKey = pubPEM
+	in.Payment.AlipayPublicKey = alipayPubPEM
 	_, err = svc.UpdateSettings(ctx, in)
 	require.NoError(t, err)
 

@@ -176,6 +176,12 @@ type stripeError struct {
 
 func (e *stripeError) Error() string { return fmt.Sprintf("HTTP %d %s", e.Status, e.Message) }
 
+// stripeMissing reports whether err is Stripe saying the object does not exist under this account.
+func stripeMissing(err error) bool {
+	e, ok := errors.AsType[*stripeError](err)
+	return ok && e.Status == http.StatusNotFound && e.Code == "resource_missing"
+}
+
 // api sends a Stripe API call without parameters and decodes a 200 answer into out; any other answer
 // comes back as a *stripeError.
 func (p *StripeProvider) api(ctx context.Context, method, path string, out any) error {
@@ -205,13 +211,17 @@ func (p *StripeProvider) api(ctx context.Context, method, path string, out any) 
 	return nil
 }
 
-// QueryOrder retrieves the order's Checkout Session; sessionID is the session id saved at checkout.
+// QueryOrder retrieves the order's Checkout Session; sessionID is the session id saved at checkout. A
+// session this account does not have answers unpaid with trade status NOT_FOUND.
 func (p *StripeProvider) QueryOrder(ctx context.Context, orderNo, sessionID string) (*NotifyResult, error) {
 	if strings.TrimSpace(sessionID) == "" {
 		return nil, errors.New("stripe order has no checkout session id")
 	}
 	var session stripeSession
 	if err := p.api(ctx, http.MethodGet, "/v1/checkout/sessions/"+url.PathEscape(sessionID), &session); err != nil {
+		if stripeMissing(err) {
+			return &NotifyResult{OrderNo: orderNo, Currency: "USD", TradeStatus: "NOT_FOUND"}, nil
+		}
 		return nil, fmt.Errorf("stripe order query failed: %w", err)
 	}
 	res, err := session.result(session.PaymentStatus == "paid")
@@ -233,7 +243,7 @@ func (p *StripeProvider) CloseOrder(ctx context.Context, orderNo, sessionID stri
 	path := "/v1/checkout/sessions/" + url.PathEscape(sessionID)
 	var session stripeSession
 	closeErr := p.api(ctx, http.MethodPost, path+"/expire", &session)
-	if closeErr == nil {
+	if closeErr == nil || stripeMissing(closeErr) {
 		return nil, nil
 	}
 	if err := p.api(ctx, http.MethodGet, path, &session); err != nil {

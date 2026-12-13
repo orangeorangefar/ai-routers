@@ -166,8 +166,13 @@ func TestStripeCloseOrder(t *testing.T) {
 		id := strings.TrimPrefix(r.URL.Path, "/v1/checkout/sessions/")
 		if id, ok := strings.CutSuffix(id, "/expire"); ok {
 			assert.Equal(t, http.MethodPost, r.Method)
-			if id == "cs_open" {
+			switch id {
+			case "cs_open":
 				_, _ = w.Write([]byte(`{"id":"cs_open","status":"expired","payment_status":"unpaid"}`))
+				return
+			case "cs_unknown":
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"error":{"code":"resource_missing","message":"No such checkout.session"}}`))
 				return
 			}
 			w.WriteHeader(http.StatusBadRequest)
@@ -182,6 +187,7 @@ func TestStripeCloseOrder(t *testing.T) {
 		{orderNo: "ORD-ST-1", tradeNo: "cs_open"},
 		{orderNo: "ORD-ST-1", tradeNo: "cs_paid", paidCents: 1000},
 		{orderNo: "ORD-ST-1", tradeNo: "cs_expired"},
+		{orderNo: "ORD-ST-1", tradeNo: "cs_unknown"}, // this account has no such session to pay
 		// Complete but unpaid: an asynchronous payment method may still pay it, so it cannot be closed.
 		{orderNo: "ORD-ST-1", tradeNo: "cs_async", err: "can be expired"},
 		// Checkout never made a session, so nothing can be paid.

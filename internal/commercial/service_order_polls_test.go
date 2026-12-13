@@ -94,7 +94,8 @@ func (f *fakeAlipay) closesFor(orderNo string) int {
 func newAlipayService(t *testing.T, store *Store, gatewayURL, alertURL string) *Service {
 	t.Helper()
 	svc := NewService(DefaultConfig(), store, nil, nil, nil, nil, nil, "")
-	privPEM, pubPEM, _ := testRSAKeyPEM(t)
+	privPEM, _, _ := testRSAKeyPEM(t)
+	_, alipayPubPEM, _ := testRSAKeyPEM(t) // Alipay's own key pair, not the app's
 	rs, err := svc.GetSettings(context.Background())
 	require.NoError(t, err)
 	in := *rs
@@ -102,7 +103,7 @@ func newAlipayService(t *testing.T, store *Store, gatewayURL, alertURL string) *
 	in.Payment.AlipayEnabled = true
 	in.Payment.AlipayAppID = "2026000"
 	in.Payment.AlipayPrivateKey = privPEM
-	in.Payment.AlipayPublicKey = pubPEM
+	in.Payment.AlipayPublicKey = alipayPubPEM
 	in.Payment.AlipayGatewayURL = gatewayURL
 	_, err = svc.UpdateSettings(context.Background(), in)
 	require.NoError(t, err)
