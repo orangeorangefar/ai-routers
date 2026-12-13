@@ -55,8 +55,9 @@ var (
 
 // accountsState is the account work stream's per-Service runtime state.
 type accountsState struct {
-	deliveries  sync.WaitGroup // background email deliveries
-	revocations revocationCache
+	deliveries    sync.WaitGroup // background email deliveries
+	revocations   revocationCache
+	announcements announcementCache
 }
 
 // registrationMode is the effective sign-up policy: commercial.enabled=false and

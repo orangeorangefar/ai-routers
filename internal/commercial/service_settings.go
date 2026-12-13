@@ -279,6 +279,9 @@ func (s *Service) UpdateSettings(ctx context.Context, incoming RuntimeSettings) 
 	default:
 		return nil, fmt.Errorf("%w: registration_mode must be open, invite_only or closed", ErrInvalidInput)
 	}
+	if err := normalizeSiteInfo(&incoming); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidInput, err)
+	}
 
 	if err := s.store.SaveRuntimeSettings(ctx, &incoming); err != nil {
 		return nil, err

@@ -117,6 +117,12 @@ type RuntimeSettings struct {
 	// RegistrationMode is open, invite_only or closed; "" means open. allow_self_registration=false
 	// and commercial.enabled=false close sign-up whatever this says.
 	RegistrationMode string `json:"registration_mode"`
+	// Footer site info for GET /commercial/public/site, next to support_email: a help page and the ICP
+	// and public security filing numbers that sites served from mainland China must show.
+	SupportURL         string `json:"support_url"`
+	ICPNumber          string `json:"icp_number"`
+	PoliceRecordNumber string `json:"police_record_number"`
+	PoliceRecordURL    string `json:"police_record_url"`
 }
 
 // PublicBrandInfo is returned by GET /commercial/public/brand without authentication.
@@ -128,7 +134,7 @@ type PublicBrandInfo struct {
 	BrandDescription      string  `json:"brand_description"`
 	BrandDescriptionZh    string  `json:"brand_description_zh"`
 	BrandLogoURL          string  `json:"brand_logo_url"`
-	SupportEmail          string  `json:"support_email"`
+	SupportEmail          string  `json:"support_email,omitempty"` // left out until the operator sets one
 	PublicAPIBaseURL      string  `json:"public_api_base_url"`
 	AllowSelfRegistration bool    `json:"allow_self_registration"`
 	DefaultCurrency       string  `json:"default_currency"`

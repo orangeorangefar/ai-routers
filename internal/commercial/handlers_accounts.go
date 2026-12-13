@@ -26,6 +26,7 @@ func (h *Handlers) registerAccountPublicRoutes(c *gin.RouterGroup) {
 	c.GET("/public/auth-config", h.GetAuthConfig)
 	c.POST("/public/email-code", h.RequestEmailCode)
 	c.POST("/auth/reset-password", h.ResetPassword)
+	c.GET("/public/site", h.GetPublicSite)
 }
 
 func (h *Handlers) registerAccountRoutes(u, m *gin.RouterGroup) {
@@ -33,6 +34,10 @@ func (h *Handlers) registerAccountRoutes(u, m *gin.RouterGroup) {
 	m.POST("/smtp/test", h.AdminSendTestEmail)
 	m.POST("/users/:userId/sessions/revoke", h.AdminRevokeUserSessions)
 	m.POST("/sessions/revoke-all", h.AdminRevokeAllSessions)
+	m.GET("/announcements", h.AdminListAnnouncements)
+	m.POST("/announcements", h.AdminCreateAnnouncement)
+	m.PUT("/announcements/:id", h.AdminUpdateAnnouncement)
+	m.DELETE("/announcements/:id", h.AdminDeleteAnnouncement)
 }
 
 // RequestEmailCode emails a verification code. The answer is the same whether or not the email has an account.
