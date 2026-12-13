@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/samber/lo"
 )
 
 func (h *Handlers) registerPlanRoutes(u, m *gin.RouterGroup) {
@@ -106,6 +107,8 @@ func (h *Handlers) AdminCreatePlan(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	h.svc.Audit(c.Request.Context(), "plan.create", "plan", strconv.FormatInt(created.ID, 10),
+		gin.H{"slug": created.Slug, "price_micro": created.PriceMicro, "enabled": created.Enabled})
 	c.JSON(http.StatusCreated, created)
 }
 
@@ -125,6 +128,7 @@ func (h *Handlers) AdminUpdatePlan(c *gin.Context) {
 		return
 	}
 	req.ID = id
+	before, _ := h.svc.Store().GetPlan(c.Request.Context(), id)
 	updated, err := h.svc.Store().UpdatePlan(c.Request.Context(), req)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
@@ -134,6 +138,12 @@ func (h *Handlers) AdminUpdatePlan(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	action := "plan.update"
+	if before != nil && before.Enabled != updated.Enabled {
+		action = map[bool]string{true: "plan.enable", false: "plan.disable"}[updated.Enabled]
+	}
+	h.svc.Audit(c.Request.Context(), action, "plan", strconv.FormatInt(id, 10),
+		gin.H{"slug": updated.Slug, "changed_keys": lo.Without(changedKeys(before, updated), "updated_at")})
 	c.JSON(http.StatusOK, updated)
 }
 
@@ -143,6 +153,7 @@ func (h *Handlers) AdminDeletePlan(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid plan id"})
 		return
 	}
+	before, _ := h.svc.Store().GetPlan(c.Request.Context(), id)
 	if err := h.svc.Store().DeletePlan(c.Request.Context(), id); err != nil {
 		if errors.Is(err, ErrPlanInUse) {
 			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
@@ -155,5 +166,10 @@ func (h *Handlers) AdminDeletePlan(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
+	var detail gin.H
+	if before != nil {
+		detail = gin.H{"slug": before.Slug, "price_micro": before.PriceMicro}
+	}
+	h.svc.Audit(c.Request.Context(), "plan.delete", "plan", strconv.FormatInt(id, 10), detail)
 	c.JSON(http.StatusOK, gin.H{"deleted": true})
 }

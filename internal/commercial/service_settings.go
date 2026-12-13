@@ -4,6 +4,7 @@
 //   internal/commercial/models.go
 //   internal/commercial/config.go
 //   internal/commercial/handlers_settings.go
+//   internal/commercial/service_audit.go
 // 注意事项:
 //   管理端读取设置时会脱敏支付密钥，更新设置时遇到 "***" 会自动保留原密钥。
 //   DB 中存在设置后整体以 DB 为准，配置文件只在首次保存前提供默认值。
@@ -209,6 +210,8 @@ func (s *Service) UpdateSettings(ctx context.Context, incoming RuntimeSettings) 
 	s.cachedSettings = &cp
 	s.settingsLoaded = time.Now()
 	s.settingsMu.Unlock()
+
+	s.Audit(ctx, "settings.update", "settings", runtimeSettingsKey, map[string]any{"changed_keys": changedKeys(current, &incoming)})
 
 	return s.GetMaskedSettings(ctx)
 }

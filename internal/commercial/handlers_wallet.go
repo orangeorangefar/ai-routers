@@ -115,5 +115,7 @@ func (h *Handlers) AdminAdjustWallet(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
+	h.svc.Audit(c.Request.Context(), "wallet.adjust", "user", strconv.Itoa(targetUserID),
+		gin.H{"delta_micro": deltaMicro, "balance_after_micro": w.BalanceMicro, "note": note})
 	c.JSON(http.StatusOK, w)
 }

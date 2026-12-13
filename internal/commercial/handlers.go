@@ -29,7 +29,7 @@ func NewHandlers(svc *Service) *Handlers {
 
 // RegisterPublicRoutes mounts unauthenticated commercial endpoints (brand, pricing, self-registration, payment webhooks).
 func (h *Handlers) RegisterPublicRoutes(group *gin.RouterGroup) {
-	c := group.Group("/commercial")
+	c := group.Group("/commercial", captureClientIP)
 	{
 		c.GET("/public/brand", h.GetPublicBrand)
 		c.GET("/public/pricing", h.GetPublicPricing)
@@ -42,7 +42,7 @@ func (h *Handlers) RegisterPublicRoutes(group *gin.RouterGroup) {
 // RegisterAdminRoutes mounts JWT-authenticated user billing routes and Owner-only commercial admin routes under /admin.
 // Each handlers_*.go file mounts its own routes: u is the logged-in user group, m the System Owner-only group.
 func (h *Handlers) RegisterAdminRoutes(adminGroup *gin.RouterGroup) {
-	u := adminGroup.Group("/commercial")
+	u := adminGroup.Group("/commercial", captureClientIP)
 	m := u.Group("/manage", h.requireOwner())
 
 	h.registerWalletRoutes(u, m)
@@ -52,6 +52,7 @@ func (h *Handlers) RegisterAdminRoutes(adminGroup *gin.RouterGroup) {
 	h.registerInviteRoutes(u, m)
 	h.registerSettingsRoutes(u, m)
 	h.registerReportRoutes(u, m)
+	h.registerAuditRoutes(u, m)
 }
 
 func (h *Handlers) requireOwner() gin.HandlerFunc {

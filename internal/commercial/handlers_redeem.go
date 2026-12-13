@@ -107,6 +107,12 @@ func (h *Handlers) AdminBatchCreateRedeemCodes(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	// Never audit the codes themselves: they are bearer credentials.
+	detail := gin.H{"count": len(items), "value_micro": USDToMicro(req.ValueUSD), "max_uses": req.MaxUses, "expires_at": expiresAt, "prefix": req.Prefix}
+	if len(items) > 0 {
+		detail["first_id"], detail["last_id"] = items[0].ID, items[len(items)-1].ID
+	}
+	h.svc.Audit(c.Request.Context(), "redeem.batch_create", "redeem_batch", req.BatchLabel, detail)
 	c.JSON(http.StatusCreated, gin.H{"items": items})
 }
 
@@ -124,5 +130,6 @@ func (h *Handlers) AdminDeleteRedeemCode(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
+	h.svc.Audit(c.Request.Context(), "redeem.delete", "redeem_code", strconv.FormatInt(id, 10), nil)
 	c.JSON(http.StatusOK, gin.H{"deleted": true})
 }

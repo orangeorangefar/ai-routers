@@ -29,6 +29,7 @@ type migration struct {
 // region below; keeping regions apart lets parallel branches merge without touching the same lines.
 var migrations = []migration{
 	{ID: "20261213_base_0001_baseline", Up: migrateBaseline},
+	{ID: "20261213_base_0002_audit_logs", Up: migrateAuditLogs},
 
 	// billing: 20261213_billing_*
 
