@@ -141,14 +141,15 @@ type Wallet struct {
 	UpdatedAt           time.Time `json:"updated_at"`
 }
 
-// LedgerEntry is an immutable audit record for any wallet mutation.
+// LedgerEntry is an immutable audit record for any wallet mutation. Tenants read their own entries
+// (GET /admin/commercial/ledger), so the upstream cost is never serialized; Owner views need their own type.
 type LedgerEntry struct {
 	ID                int64     `json:"id"`
 	UserID            int       `json:"user_id"`
 	EntryType         string    `json:"entry_type"`
 	DeltaMicro        int64     `json:"delta_micro"`
 	BalanceAfterMicro int64     `json:"balance_after_micro"`
-	UpstreamCostMicro int64     `json:"upstream_cost_micro"`
+	UpstreamCostMicro int64     `json:"-"`
 	RetailChargeMicro int64     `json:"retail_charge_micro"`
 	Currency          string    `json:"currency"`
 	RefID             string    `json:"ref_id"`
