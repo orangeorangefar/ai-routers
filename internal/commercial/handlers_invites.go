@@ -3,11 +3,15 @@
 //   internal/commercial/store_invites.go
 //   internal/commercial/service_users.go
 //   internal/commercial/handlers.go
+// 注意事项:
+//   邀请人看到的被邀请人邮箱要打码（a***@example.com），只有系统 Owner 看到完整邮箱。
 
 package commercial
 
 import (
 	"net/http"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 )
@@ -38,6 +42,11 @@ func (h *Handlers) GetMyInvites(c *gin.Context) {
 		return
 	}
 	records = h.svc.EnrichRebates(c.Request.Context(), records)
+	if !u.IsOwner {
+		for i := range records {
+			records[i].InviteeEmail = maskEmail(records[i].InviteeEmail)
+		}
+	}
 	if records == nil {
 		records = []RebateRecord{}
 	}
@@ -51,4 +60,17 @@ func (h *Handlers) GetMyInvites(c *gin.Context) {
 		"rebate_fixed_micro": rs.InviteRebateFixed,
 		"records":            records,
 	})
+}
+
+// maskEmail keeps the first character and the domain: alice@example.com becomes a***@example.com.
+func maskEmail(email string) string {
+	at := strings.LastIndexByte(email, '@')
+	if at <= 0 {
+		if email == "" {
+			return ""
+		}
+		return "***"
+	}
+	first, _ := utf8.DecodeRuneInString(email)
+	return string(first) + "***" + email[at:]
 }
