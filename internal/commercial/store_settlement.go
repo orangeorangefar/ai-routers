@@ -3,13 +3,16 @@
 //   internal/commercial/billing.go
 //   internal/commercial/store_plans.go
 //   internal/commercial/store_wallet.go
+//   internal/commercial/store_charges.go
 //   internal/commercial/models.go
 // 注意事项:
 //   幂等依赖 commercial_usage_settlements.usage_log_id 的 UNIQUE 约束与事务内的存在性检查。
 //   upstream_cost_unknown=true 的行按兜底费率收费，upstream_cost_micro 记 0 但含义是“未知”，统计成本和毛利时要区分。
 //   钱包扣款没有下限：用量已经发生，余额可以变负，由准入拦住后续请求。
-//   PostgreSQL 用 FOR UPDATE OF s、MySQL 用 FOR UPDATE 锁订阅行；SQLite 依赖商业连接池单连接串行化。
+//   扣费（deductTx）先锁钱包行再锁订阅行，与 SubscribeFromWallet 同序：PostgreSQL 用 FOR UPDATE OF s、MySQL 用 FOR UPDATE；
+//   SQLite 依赖商业连接池单连接串行化。
 //   套餐白名单按 RequestModel（用户请求的模型，经 API Key 映射后）判断，不用渠道映射后的 ModelID，与准入同口径。
+//   请求已按次扣费（commercial_request_charges 有 per_call 行）时，它的 usage_log 零售额记 0，只记上游成本。
 
 package commercial
 
@@ -17,6 +20,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"time"
@@ -56,9 +60,94 @@ func (s *Store) SettleUsage(ctx context.Context, st UsageSettlement) (*UsageSett
 		}
 	}
 
+	// The per-call price already paid for a request charged per call; its usage logs only record the upstream cost.
+	if covered, err := s.perCallChargeExistsTx(ctx, tx, st.RequestID); err != nil {
+		return nil, err
+	} else if covered {
+		st.RetailChargeMicro = 0
+	}
+
 	now := time.Now().UTC()
-	var subDeducted, walletDeducted int64
-	remainingToCharge := st.RetailChargeMicro
+	subDeducted, walletDeducted, err := s.deductTx(ctx, tx, st.UserID, st.RequestModel, st.RetailChargeMicro, now)
+	if err != nil {
+		return nil, err
+	}
+
+	st.SubDeductedMicro = subDeducted
+	st.WalletDeductedMicro = walletDeducted
+	st.ProfitMicro = st.RetailChargeMicro - st.UpstreamCostMicro
+	st.CreatedAt = now
+
+	if _, err := tx.ExecContext(ctx, s.rebind(`
+		INSERT INTO commercial_usage_settlements
+		(usage_log_id, request_id, user_id, project_id, model_id, channel_id,
+		 prompt_tokens, completion_tokens, cached_tokens,
+		 upstream_cost_micro, retail_charge_micro, sub_deducted_micro, wallet_deducted_micro, profit_micro, upstream_cost_unknown, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`), st.UsageLogID, st.RequestID, st.UserID, st.ProjectID, st.ModelID, st.ChannelID,
+		st.PromptTokens, st.CompletionTokens, st.CachedTokens,
+		st.UpstreamCostMicro, st.RetailChargeMicro, st.SubDeductedMicro, st.WalletDeductedMicro, st.ProfitMicro, st.UpstreamCostUnknown, now); err != nil {
+		return nil, err
+	}
+
+	if walletDeducted > 0 || subDeducted > 0 {
+		w, err := s.getWalletTx(ctx, tx, st.UserID)
+		if err != nil {
+			return nil, err
+		}
+		st.BalanceAfterMicro = w.BalanceMicro
+		note := fmt.Sprintf("API usage %s (prompt=%d, completion=%d)", st.ModelID, st.PromptTokens, st.CompletionTokens) +
+			paidFromNote(subDeducted, walletDeducted)
+		if err := s.insertLedgerTx(ctx, tx, LedgerEntry{
+			UserID:            st.UserID,
+			EntryType:         LedgerTypeUsage,
+			DeltaMicro:        -walletDeducted,
+			BalanceAfterMicro: w.BalanceMicro,
+			UpstreamCostMicro: st.UpstreamCostMicro,
+			RetailChargeMicro: st.RetailChargeMicro,
+			Currency:          "USD",
+			RefID:             fmt.Sprintf("usage:%d", st.UsageLogID),
+			ModelID:           st.ModelID,
+			RequestID:         st.RequestID,
+			UsageLogID:        st.UsageLogID,
+			Note:              note,
+			CreatedAt:         now,
+		}); err != nil {
+			return nil, err
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return &st, nil
+}
+
+// paidFromNote tells in a ledger note when the plan paid some of a charge.
+func paidFromNote(subDeducted, walletDeducted int64) string {
+	switch {
+	case subDeducted > 0 && walletDeducted == 0:
+		return " [plan quota]"
+	case subDeducted > 0:
+		return " [plan + wallet]"
+	}
+	return ""
+}
+
+// deductTx charges retail micro-USD to userID inside tx: the active plan first, when its whitelist covers
+// requestModel, the rest to the wallet. It returns what each paid; the caller records the charge.
+func (s *Store) deductTx(ctx context.Context, tx *sql.Tx, userID int, requestModel string, retail int64, now time.Time) (subDeducted, walletDeducted int64, err error) {
+	if retail <= 0 {
+		return 0, 0, nil
+	}
+	// Lock the wallet before the subscription, in the order SubscribeFromWallet takes them.
+	if s.dialect != "sqlite3" {
+		var balance int64
+		if err := tx.QueryRowContext(ctx, s.rebind(`SELECT balance_micro FROM commercial_wallets WHERE user_id = ? FOR UPDATE`), userID).Scan(&balance); err != nil {
+			return 0, 0, err
+		}
+	}
+	remainingToCharge := retail
 
 	// 1. Deduct from active subscription quota first, when its whitelist covers the requested model.
 	if remainingToCharge > 0 {
@@ -82,13 +171,16 @@ func (s *Store) SettleUsage(ctx context.Context, st UsageSettlement) (*UsageSett
 		} else if s.dialect == "mysql" {
 			subQuery += ` FOR UPDATE`
 		}
-		err := tx.QueryRowContext(ctx, s.rebind(subQuery), st.UserID, SubStatusActive, now).Scan(
+		err := tx.QueryRowContext(ctx, s.rebind(subQuery), userID, SubStatusActive, now).Scan(
 			&subID, &dailyQuota, &monthlyQuota, &dailyUsed, &dailyResetAt, &periodUsed, &allowedModelsRaw,
 		)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return 0, 0, err
+		}
 		if err == nil {
 			var allowedModels []string
 			_ = json.Unmarshal([]byte(allowedModelsRaw), &allowedModels)
-			if PlanAllowsModel(allowedModels, st.RequestModel) {
+			if PlanAllowsModel(allowedModels, requestModel) {
 				wasReset := false
 				if !dailyResetAt.After(now) {
 					dailyUsed = 0
@@ -130,7 +222,7 @@ func (s *Store) SettleUsage(ctx context.Context, st UsageSettlement) (*UsageSett
 							SET daily_used_micro = ?, daily_reset_at = ?, period_used_micro = period_used_micro + ?, updated_at = ?
 							WHERE id = ?
 						`), subDeducted, dailyResetAt, subDeducted, now, subID); err != nil {
-							return nil, err
+							return 0, 0, err
 						}
 					} else {
 						if _, err := tx.ExecContext(ctx, s.rebind(`
@@ -138,7 +230,7 @@ func (s *Store) SettleUsage(ctx context.Context, st UsageSettlement) (*UsageSett
 							SET daily_used_micro = daily_used_micro + ?, period_used_micro = period_used_micro + ?, updated_at = ?
 							WHERE id = ?
 						`), subDeducted, subDeducted, now, subID); err != nil {
-							return nil, err
+							return 0, 0, err
 						}
 					}
 				}
@@ -156,61 +248,9 @@ func (s *Store) SettleUsage(ctx context.Context, st UsageSettlement) (*UsageSett
 			    total_consumed_micro = total_consumed_micro + ?,
 			    updated_at = ?
 			WHERE user_id = ?
-		`), walletDeducted, walletDeducted, now, st.UserID); err != nil {
-			return nil, err
+		`), walletDeducted, walletDeducted, now, userID); err != nil {
+			return 0, 0, err
 		}
 	}
-
-	st.SubDeductedMicro = subDeducted
-	st.WalletDeductedMicro = walletDeducted
-	st.ProfitMicro = st.RetailChargeMicro - st.UpstreamCostMicro
-	st.CreatedAt = now
-
-	if _, err := tx.ExecContext(ctx, s.rebind(`
-		INSERT INTO commercial_usage_settlements
-		(usage_log_id, request_id, user_id, project_id, model_id, channel_id,
-		 prompt_tokens, completion_tokens, cached_tokens,
-		 upstream_cost_micro, retail_charge_micro, sub_deducted_micro, wallet_deducted_micro, profit_micro, upstream_cost_unknown, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`), st.UsageLogID, st.RequestID, st.UserID, st.ProjectID, st.ModelID, st.ChannelID,
-		st.PromptTokens, st.CompletionTokens, st.CachedTokens,
-		st.UpstreamCostMicro, st.RetailChargeMicro, st.SubDeductedMicro, st.WalletDeductedMicro, st.ProfitMicro, st.UpstreamCostUnknown, now); err != nil {
-		return nil, err
-	}
-
-	if walletDeducted > 0 || subDeducted > 0 {
-		w, err := s.getWalletTx(ctx, tx, st.UserID)
-		if err != nil {
-			return nil, err
-		}
-		st.BalanceAfterMicro = w.BalanceMicro
-		note := fmt.Sprintf("API usage %s (prompt=%d, completion=%d)", st.ModelID, st.PromptTokens, st.CompletionTokens)
-		if subDeducted > 0 && walletDeducted == 0 {
-			note += " [plan quota]"
-		} else if subDeducted > 0 && walletDeducted > 0 {
-			note += " [plan + wallet]"
-		}
-		if err := s.insertLedgerTx(ctx, tx, LedgerEntry{
-			UserID:            st.UserID,
-			EntryType:         LedgerTypeUsage,
-			DeltaMicro:        -walletDeducted,
-			BalanceAfterMicro: w.BalanceMicro,
-			UpstreamCostMicro: st.UpstreamCostMicro,
-			RetailChargeMicro: st.RetailChargeMicro,
-			Currency:          "USD",
-			RefID:             fmt.Sprintf("usage:%d", st.UsageLogID),
-			ModelID:           st.ModelID,
-			RequestID:         st.RequestID,
-			UsageLogID:        st.UsageLogID,
-			Note:              note,
-			CreatedAt:         now,
-		}); err != nil {
-			return nil, err
-		}
-	}
-
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-	return &st, nil
+	return subDeducted, walletDeducted, nil
 }

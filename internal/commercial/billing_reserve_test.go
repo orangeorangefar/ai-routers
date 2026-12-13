@@ -110,7 +110,7 @@ func TestInspectBillingRequest(t *testing.T) {
 	upload := httptest.NewRequest(http.MethodPost, "/v1/audio/transcriptions", strings.NewReader(form.String()))
 	upload.Header.Set("Content-Type", mw.FormDataContentType())
 	br = inspect(t, upload)
-	require.Empty(t, br.model, "multipart bodies are not parsed")
+	require.Equal(t, "whisper-x", br.model, "multipart bodies give the model form field")
 	require.EqualValues(t, form.Len(), br.bodyBytes)
 }
 

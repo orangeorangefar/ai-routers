@@ -1,13 +1,15 @@
 // 职责: 实现网关 API (含 Playground/Realtime/Codex) 前置余额准入、套餐模型白名单检查、在途原子预扣中间件，以及 UsageLog 落库后的精准实扣与毛利结算钩子。
 // 关联文件:
 //   internal/commercial/billing_reserve.go
-//   internal/commercial/pricing.go
+//   internal/commercial/billing_percall.go
 //   internal/commercial/reservation.go
 //   internal/commercial/store_settlement.go
 //   internal/server/biz/usage_log.go
 // 注意事项:
 //   GET /models 与只读元数据接口不拦截计费；Realtime 与 WebSocket 升级请求始终计费且在连接关闭时释放预扣槽位。
 //   预扣额按模型价格估算（billing_reserve.go），同一用户的在途请求数受 max_inflight_per_user 限制，超限返回 429。
+//   图片、音频、视频、审核、搜索端点按次计费（billing_percall.go）：预扣按次价格，响应 2xx 后才扣费，预扣留到扣费之后再释放。
+//   中间件通过 contexts.WithRequestRecordObserver 拿到 orchestrator 持久化的请求 ID，作为请求级扣费的幂等键。
 //   无论请求正常完成、上游失败还是流式中断，defer 与结算钩子通过 atomic.Bool 并发安全、幂等地释放预扣槽位。
 //   准入依赖（设置、计费用户、钱包、取价、预扣存储）出错一律 503，不放行未计量的请求；结算时查不到付款人只告警，不猜。
 //   取价与套餐白名单都按用户请求的模型经 API Key 映射后的名字（即路由用的模型），结算沿用同一个名字，不用渠道映射后的 ModelID。
@@ -41,11 +43,21 @@ type billingCtxKey struct{}
 type inflightBillingState struct {
 	userID         int
 	isOwner        bool
-	requestID      string
+	projectID      int
+	requestID      string // reservation and correlation ID the middleware generated
 	model          string // requested model after the API key's model mapping; "" when unknown
+	perCall        *perCallCharge
 	keepUntilClose bool
 	cancel         context.CancelFunc
 	released       atomic.Bool
+	record         atomic.Int64 // AxonHub request ID of this HTTP request, once persisted
+}
+
+func (st *inflightBillingState) recordID() int { return int(st.record.Load()) }
+
+// chargeKey is the idempotency key of a charge for this request.
+func (st *inflightBillingState) chargeKey() string {
+	return requestChargeKey(st.recordID(), st.requestID)
 }
 
 func withBillingState(ctx context.Context, st *inflightBillingState) context.Context {
@@ -224,13 +236,13 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 			userID  int
 			isOwner bool
 		)
+		projID, _ := contexts.GetProjectID(ctx)
 		apiKey, _ := contexts.GetAPIKey(ctx)
 		if apiKey != nil {
 			if apiKey.Type == apikey.TypeNoauth {
 				c.Next()
 				return
 			}
-			projID, _ := contexts.GetProjectID(ctx)
 			userID, isOwner, err = svc.ResolveAPIKeyOwner(ctx, apiKey, projID)
 			if err != nil {
 				log.Error(ctx, "commercial billing resolve api key owner failed; failing closed", log.Cause(err))
@@ -299,7 +311,23 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 		}
 		effectiveAvailable := wallet.BalanceMicro + subRemain
 
-		quote, err := svc.quoteReserveMicro(ctx, breq, currency, rs)
+		// Endpoints without reliable token usage reserve and charge their per-call price; the rest quote by tokens.
+		var (
+			perCall      *perCallCharge
+			reserveMicro int64
+		)
+		if isPerCallEndpoint(c.Request) {
+			var priced bool
+			perCall, priced, err = svc.perCallQuote(ctx, breq)
+			if err == nil && !priced {
+				err = ErrModelNotPriced
+			}
+			reserveMicro = perCall.retailMicro()
+		} else {
+			var quote int64
+			quote, err = svc.quoteReserveMicro(ctx, breq, currency, rs)
+			reserveMicro = max(quote, computeReserveMicro(rs.MinReserveMicroUSD, c.Request))
+		}
 		if errors.Is(err, ErrModelNotPriced) {
 			svc.alerter.Notify(ctx, "model_not_priced", breq.model, map[string]any{"model": breq.model, "user_id": userID})
 			abortBilling(c, http.StatusForbidden, "permission_error", "model_not_priced",
@@ -311,7 +339,6 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 			abortBillingUnavailable(c)
 			return
 		}
-		reserveMicro := max(quote, computeReserveMicro(rs.MinReserveMicroUSD, c.Request))
 		ttl := svc.cfg.InflightTTL
 		if ttl <= 0 {
 			ttl = 5 * time.Minute
@@ -356,27 +383,41 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 		state := &inflightBillingState{
 			userID:         userID,
 			isOwner:        isOwner,
+			projectID:      projID,
 			requestID:      reqID,
 			model:          breq.model,
+			perCall:        perCall,
 			keepUntilClose: keepUntilClose,
 			cancel:         wsCancel,
 		}
+		// The orchestrator reports the request row it persists: charges for this request are keyed by its ID.
+		reqCtx = contexts.WithRequestRecordObserver(reqCtx, func(id int) { state.record.Store(int64(id)) })
 		c.Request = c.Request.WithContext(withBillingState(reqCtx, state))
 
 		defer func() {
 			if wsCancel != nil {
 				wsCancel()
 			}
-			if state.released.CompareAndSwap(false, true) {
-				releaseCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-				defer cancel()
-				if relErr := svc.Reservations().Release(releaseCtx, state.userID, state.requestID); relErr != nil {
-					log.Warn(releaseCtx, "commercial release inflight reservation failed", log.Cause(relErr))
-				}
-			}
+			svc.releaseReservation(state)
 		}()
 
 		c.Next()
+
+		if state.perCall != nil {
+			svc.chargePerCall(c, state)
+		}
+	}
+}
+
+// releaseReservation frees the request's in-flight reservation, once.
+func (s *Service) releaseReservation(state *inflightBillingState) {
+	if !state.released.CompareAndSwap(false, true) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err := s.reservations.Release(ctx, state.userID, state.requestID); err != nil {
+		log.Warn(ctx, "commercial release inflight reservation failed", log.Cause(err))
 	}
 }
 
@@ -487,6 +528,10 @@ func (s *Service) HandleUsageLogRecorded(ctx context.Context, ul *ent.UsageLog) 
 	if !priced {
 		retailMicro = fallbackRetailMicro(ul.TotalTokens, rs.FallbackPer1KMicroUSD)
 	}
+	perCall := state != nil && state.perCall != nil
+	if perCall {
+		retailMicro = 0 // the per-call price pays for the request; the settlement records the upstream cost
+	}
 
 	settlement := UsageSettlement{
 		UsageLogID:        ul.ID,
@@ -516,7 +561,7 @@ func (s *Service) HandleUsageLogRecorded(ctx context.Context, ul *ent.UsageLog) 
 		)
 		s.alerter.Notify(settleCtx, "settlement_failed", "settle_usage",
 			map[string]any{"usage_log_id": ul.ID, "user_id": userID, "retail_charge_micro": retailMicro, "error": err.Error()})
-	} else if !priced && !rs.AllowUnpricedModels {
+	} else if !priced && !rs.AllowUnpricedModels && !perCall {
 		// Admission rejects unpriced models it can identify; this usage got past it (e.g. a multipart request).
 		s.alerter.Notify(settleCtx, "unpriced_usage", ul.ModelID,
 			map[string]any{"usage_log_id": ul.ID, "user_id": userID, "model_id": ul.ModelID, "retail_charge_micro": retailMicro})
@@ -546,7 +591,8 @@ func (s *Service) HandleUsageLogRecorded(ctx context.Context, ul *ent.UsageLog) 
 		}
 	}
 
-	if state != nil && !state.keepUntilClose && state.released.CompareAndSwap(false, true) {
+	// A per-call request keeps its reservation until the middleware charges it after the response.
+	if state != nil && !state.keepUntilClose && !perCall && state.released.CompareAndSwap(false, true) {
 		_ = s.reservations.Release(settleCtx, state.userID, state.requestID)
 	}
 }

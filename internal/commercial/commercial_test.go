@@ -495,18 +495,20 @@ func TestAdversarial_BillingBypassRoutes_PlaygroundRealtimeCodexAndHighCost(t *t
 	apiRouter.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/codex/v1/user-auth-credential/whoami", nil))
 	require.Equal(t, http.StatusOK, w.Code)
 
-	// High-cost /v1/videos requires 10x min reserve ($0.10 = 100_000 microUSD).
+	// /v1/videos is billed per call: it reserves the per-call price ($0.10 = 100_000 microUSD).
 	// With $0.05 (50_000 microUSD) balance -> rejected 402; after topping up to $0.15 -> allowed 200.
+	_, err = store.CreateCallPrice(ctx, CallPrice{Model: "sora", PriceMicro: 100_000, Enabled: true})
+	require.NoError(t, err)
 	_, err = store.AdjustWallet(ctx, 202, 50_000, LedgerTypeTopup, "fund-202-a", "test", true, false)
 	require.NoError(t, err)
 	w = httptest.NewRecorder()
-	apiRouter.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v1/videos", nil))
+	apiRouter.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v1/videos", bytes.NewReader([]byte(`{"model":"sora"}`))))
 	require.Equal(t, http.StatusPaymentRequired, w.Code)
 
 	_, err = store.AdjustWallet(ctx, 202, 100_000, LedgerTypeTopup, "fund-202-b", "test", true, false)
 	require.NoError(t, err)
 	w = httptest.NewRecorder()
-	apiRouter.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v1/videos", nil))
+	apiRouter.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v1/videos", bytes.NewReader([]byte(`{"model":"sora"}`))))
 	require.Equal(t, http.StatusOK, w.Code)
 }
 
