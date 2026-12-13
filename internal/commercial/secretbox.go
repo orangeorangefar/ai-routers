@@ -7,6 +7,7 @@
 //   密文格式固定为 "enc:v1:" + base64(nonce||ciphertext)；没有该前缀的值视为旧明文原样返回。
 //   未配置 commercial.secret_key 时 Encrypt 原样返回明文并只告警一次；配置后旧明文要重新保存才会被加密。
 //   更换密钥后旧密文无法解密：轮换时先用旧密钥解密，再用新密钥重新保存。
+//   不是 32 字节 hex/base64 的口令只做一次不加盐的 SHA-256，弱口令可被离线爆破；短于 32 个字符时启动告警。
 
 package commercial
 
@@ -34,7 +35,7 @@ type SecretBox struct {
 }
 
 // NewSecretBox builds the AES-256 key from a 64-char hex string or standard base64 of 32 bytes;
-// any other non-empty string is stretched with SHA-256.
+// any other non-empty string is hashed once with SHA-256, with a warning when it is short.
 func NewSecretBox(key string) *SecretBox {
 	key = strings.TrimSpace(key)
 	if key == "" {
@@ -44,6 +45,9 @@ func NewSecretBox(key string) *SecretBox {
 	if err != nil || len(raw) != 32 {
 		raw, err = base64.StdEncoding.DecodeString(key)
 		if err != nil || len(raw) != 32 {
+			if len(key) < 32 {
+				log.Warn(context.Background(), "commercial.secret_key is a short passphrase and is only SHA-256 hashed; generate a key with `openssl rand -hex 32`")
+			}
 			sum := sha256.Sum256([]byte(key))
 			raw = sum[:]
 		}

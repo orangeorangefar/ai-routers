@@ -37,12 +37,12 @@ const (
 
 // PaymentProviderSettings stores runtime gateway credentials in commercial_settings.
 type PaymentProviderSettings struct {
-	EasyPayEnabled   bool   `json:"easypay_enabled"`
-	EasyPayBaseURL   string `json:"easypay_base_url"`
-	EasyPayPID       string `json:"easypay_pid"`
-	EasyPayKey       string `json:"easypay_key,omitempty"`
-	EasyPayAlipay    bool   `json:"easypay_alipay"`
-	EasyPayWechat    bool   `json:"easypay_wechat"`
+	EasyPayEnabled bool   `json:"easypay_enabled"`
+	EasyPayBaseURL string `json:"easypay_base_url"`
+	EasyPayPID     string `json:"easypay_pid"`
+	EasyPayKey     string `json:"easypay_key,omitempty"`
+	EasyPayAlipay  bool   `json:"easypay_alipay"`
+	EasyPayWechat  bool   `json:"easypay_wechat"`
 
 	AlipayEnabled    bool   `json:"alipay_enabled"`
 	AlipayAppID      string `json:"alipay_app_id"`
@@ -50,12 +50,12 @@ type PaymentProviderSettings struct {
 	AlipayPublicKey  string `json:"alipay_public_key,omitempty"`
 	AlipayGatewayURL string `json:"alipay_gateway_url"`
 
-	WechatEnabled    bool   `json:"wechat_enabled"`
-	WechatAppID      string `json:"wechat_app_id"`
-	WechatMchID      string `json:"wechat_mch_id"`
-	WechatSerialNo   string `json:"wechat_serial_no"`
-	WechatAPIv3Key   string `json:"wechat_apiv3_key,omitempty"`
-	WechatPrivateKey string `json:"wechat_private_key,omitempty"`
+	WechatEnabled     bool   `json:"wechat_enabled"`
+	WechatAppID       string `json:"wechat_app_id"`
+	WechatMchID       string `json:"wechat_mch_id"`
+	WechatSerialNo    string `json:"wechat_serial_no"`
+	WechatAPIv3Key    string `json:"wechat_apiv3_key,omitempty"`
+	WechatPrivateKey  string `json:"wechat_private_key,omitempty"`
 	WechatPlatformPub string `json:"wechat_platform_pub,omitempty"`
 
 	StripeEnabled       bool   `json:"stripe_enabled"`
@@ -94,6 +94,15 @@ type RuntimeSettings struct {
 	AlertWebhookURL       string                  `json:"alert_webhook_url"`
 	AlertWebhookSecret    string                  `json:"alert_webhook_secret,omitempty"`
 	Payment               PaymentProviderSettings `json:"payment"`
+
+	// Work-stream regions: each stream appends only under its own heading.
+	// billing
+
+	// payments
+
+	// security
+
+	// accounts
 }
 
 // PublicBrandInfo is returned by GET /commercial/public/brand without authentication.

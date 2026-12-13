@@ -36,6 +36,15 @@ func (h *Handlers) RegisterPublicRoutes(group *gin.RouterGroup) {
 		c.POST("/auth/register", h.Register)
 		c.GET("/payments/webhook/:provider", h.PaymentWebhook)
 		c.POST("/payments/webhook/:provider", h.PaymentWebhook)
+
+		// Work-stream regions: each stream appends only under its own heading.
+		// billing
+
+		// payments
+
+		// security
+
+		// accounts
 	}
 }
 
@@ -53,6 +62,15 @@ func (h *Handlers) RegisterAdminRoutes(adminGroup *gin.RouterGroup) {
 	h.registerSettingsRoutes(u, m)
 	h.registerReportRoutes(u, m)
 	h.registerAuditRoutes(u, m)
+
+	// Work-stream regions: each stream appends only under its own heading.
+	// billing
+
+	// payments
+
+	// security
+
+	// accounts
 }
 
 func (h *Handlers) requireOwner() gin.HandlerFunc {

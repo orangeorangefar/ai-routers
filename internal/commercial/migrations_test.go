@@ -1,4 +1,4 @@
-// 职责: 测试版本化迁移：全新库与旧表库都能迁移、重复与并发启动只执行一次、按 ID 排序、失败回滚，以及加列/建索引辅助的幂等性。
+// 职责: 测试版本化迁移：ID 约定与排序、baseline 冻结、全新库与旧表库都能迁移、重复与并发启动只执行一次、失败回滚，以及加列/建索引辅助的幂等性。
 // 关联文件:
 //   internal/commercial/migrations.go
 //   internal/commercial/store_schema.go
@@ -7,12 +7,13 @@ package commercial
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"regexp"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -53,20 +54,58 @@ func registeredMigrationIDs() []string {
 	return ids
 }
 
-// Every registered ID follows <date>_<domain>_<seq>_<desc>, and the baseline sorts first: a migration
-// ordered before it would run against a fresh database that has no commercial tables yet.
+// Every registered ID follows <date>_<domain>_<seq>_<desc>. The baseline sorts first, since a migration
+// ordered before it would find no commercial tables on a fresh database, and every work-stream migration
+// sorts after every base migration, so it can rely on the whole base schema.
 func TestMigrations_IDsFollowConventionAndBaselineRunsFirst(t *testing.T) {
 	idPattern := regexp.MustCompile(`^\d{8}_(base|billing|payments|security|accounts)_\d{4}_[a-z0-9_]+$`)
 	ids := registeredMigrationIDs()
+	maxBase := ""
 	for _, id := range ids {
-		require.Regexp(t, idPattern, id)
-	}
-	slices.Sort(ids)
-	require.Equal(t, "20261212_base_0001_baseline", ids[0])
-	for _, id := range ids {
-		if !strings.Contains(id, "_base_") {
-			require.Greater(t, id, "20261213", "work-stream migration %s must sort after every base migration", id)
+		m := idPattern.FindStringSubmatch(id)
+		require.NotNil(t, m, "migration id %s must follow <date>_<domain>_<seq>_<desc>", id)
+		if m[1] == "base" {
+			maxBase = max(maxBase, id)
 		}
+	}
+	require.Equal(t, "20261212_base_0001_baseline", slices.Min(ids))
+	for _, id := range ids {
+		if idPattern.FindStringSubmatch(id)[1] != "base" {
+			require.Greater(t, id, maxBase, "work-stream migration %s must sort after every base migration", id)
+		}
+	}
+}
+
+// migrateBaseline is frozen. Databases created before versioned migrations already hold exactly its schema
+// and only record it as applied, so an edit would reach fresh databases alone: append a migration instead.
+func TestMigrations_BaselineIsFrozen(t *testing.T) {
+	ctx := context.Background()
+	db := openTestDB(t, t.Name())
+	tx, err := db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	require.NoError(t, migrateBaseline(ctx, tx, "sqlite3"))
+	require.NoError(t, tx.Commit())
+
+	rows, err := db.Query(`SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND name LIKE '%commercial%' ORDER BY name`)
+	require.NoError(t, err)
+	defer rows.Close()
+	h := sha256.New()
+	for rows.Next() {
+		var stmt string
+		require.NoError(t, rows.Scan(&stmt))
+		h.Write([]byte(stmt + "\n"))
+	}
+	require.NoError(t, rows.Err())
+	require.Equal(t, "24c1c8e06725e0d5bedf8a5e1b51f34a98a59c3b46aabaf7c0a6d200da72cf3e", hex.EncodeToString(h.Sum(nil)),
+		"migrateBaseline changed; it is frozen, append a migration instead")
+
+	// The dialect helpers render the PostgreSQL and MySQL baseline, so their output is frozen too.
+	for d, want := range map[dialect][2]string{
+		"sqlite3":  {"INTEGER PRIMARY KEY AUTOINCREMENT", "TEXT"},
+		"postgres": {"BIGSERIAL PRIMARY KEY", "TEXT"},
+		"mysql":    {"BIGINT AUTO_INCREMENT PRIMARY KEY", "VARCHAR(64)"},
+	} {
+		require.Equal(t, want, [2]string{d.autoIncPK(), d.varchar(64)}, d)
 	}
 }
 
@@ -85,6 +124,7 @@ func TestMigrations_LegacyDatabaseAdoptsBaseline(t *testing.T) {
 	db := openTestDB(t, t.Name())
 
 	// A database created before versioned migrations: tables exist, no commercial_schema_migrations.
+	// migrateBaseline is that DDL verbatim (TestMigrations_BaselineIsFrozen pins it).
 	tx, err := db.BeginTx(ctx, nil)
 	require.NoError(t, err)
 	require.NoError(t, migrateBaseline(ctx, tx, "sqlite3"))

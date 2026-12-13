@@ -8,6 +8,8 @@
 //   （同一天里 accounts 会排在 base 前面）；不同领域同日的迁移顺序不可依赖。已发布的迁移不能改名或改内容，只能追加。
 //   每个迁移独立事务执行并记录版本；PostgreSQL 用 pg_advisory_xact_lock、MySQL 用 GET_LOCK 防多副本并发，SQLite 依赖单连接。
 //   MySQL 的 DDL 会隐式提交，失败的迁移可能留下部分变更，所以 Up 必须可重入（IF NOT EXISTS / addColumnIfNotExists）。
+//   PostgreSQL 的 DDL 表锁持有到迁移事务提交：建索引走 createIndexIfNotExists（已存在时不锁表），一个迁移只改一张
+//   业务表，否则滚动发布时可能与旧副本的多表写事务死锁。
 
 package commercial
 
@@ -167,22 +169,29 @@ func addColumnIfNotExists(ctx context.Context, tx *sql.Tx, d dialect, table, col
 }
 
 // createIndexIfNotExists runs CREATE [UNIQUE] INDEX index ON table(columns) unless the index exists.
-// MySQL lacks CREATE INDEX IF NOT EXISTS before 8.0.29, so existence is checked in information_schema.
+// PostgreSQL and MySQL check the catalog first: PostgreSQL's CREATE INDEX IF NOT EXISTS takes a ShareLock on
+// the table before it checks and keeps it until commit, blocking live writes; MySQL before 8.0.29 lacks it.
 func createIndexIfNotExists(ctx context.Context, tx *sql.Tx, d dialect, index, table, columns string, unique bool) error {
 	kind := "INDEX"
 	if unique {
 		kind = "UNIQUE INDEX"
 	}
-	if d != "mysql" {
-		_, err := tx.ExecContext(ctx, fmt.Sprintf("CREATE %s IF NOT EXISTS %s ON %s(%s)", kind, index, table, columns))
-		return err
-	}
+	ifNotExists := "IF NOT EXISTS "
 	var n int
-	if err := tx.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = ? AND index_name = ?`,
-		table, index).Scan(&n); err != nil || n > 0 {
+	var err error
+	switch d {
+	case "postgres":
+		err = tx.QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM pg_indexes WHERE schemaname = current_schema() AND indexname = $1`, index).Scan(&n)
+	case "mysql":
+		ifNotExists = ""
+		err = tx.QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = ? AND index_name = ?`,
+			table, index).Scan(&n)
+	}
+	if err != nil || n > 0 {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, fmt.Sprintf("CREATE %s %s ON %s(%s)", kind, index, table, columns))
+	_, err = tx.ExecContext(ctx, fmt.Sprintf("CREATE %s %s%s ON %s(%s)", kind, ifNotExists, index, table, columns))
 	return err
 }

@@ -5,7 +5,8 @@
 //   internal/commercial/billing.go
 // 注意事项:
 //   同一 (kind, key) 10 分钟内只推送一次：key 要用稳定的类别（如 "settle_usage"），带上请求或用户 ID 会让去重失效、告警刷屏。
-//   读取设置失败时沿用最近一次读到的 Webhook 配置，数据库故障本身的告警仍能发出。
+//   settings 由 Service.alertSettings 提供：读库失败时回落到最近一次读到的设置，数据库故障本身的告警仍能发出。
+//   Webhook URL 常带访问令牌（钉钉、企业微信、飞书、Slack），日志和返回的错误里都不能出现完整 URL。
 
 package commercial
 
@@ -16,9 +17,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -38,10 +41,8 @@ type Alerter struct {
 	client     *http.Client
 	retryDelay time.Duration
 
-	mu         sync.Mutex
-	lastSent   map[string]time.Time
-	lastURL    string
-	lastSecret string
+	mu       sync.Mutex
+	lastSent map[string]time.Time
 }
 
 func NewAlerter(settings func(context.Context) (*RuntimeSettings, error)) *Alerter {
@@ -75,11 +76,11 @@ func (a *Alerter) Notify(ctx context.Context, kind, key string, payload map[stri
 				log.Error(ctx, "commercial alert delivery panicked", log.Any("panic", r))
 			}
 		}()
-		url, secret := a.webhook(ctx)
-		if url == "" {
+		endpoint, secret := a.webhook(ctx)
+		if endpoint == "" {
 			return
 		}
-		if err := a.post(ctx, url, secret, body); err != nil {
+		if err := a.post(ctx, endpoint, secret, body); err != nil {
 			log.Error(ctx, "commercial alert webhook delivery failed", log.String("kind", kind), log.String("key", key), log.Cause(err))
 		}
 	}()
@@ -89,13 +90,10 @@ func (a *Alerter) webhook(ctx context.Context) (string, string) {
 	sctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	rs, err := a.settings(sctx)
-
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if err == nil && rs != nil {
-		a.lastURL, a.lastSecret = strings.TrimSpace(rs.AlertWebhookURL), rs.AlertWebhookSecret
+	if err != nil || rs == nil {
+		return "", ""
 	}
-	return a.lastURL, a.lastSecret
+	return strings.TrimSpace(rs.AlertWebhookURL), rs.AlertWebhookSecret
 }
 
 // claim records a send of key at now, or reports false if key was sent within the dedup window.
@@ -117,7 +115,9 @@ func (a *Alerter) claim(key string, now time.Time) bool {
 	return true
 }
 
-func (a *Alerter) post(ctx context.Context, url, secret string, body []byte) error {
+// post delivers body, retrying failures twice. The error it returns leaves out the URL, which may carry
+// an access token: *url.Error would repeat it in full.
+func (a *Alerter) post(ctx context.Context, endpoint, secret string, body []byte) error {
 	var signature string
 	if secret != "" {
 		mac := hmac.New(sha256.New, []byte(secret))
@@ -130,9 +130,10 @@ func (a *Alerter) post(ctx context.Context, url, secret string, body []byte) err
 		if attempt > 0 {
 			time.Sleep(time.Duration(attempt) * a.retryDelay)
 		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 		if err != nil {
-			return err
+			lastErr = err
+			break
 		}
 		req.Header.Set("Content-Type", "application/json")
 		if signature != "" {
@@ -148,6 +149,9 @@ func (a *Alerter) post(ctx context.Context, url, secret string, body []byte) err
 			err = fmt.Errorf("webhook responded %s", resp.Status)
 		}
 		lastErr = err
+	}
+	if uerr, ok := errors.AsType[*url.Error](lastErr); ok {
+		return uerr.Err
 	}
 	return lastErr
 }

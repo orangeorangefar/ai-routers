@@ -80,6 +80,43 @@ func TestAudit_SettingsUpdateRecordsKeyNamesOnly(t *testing.T) {
 	}
 }
 
+// The diff is taken against the stored settings: a server lock must neither hide a stored change nor
+// report a stored no-op as one.
+func TestAudit_SettingsUpdateDiffsStoredValuesUnderServerLock(t *testing.T) {
+	ctx := contexts.WithUser(context.Background(), &ent.User{ID: 1, IsOwner: true})
+	store := newTestStore(t)
+	allowCfg := DefaultConfig()
+	allowCfg.EnableSandboxPayment = true
+	allowed := NewService(allowCfg, store, nil, nil, nil, nil, nil, "")
+	rs, err := allowed.GetSettings(ctx)
+	require.NoError(t, err)
+	in := *rs
+	in.Payment.SandboxEnabled = true
+	_, err = allowed.UpdateSettings(ctx, in)
+	require.NoError(t, err)
+
+	// The server now locks sandbox payment off, so the console shows false for the stored true.
+	locked := NewService(DefaultConfig(), store, nil, nil, nil, nil, nil, "")
+	masked, err := locked.GetMaskedSettings(ctx)
+	require.NoError(t, err)
+	require.False(t, masked.Payment.SandboxEnabled)
+	save := func(sandbox bool) string {
+		in := *masked
+		in.Payment.SandboxEnabled = sandbox
+		_, err := locked.UpdateSettings(ctx, in)
+		require.NoError(t, err)
+		items, _, err := store.ListAuditLogs(ctx, "settings.update", 1, 0)
+		require.NoError(t, err)
+		return string(items[0].Detail)
+	}
+
+	changed, unchanged := `{"changed_keys":["payment.sandbox_enabled"]}`, `{"changed_keys":[]}`
+	require.JSONEq(t, changed, save(false), "stored true -> false, though the effective value stays false")
+	require.JSONEq(t, unchanged, save(false))
+	require.JSONEq(t, changed, save(true))
+	require.JSONEq(t, unchanged, save(true), "stored true -> true, though the effective value stays false")
+}
+
 func TestAudit_AdminWritesAreRecorded(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store := newTestStore(t)

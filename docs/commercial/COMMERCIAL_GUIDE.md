@@ -76,7 +76,7 @@ docker compose -f docker-compose.prod.yml up -d --build
 2. 后台保存过一次后，运行时设置整体以数据库为准，之后修改配置文件不会覆盖它们（品牌名为空时回落到配置值）。
 3. **服务器配置锁定**：少数安全敏感的开关以服务器配置为上限，数据库中的值只在服务器允许时生效。目前只有沙箱支付：实际是否开启 = `commercial.enable_sandbox_payment` **且** 后台的沙箱支付开关。配置为 `false` 时，无论数据库如何设置，都不展示沙箱渠道、不能创建 `provider=sandbox` 的订单，`sandbox-pay` 接口也拒绝核销。
 4. 管理端设置接口（`GET/PUT /admin/commercial/manage/settings`）对锁定字段返回生效值，并在 `locked_by_server` 中列出其路径（如 `["payment.sandbox_enabled"]`），后台应将其显示为只读。锁定期间保存设置会把提交的值写入数据库，但不会生效；放开服务器配置后，请在后台重新确认该开关。
-5. `commercial.secret_key`（环境变量 `AXONHUB_COMMERCIAL_SECRET_KEY`）只能由服务器配置提供，后台不可查看或修改，`config preview` 也不会输出它。
+5. `commercial.secret_key`（环境变量 `AXONHUB_COMMERCIAL_SECRET_KEY`）只能由服务器配置提供，后台不可查看或修改，`config preview` 也不会输出它。取值为 64 位 hex 或 32 字节的 base64，请用 `openssl rand -hex 32` 生成；其他字符串只做一次 SHA-256，短于 32 个字符时启动会告警。
 
 Commercial settings come from two places: the server config (`commercial.*` in the config file or `AXONHUB_COMMERCIAL_*` environment variables, read at startup) and the runtime settings an administrator saves in the **Commercial Admin console**, stored in the `commercial_settings` table.
 
@@ -84,4 +84,4 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 2. Once saved, the stored runtime settings win as a whole; later config edits do not override them (an empty brand name falls back to the config value).
 3. **Server locks**: a few safety-critical switches are capped by the server config, so the stored value only takes effect when the server allows it. Today this covers sandbox payment, which is on only when `commercial.enable_sandbox_payment` **and** the console's sandbox switch are both on. With the config set to `false`, the sandbox channel is hidden, `provider=sandbox` orders are rejected, and the `sandbox-pay` endpoint refuses to settle orders, whatever the database says.
 4. The admin settings endpoints (`GET/PUT /admin/commercial/manage/settings`) return the effective value of each locked field and list its path in `locked_by_server` (for example `["payment.sandbox_enabled"]`); the console should show these fields read-only. Saving settings while a field is locked stores the submitted value without applying it, so confirm the switch in the console again after the server config allows it.
-5. `commercial.secret_key` (`AXONHUB_COMMERCIAL_SECRET_KEY`) comes only from the server config: the console cannot view or change it, and `config preview` omits it.
+5. `commercial.secret_key` (`AXONHUB_COMMERCIAL_SECRET_KEY`) comes only from the server config: the console cannot view or change it, and `config preview` omits it. Use 64 hex characters or the base64 of 32 bytes, generated with `openssl rand -hex 32`; any other string is hashed once with SHA-256, and one shorter than 32 characters logs a warning at startup.

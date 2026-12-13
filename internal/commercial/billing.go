@@ -1,12 +1,10 @@
 // 职责: 实现网关 API (含 Playground/Realtime/Codex) 前置余额准入、套餐模型白名单检查、在途原子预扣中间件，以及 UsageLog 落库后的精准实扣与毛利结算钩子。
 // 关联文件:
-//   internal/commercial/service.go
 //   internal/commercial/reservation.go
 //   internal/commercial/store_settlement.go
+//   internal/commercial/alert.go
 //   internal/server/routes.go
-//   internal/server/codex_routes.go
 //   internal/server/biz/usage_log.go
-//   internal/server/biz/realtime_billing.go
 // 注意事项:
 //   GET /models 与只读元数据接口不拦截计费；Realtime 与 WebSocket 升级请求始终计费且在连接关闭时释放预扣槽位。
 //   无论请求正常完成、上游失败还是流式中断，defer 与结算钩子通过 atomic.Bool 并发安全、幂等地释放预扣槽位。

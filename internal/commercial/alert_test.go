@@ -1,7 +1,8 @@
-// 职责: 用 httptest 测试告警 Webhook：HMAC 签名与报文、(kind,key) 去重窗口、失败重试、读设置失败沿用旧配置，以及结算失败触发告警。
+// 职责: 用 httptest 测试告警 Webhook：HMAC 签名与报文、(kind,key) 去重窗口、失败重试、错误不带 URL，以及结算失败与读设置失败都能推送告警。
 // 关联文件:
 //   internal/commercial/alert.go
 //   internal/commercial/billing.go
+//   internal/commercial/service_settings.go
 
 package commercial
 
@@ -11,7 +12,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -113,33 +113,38 @@ func TestAlerter_DedupWindowExpires(t *testing.T) {
 	require.True(t, a.claim("k", t0.Add(alertDedupWindow)))
 }
 
-func TestAlerter_RetriesAndKeepsLastWebhookWhenSettingsFail(t *testing.T) {
-	ctx := context.Background()
+func TestAlerter_RetriesUntilDelivered(t *testing.T) {
 	srv, hits := newWebhookServer(t, func(n int) int {
 		if n <= 2 {
 			return http.StatusInternalServerError
 		}
 		return http.StatusNoContent
 	})
-	var settingsDown atomic.Bool
-	a := NewAlerter(func(context.Context) (*RuntimeSettings, error) {
-		if settingsDown.Load() {
-			return nil, errors.New("database unavailable")
-		}
-		return &RuntimeSettings{AlertWebhookURL: srv.URL}, nil
-	})
+	a := NewAlerter(staticAlertSettings(srv.URL, ""))
 	a.retryDelay = time.Millisecond
 
-	a.Notify(ctx, "k1", "a", nil)
+	a.Notify(context.Background(), "k1", "a", nil)
 	for range 3 { // two 500s, then the delivery succeeds
 		require.Empty(t, waitHit(t, hits).signature, "no secret configured, no signature header")
 	}
 	requireNoHit(t, hits)
+}
 
-	settingsDown.Store(true)
-	a.Notify(ctx, "k2", "a", nil)
-	waitHit(t, hits)
-	requireNoHit(t, hits)
+// Chat-bot webhooks carry their access token in the URL, and *url.Error would repeat it into the ERROR log.
+func TestAlerter_ErrorsLeaveOutWebhookURL(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	srv.Close() // nothing listens there any more: every attempt fails to connect
+	a := NewAlerter(staticAlertSettings("", ""))
+	a.retryDelay = time.Millisecond
+
+	for _, endpoint := range []string{
+		srv.URL + "/robot/send?access_token=tok_must_not_leak",
+		"http://[::1/robot/send?access_token=tok_must_not_leak", // unparsable
+	} {
+		err := a.post(context.Background(), endpoint, "", []byte(`{}`))
+		require.Error(t, err, endpoint)
+		require.NotContains(t, err.Error(), "tok_must_not_leak", endpoint)
+	}
 }
 
 func TestAlerter_GivesUpAfterTwoRetries(t *testing.T) {
@@ -182,4 +187,34 @@ func TestSettlementFailureRaisesAlert(t *testing.T) {
 	require.EqualValues(t, 77, msg.Payload["usage_log_id"])
 	require.EqualValues(t, 9, msg.Payload["user_id"])
 	require.EqualValues(t, 1000, msg.Payload["retail_charge_micro"])
+}
+
+// Often the first alert since startup is the one about the database itself: it must still reach the webhook.
+func TestSettingsOutageAlertReachesWebhook(t *testing.T) {
+	srv, hits := newWebhookServer(t, func(int) int { return http.StatusOK })
+	store := newTestStore(t)
+	svc := NewService(DefaultConfig(), store, nil, nil, nil, nil, nil, "")
+	ctx := contexts.WithUser(context.Background(), &ent.User{ID: 9})
+
+	rs, err := svc.GetSettings(ctx)
+	require.NoError(t, err)
+	in := *rs
+	in.AlertWebhookURL = srv.URL
+	_, err = svc.UpdateSettings(ctx, in)
+	require.NoError(t, err)
+
+	// The settings become unreadable once the 10s cache has expired.
+	_, err = store.db.Exec(`ALTER TABLE commercial_settings RENAME TO commercial_settings_gone`)
+	require.NoError(t, err)
+	svc.settingsMu.Lock()
+	svc.settingsLoaded = time.Time{}
+	svc.settingsMu.Unlock()
+	_, err = svc.GetSettings(ctx)
+	require.Error(t, err)
+
+	svc.HandleUsageLogRecorded(ctx, &ent.UsageLog{ID: 1, TotalTokens: 10})
+	var msg alertMessage
+	require.NoError(t, json.Unmarshal(waitHit(t, hits).body, &msg))
+	require.Equal(t, "settlement_failed", msg.Kind)
+	require.Equal(t, "settings_unavailable", msg.Key)
 }

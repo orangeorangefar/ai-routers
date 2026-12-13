@@ -70,7 +70,7 @@ func NewService(
 		secrets:        NewSecretBox(cfg.SecretKey),
 		ownerCache:     make(map[int]cachedOwner),
 	}
-	s.alerter = NewAlerter(s.GetSettings)
+	s.alerter = NewAlerter(s.alertSettings)
 	return s
 }
 

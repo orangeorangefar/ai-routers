@@ -8,7 +8,8 @@
 // 注意事项:
 //   secretFields 列出的密钥在管理端读取时脱敏为 "***"，更新时遇到 "***" 自动保留原值；新增密钥设置必须加入该列表。
 //   DB 中存在设置后整体以 DB 为准，配置文件只在首次保存前提供默认值；applyServerLocks 锁定的字段例外，
-//   由服务器配置强制（commercial.enable_sandbox_payment=false 时沙箱支付恒为关闭），读设置必须经过 GetSettings。
+//   由服务器配置强制（commercial.enable_sandbox_payment=false 时沙箱支付恒为关闭），读设置必须经过 GetSettings；
+//   只有 UpdateSettings 用 loadSettings 取库中原值，审计比对的是实际写入的变化。
 
 package commercial
 
@@ -34,6 +35,15 @@ func (rs *RuntimeSettings) secretFields() []*string {
 		&p.EasyPayKey, &p.AlipayPrivateKey, &p.AlipayPublicKey, &p.WechatAPIv3Key,
 		&p.WechatPrivateKey, &p.WechatPlatformPub, &p.StripeSecretKey, &p.StripeWebhookSecret,
 		&rs.AlertWebhookSecret,
+
+		// Work-stream regions: each stream appends only under its own heading.
+		// billing
+
+		// payments
+
+		// security
+
+		// accounts
 	}
 }
 
@@ -142,6 +152,23 @@ func (s *Service) loadSettings(ctx context.Context) (*RuntimeSettings, error) {
 	return merged, nil
 }
 
+// alertSettings feeds the Alerter: when the settings cannot be read it falls back to the last settings
+// loaded, so the alert about that very outage still reaches the webhook.
+func (s *Service) alertSettings(ctx context.Context) (*RuntimeSettings, error) {
+	rs, err := s.GetSettings(ctx)
+	if err == nil {
+		return rs, nil
+	}
+	s.settingsMu.RLock()
+	defer s.settingsMu.RUnlock()
+	if s.cachedSettings == nil {
+		return nil, err
+	}
+	cp := *s.cachedSettings
+	s.applyServerLocks(&cp)
+	return &cp, nil
+}
+
 // GetMaskedSettings returns settings safe to serialize to the Admin UI without leaking raw payment secrets.
 func (s *Service) GetMaskedSettings(ctx context.Context) (*RuntimeSettings, error) {
 	rs, err := s.GetSettings(ctx)
@@ -161,7 +188,9 @@ func (s *Service) GetMaskedSettings(ctx context.Context) (*RuntimeSettings, erro
 
 // UpdateSettings saves updated commercial settings while preserving masked secrets.
 func (s *Service) UpdateSettings(ctx context.Context, incoming RuntimeSettings) (*RuntimeSettings, error) {
-	current, err := s.GetSettings(ctx)
+	// Compare with the stored settings, not GetSettings: server locks rewrite the effective values, and
+	// the audit diff must describe what is actually written.
+	current, err := s.loadSettings(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -225,6 +254,15 @@ func (s *Service) UpdateSettings(ctx context.Context, incoming RuntimeSettings) 
 	if err := validateOptionalHTTPURL(incoming.AlertWebhookURL, false); err != nil {
 		return nil, fmt.Errorf("%w: invalid alert_webhook_url: %w", ErrInvalidInput, err)
 	}
+
+	// Work-stream regions: each stream appends only under its own heading.
+	// billing
+
+	// payments
+
+	// security
+
+	// accounts
 
 	if err := s.store.SaveRuntimeSettings(ctx, &incoming); err != nil {
 		return nil, err

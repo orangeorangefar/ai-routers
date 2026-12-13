@@ -18,7 +18,7 @@ func TestSecretBox_RoundTripAndLegacyPlaintext(t *testing.T) {
 	const secret = "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n-----END PRIVATE KEY-----"
 	raw := bytes.Repeat([]byte{0x5a}, 32)
 
-	for _, key := range []string{hex.EncodeToString(raw), base64.StdEncoding.EncodeToString(raw), "  any passphrase is sha256-stretched\n"} {
+	for _, key := range []string{hex.EncodeToString(raw), base64.StdEncoding.EncodeToString(raw), "  any passphrase longer than 32 chars is sha256-hashed\n"} {
 		box := NewSecretBox(key)
 		require.True(t, box.Enabled())
 

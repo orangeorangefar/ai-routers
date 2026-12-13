@@ -434,6 +434,15 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("commercial.invite_rebate_fixed_micro_usd", cd.InviteRebateFixed)
 	v.SetDefault("commercial.enable_sandbox_payment", cd.EnableSandboxPayment)
 	v.SetDefault("commercial.secret_key", "")
+
+	// Work-stream regions: each stream appends only under its own heading.
+	// billing
+
+	// payments
+
+	// security
+
+	// accounts
 }
 
 // parseLogLevel converts a string log level to zapcore.Level.
