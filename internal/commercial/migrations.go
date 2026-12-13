@@ -4,7 +4,8 @@
 //   internal/commercial/store.go
 //   internal/commercial/fx_module.go
 // 注意事项:
-//   迁移 ID 形如 20261213_<领域>_<序号>_<描述>；已发布的迁移不能改名或改内容，只能追加新迁移。
+//   迁移 ID 形如 <日期>_<领域>_<四位序号>_<描述>，按字典序执行：base 用 20261212 保证排在各条线之前
+//   （同一天里 accounts 会排在 base 前面）；不同领域同日的迁移顺序不可依赖。已发布的迁移不能改名或改内容，只能追加。
 //   每个迁移独立事务执行并记录版本；PostgreSQL 用 pg_advisory_xact_lock、MySQL 用 GET_LOCK 防多副本并发，SQLite 依赖单连接。
 //   MySQL 的 DDL 会隐式提交，失败的迁移可能留下部分变更，所以 Up 必须可重入（IF NOT EXISTS / addColumnIfNotExists）。
 
@@ -28,8 +29,8 @@ type migration struct {
 // migrations run in ID order, so slice order does not matter. Each work stream appends under its own
 // region below; keeping regions apart lets parallel branches merge without touching the same lines.
 var migrations = []migration{
-	{ID: "20261213_base_0001_baseline", Up: migrateBaseline},
-	{ID: "20261213_base_0002_audit_logs", Up: migrateAuditLogs},
+	{ID: "20261212_base_0001_baseline", Up: migrateBaseline},
+	{ID: "20261212_base_0002_audit_logs", Up: migrateAuditLogs},
 
 	// billing: 20261213_billing_*
 

@@ -10,6 +10,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"regexp"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -48,6 +51,23 @@ func registeredMigrationIDs() []string {
 		ids = append(ids, m.ID)
 	}
 	return ids
+}
+
+// Every registered ID follows <date>_<domain>_<seq>_<desc>, and the baseline sorts first: a migration
+// ordered before it would run against a fresh database that has no commercial tables yet.
+func TestMigrations_IDsFollowConventionAndBaselineRunsFirst(t *testing.T) {
+	idPattern := regexp.MustCompile(`^\d{8}_(base|billing|payments|security|accounts)_\d{4}_[a-z0-9_]+$`)
+	ids := registeredMigrationIDs()
+	for _, id := range ids {
+		require.Regexp(t, idPattern, id)
+	}
+	slices.Sort(ids)
+	require.Equal(t, "20261212_base_0001_baseline", ids[0])
+	for _, id := range ids {
+		if !strings.Contains(id, "_base_") {
+			require.Greater(t, id, "20261213", "work-stream migration %s must sort after every base migration", id)
+		}
+	}
 }
 
 func TestMigrations_FreshDatabaseRecordsEveryMigration(t *testing.T) {
