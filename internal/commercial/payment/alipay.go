@@ -1,4 +1,4 @@
-// 职责: 实现支付宝官方开放平台 RSA2 (SHA256WithRSA) 电脑网站下单、异步回调验签、alipay.trade.query 查单、alipay.trade.close 关单，以及 alipay.trade.refund 退款与 alipay.trade.fastpay.refund.query 退款查询。
+// 职责: 实现支付宝官方开放平台 RSA2 (SHA256WithRSA) 电脑网站与手机网站下单、异步回调验签、alipay.trade.query 查单、alipay.trade.close 关单，以及 alipay.trade.refund 退款与 alipay.trade.fastpay.refund.query 退款查询。
 // 关联文件:
 //   internal/commercial/payment/provider.go
 //   internal/commercial/service_orders.go
@@ -125,16 +125,19 @@ func (p *AlipayProvider) CreateCheckout(_ context.Context, req CheckoutRequest) 
 		return nil, errors.New("alipay official is not configured")
 	}
 
-	biz := map[string]any{
+	method, biz := "alipay.trade.page.pay", map[string]any{
 		"out_trade_no": req.OrderNo,
 		"product_code": "FAST_INSTANT_TRADE_PAY",
-		"total_amount": fmt.Sprintf("%.2f", float64(req.AmountCNYCents)/100.0),
+		"total_amount": yuan(req.AmountCNYCents),
 		"subject":      req.Subject,
+	}
+	if req.Mobile {
+		method, biz["product_code"], biz["quit_url"] = "alipay.trade.wap.pay", "QUICK_WAP_WAY", req.ReturnURL
 	}
 	if !req.ExpiresAt.IsZero() {
 		biz["time_expire"] = req.ExpiresAt.In(chinaTZ).Format("2006-01-02 15:04:05")
 	}
-	values, err := p.signedParams("alipay.trade.page.pay", biz, map[string]string{"notify_url": req.NotifyURL, "return_url": req.ReturnURL})
+	values, err := p.signedParams(method, biz, map[string]string{"notify_url": req.NotifyURL, "return_url": req.ReturnURL})
 	if err != nil {
 		return nil, err
 	}

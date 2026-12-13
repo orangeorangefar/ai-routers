@@ -7,6 +7,7 @@
 // 注意事项:
 //   支付回调路由位于 /commercial/payments/webhook/:provider，由各网关适配器完成密码学验签。
 //   下单超出新账号单笔限额时 400 带 code=topup_limit_new_account，前端按 code 而不是 error 文案识别。
+//   下单不带 client 时按 User-Agent 猜设备；微信内置浏览器按 pc 处理（微信 H5 支付不能在微信里调起）。
 
 package commercial
 
@@ -14,6 +15,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -78,6 +80,9 @@ func (h *Handlers) CreateOrder(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	if req.Client == "" {
+		req.Client = clientOf(c.Request.UserAgent())
+	}
 	ord, err := h.svc.CreateOrder(c.Request.Context(), u.ID, req, requestOrigin(c), c.ClientIP())
 	if limit, ok := errors.AsType[*TopupLimitError](err); ok {
 		c.JSON(http.StatusBadRequest, gin.H{
@@ -95,6 +100,17 @@ func (h *Handlers) CreateOrder(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusCreated, ord)
+}
+
+var mobileUserAgent = regexp.MustCompile(`(?i)Mobi|Android|iPhone|iPad|iPod|HarmonyOS`)
+
+// clientOf guesses the payer's device from the User-Agent. WeChat's own browser counts as pc: WeChat Pay
+// H5 refuses to run inside WeChat, while a QR code there can be paid with a long press.
+func clientOf(userAgent string) string {
+	if !strings.Contains(userAgent, "MicroMessenger") && mobileUserAgent.MatchString(userAgent) {
+		return ClientMobile
+	}
+	return ClientPC
 }
 
 func (h *Handlers) ListMyOrders(c *gin.Context) {

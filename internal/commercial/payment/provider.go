@@ -41,6 +41,9 @@ type CheckoutRequest struct {
 	ReturnURL      string
 	ClientIP       string
 	ExpiresAt      time.Time // When the order expires; gateways that support it close the payment then
+	// Mobile pays in a phone browser through the channel's mobile web product: Alipay wap.pay, WeChat Pay
+	// H5. The other channels ignore it.
+	Mobile bool
 }
 
 // chinaTZ is Beijing time (UTC+8, no daylight saving), which Alipay and WeChat Pay timestamps use.

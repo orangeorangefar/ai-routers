@@ -50,6 +50,9 @@ type PaymentProviderSettings struct {
 	AlipayPrivateKey string `json:"alipay_private_key,omitempty"`
 	AlipayPublicKey  string `json:"alipay_public_key,omitempty"`
 	AlipayGatewayURL string `json:"alipay_gateway_url"`
+	// AlipayWapEnabled pays phone browsers with alipay.trade.wap.pay, which needs the 手机网站支付 product
+	// signed; off, they get the desktop cashier (alipay.trade.page.pay).
+	AlipayWapEnabled bool `json:"alipay_wap_enabled"`
 
 	WechatEnabled     bool   `json:"wechat_enabled"`
 	WechatAppID       string `json:"wechat_app_id"`
@@ -62,6 +65,9 @@ type PaymentProviderSettings struct {
 	// public key. Platform certificates are downloaded by themselves; wechat_platform_pub is only a fallback.
 	WechatPublicKeyID string `json:"wechat_public_key_id"`
 	WechatPublicKey   string `json:"wechat_public_key,omitempty"`
+	// WechatH5Enabled pays phone browsers with WeChat Pay H5, which needs the H5 product approved and the
+	// site's domain set as its H5 domain; off, they get the Native QR code.
+	WechatH5Enabled bool `json:"wechat_h5_enabled"`
 
 	StripeEnabled       bool   `json:"stripe_enabled"`
 	StripeSecretKey     string `json:"stripe_secret_key,omitempty"`

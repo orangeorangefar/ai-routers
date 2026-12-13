@@ -11,6 +11,7 @@
 //   每次回调都写一条支付事件（不处理的事件类型和同一事件 ID 的重发除外），验签失败的每渠道每分钟最多 60 条；事件和告警在业务提交之后写，不能放进 Store 事务（SQLite 单连接会死锁）。
 //   回调只依赖已保存的验签密钥、不看渠道开关（paymentProvider），渠道关闭前发出的订单仍能入账；只有新下单要求开关打开（checkoutProvider）。
 //   gatewayAPIBases 只给测试把微信支付和 Stripe 指到本地服务器，生产环境为 nil。
+//   支付宝手机网站支付和微信 H5 要商户另外开通，各有开关、默认关闭；关闭时手机浏览器照旧走电脑网站支付或 Native 二维码。
 
 package commercial
 
@@ -134,9 +135,31 @@ type CreateOrderInput struct {
 	PlanID     *int64  `json:"plan_id"`    // for plan
 	Provider   string  `json:"provider" binding:"required"`
 	PayChannel string  `json:"pay_channel"`
+	Client     string  `json:"client"` // ClientPC | ClientMobile: where the payer pays; the handler guesses it when left out
+}
+
+// Payer devices, see CreateOrderInput.Client.
+const (
+	ClientPC     = "pc"
+	ClientMobile = "mobile"
+)
+
+// mobileCheckout reports whether the channel pays phone browsers in its mobile web product, which
+// merchants apply for separately, so each has a switch.
+func mobileCheckout(rs *RuntimeSettings, provider string) bool {
+	switch provider {
+	case "alipay":
+		return rs.Payment.AlipayWapEnabled
+	case "wechat":
+		return rs.Payment.WechatH5Enabled
+	}
+	return false
 }
 
 func (s *Service) CreateOrder(ctx context.Context, userID int, input CreateOrderInput, requestOrigin, clientIP string) (*Order, error) {
+	if input.Client != "" && input.Client != ClientPC && input.Client != ClientMobile {
+		return nil, fmt.Errorf("%w: client must be %s or %s", ErrInvalidInput, ClientPC, ClientMobile)
+	}
 	rs, err := s.GetSettings(ctx)
 	if err != nil {
 		return nil, err
@@ -241,6 +264,7 @@ func (s *Service) CreateOrder(ctx context.Context, userID int, input CreateOrder
 		ReturnURL:      returnURL,
 		ClientIP:       clientIP,
 		ExpiresAt:      order.ExpiresAt,
+		Mobile:         input.Client == ClientMobile && mobileCheckout(rs, provider.Name()),
 	})
 	if err != nil {
 		return nil, err

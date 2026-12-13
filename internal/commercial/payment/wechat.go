@@ -1,4 +1,4 @@
-// 职责: 实现微信支付官方 APIv3 Native 扫码下单、SHA256-RSA 签名、AEAD_AES_256_GCM 回调解密验签（支付与退款通知），按商户订单号查单与关单，以及申请退款与查询退款。
+// 职责: 实现微信支付官方 APIv3 Native 扫码下单与 H5 下单、SHA256-RSA 签名、AEAD_AES_256_GCM 回调解密验签（支付与退款通知），按商户订单号查单与关单，以及申请退款与查询退款。
 // 关联文件:
 //   internal/commercial/payment/provider.go
 //   internal/commercial/payment/wechat_certs.go
@@ -77,12 +77,20 @@ func (p *WechatPayProvider) CreateCheckout(ctx context.Context, req CheckoutRequ
 	if !req.ExpiresAt.IsZero() {
 		payload["time_expire"] = req.ExpiresAt.In(chinaTZ).Format(time.RFC3339)
 	}
+	kind := "native"
+	if req.Mobile {
+		if strings.TrimSpace(req.ClientIP) == "" {
+			return nil, errors.New("wechat H5 payment needs the payer's IP")
+		}
+		kind = "h5"
+		payload["scene_info"] = map[string]any{"payer_client_ip": req.ClientIP, "h5_info": map[string]any{"type": "Wap"}}
+	}
 	bodyBytes, err := json.Marshal(payload)
 	if err != nil {
 		return nil, err
 	}
 
-	apiPath := "/v3/pay/transactions/native"
+	apiPath := "/v3/pay/transactions/" + kind
 	authHeader, err := BuildWechatAuthHeader("POST", apiPath, string(bodyBytes), p.MchID, p.SerialNo, priv)
 	if err != nil {
 		return nil, err
@@ -102,20 +110,32 @@ func (p *WechatPayProvider) CreateCheckout(ctx context.Context, req CheckoutRequ
 	}
 	resp, err := client.Do(httpReq)
 	if err != nil {
-		return nil, fmt.Errorf("wechat native create request: %w", err)
+		return nil, fmt.Errorf("wechat %s create request: %w", kind, err)
 	}
 	defer resp.Body.Close()
 
 	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("wechat native api status %d: %s", resp.StatusCode, string(respBody))
+		return nil, fmt.Errorf("wechat %s api status %d: %s", kind, resp.StatusCode, string(respBody))
 	}
 
 	var parsed struct {
 		CodeURL string `json:"code_url"`
+		H5URL   string `json:"h5_url"`
 	}
 	if err := json.Unmarshal(respBody, &parsed); err != nil {
-		return nil, fmt.Errorf("decode wechat native response: %w", err)
+		return nil, fmt.Errorf("decode wechat %s response: %w", kind, err)
+	}
+	if req.Mobile {
+		if parsed.H5URL == "" {
+			return nil, errors.New("wechat response missing h5_url")
+		}
+		// h5_url lasts 5 minutes. redirect_url brings the payer back and must be on the merchant's H5 domain.
+		payURL := parsed.H5URL
+		if req.ReturnURL != "" {
+			payURL += "&redirect_url=" + url.QueryEscape(req.ReturnURL)
+		}
+		return &CheckoutResult{PayURL: payURL}, nil
 	}
 	if parsed.CodeURL == "" {
 		return nil, errors.New("wechat response missing code_url")
