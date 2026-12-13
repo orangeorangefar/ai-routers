@@ -30,6 +30,8 @@ type Dependencies struct {
 	QuotaService                 *biz.QuotaService
 	// HideUpstreamCost is provided by the commercial module only when it is enabled; see costmask.
 	HideUpstreamCost func(context.Context) bool `name:"hide_upstream_cost" optional:"true"`
+	// GraphqlIntrospection is server.graphql_introspection.
+	GraphqlIntrospection bool `name:"graphql_introspection" optional:"true"`
 }
 
 func NewGraphqlHandlers(deps Dependencies) *GraphqlHandler {
@@ -47,7 +49,9 @@ func NewGraphqlHandlers(deps Dependencies) *GraphqlHandler {
 
 	gqlSrv.SetQueryCache(lru.New[*ast.QueryDocument](1024))
 
-	gqlSrv.Use(extension.Introspection{})
+	if deps.GraphqlIntrospection {
+		gqlSrv.Use(extension.Introspection{})
+	}
 	gqlSrv.Use(extension.AutomaticPersistedQuery{
 		Cache: lru.New[string](1024),
 	})

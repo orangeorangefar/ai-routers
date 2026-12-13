@@ -88,7 +88,15 @@ type Dependencies struct {
 	RealtimeConfig                 realtime.Config `optional:"true"`
 	// HideUpstreamCost is provided by the commercial module only when it is enabled; see costmask.
 	HideUpstreamCost func(context.Context) bool `name:"hide_upstream_cost" optional:"true"`
+	// GraphqlIntrospection is server.graphql_introspection.
+	GraphqlIntrospection bool `name:"graphql_introspection" optional:"true"`
 }
+
+// adminGraphqlComplexityLimit caps one admin operation at 500 field selections. The heaviest frontend
+// document, the full QueryChannels node selection, scores 178 (2026-12, measured with
+// complexity.Calculate over every operation under frontend/src), so the cap leaves 2.8x headroom
+// while bounding alias fan-out.
+const adminGraphqlComplexityLimit = 500
 
 type GraphqlHandler struct {
 	Graphql       http.Handler
@@ -134,7 +142,10 @@ func NewGraphqlHandlers(deps Dependencies) *GraphqlHandler {
 
 	gqlSrv.SetQueryCache(lru.New[*ast.QueryDocument](1024))
 
-	gqlSrv.Use(extension.Introspection{})
+	if deps.GraphqlIntrospection {
+		gqlSrv.Use(extension.Introspection{})
+	}
+	gqlSrv.Use(extension.FixedComplexityLimit(adminGraphqlComplexityLimit))
 	gqlSrv.Use(extension.AutomaticPersistedQuery{
 		Cache: lru.New[string](1024),
 	})
