@@ -11,6 +11,8 @@
 //   渠道明确拒绝时 FailRefund 整笔撤销，结果未知时保持 pending，由查询或回调定夺。套餐要等退款成功（CompleteRefund）才结束。
 //   加锁顺序与 CompleteOrderPaid 一致：订单行 → 付款人钱包 → 订阅 → 邀请人钱包；先用 UPDATE 锁行再读，PostgreSQL/MySQL 用 READ COMMITTED。
 //   钱包必须先于订阅：开通、续费套餐和用量扣费都先锁钱包再锁订阅，反过来会在 PostgreSQL/MySQL 上死锁。
+//   套餐已被管理员按剩余天数退到钱包（plan_refund 流水，store_subscriptions.go）时，其订单不再网关退款；
+//   这个检查在锁住付款人钱包之后做，与取消套餐串行，两种退款不会叠加。
 //   MySQL 的 UPDATE SET 从左到右求值、后面的表达式看到新值，所以 status 的 CASE 必须写在改 refunded_micro 之前。
 //   渠道退款金额按累计比例算（累计应退 − 已发出），多次部分退款的分加起来正好等于实付，不会因逐笔取整多退或少退。
 //   返佣按累计比例回滚，邀请人余额不够时只扣到 0，差额记在 rebate_shortfall_micro，以后不再追扣。
@@ -304,6 +306,19 @@ func (s *Store) beginRefund(ctx context.Context, in refundStart) (*Refund, error
 	}
 	if err := s.deductRefundTx(ctx, tx, ord, r, in.Force, now); err != nil {
 		return nil, err
+	}
+	// A plan cancelled with a prorated refund to the wallet was paid back already. Asked with the buyer's wallet
+	// locked, which the cancellation also locks, so one that ran meanwhile has committed.
+	if ord.SubscriptionID != nil {
+		var n int
+		if err := tx.QueryRowContext(ctx, s.rebind(`
+			SELECT COUNT(*) FROM commercial_ledger_entries WHERE user_id = ? AND entry_type = ? AND ref_id = ?
+		`), ord.UserID, LedgerTypePlanRefund, planRefundRef(*ord.SubscriptionID)).Scan(&n); err != nil {
+			return nil, err
+		}
+		if n > 0 {
+			return nil, fmt.Errorf("%w: its plan was cancelled with a prorated refund to the wallet", ErrOrderNotRefundable)
+		}
 	}
 	// Wallets before subscriptions, as plan purchases, renewals and usage charges lock them.
 	if in.Offline {

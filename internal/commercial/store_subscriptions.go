@@ -15,6 +15,7 @@
 //   开通、续费、取消与扣费同序加锁：先钱包行，再订阅行。
 //   续费：到期时间加套餐当前 duration_days，周期额度加套餐当前周期额度（任一方不限周期额度则续费后不限），已付累加；
 //   日额度、白名单与倍率保持购买时的快照。持有其他有效套餐时拒绝购买，付款后才发现冲突的订单金额转入钱包。
+//   按剩余天数退款与网关退款（store_refunds.go）只能用一种：背后订单已有网关退款的订阅不再按天退到钱包，反之亦然。
 
 package commercial
 
@@ -378,8 +379,15 @@ func (sub *UserSubscription) proratedRefund(now time.Time) int64 {
 	return mulDiv(sub.PaidMicro, min(left, bought), bought)
 }
 
+// ErrPlanPaymentRefunded refuses a prorated refund of a plan that a gateway refund of one of its orders paid back.
+var ErrPlanPaymentRefunded = errors.New("a payment for this plan was refunded through the payment gateway: cancel it without a prorated refund")
+
+// planRefundRef is the ref_id of the plan_refund ledger entry of a prorated cancellation of subscription subID.
+func planRefundRef(subID int64) string { return fmt.Sprintf("sub:%d", subID) }
+
 // CancelSubscription ends userID's active subscription now. With refund, the wallet gets back the part of what was
-// paid that buys its whole days left. It fails with ErrNotFound when the user has none.
+// paid that buys its whole days left. It fails with ErrNotFound when the user has none, and with
+// ErrPlanPaymentRefunded for a refund of a plan an order of which was refunded through the gateway.
 func (s *Store) CancelSubscription(ctx context.Context, userID int, refund bool) (sub *UserSubscription, refundMicro int64, wallet *Wallet, err error) {
 	if _, err := s.EnsureWallet(ctx, userID, 0, nil); err != nil {
 		return nil, 0, nil, err
@@ -401,6 +409,16 @@ func (s *Store) CancelSubscription(ctx context.Context, userID int, refund bool)
 		return nil, 0, nil, ErrNotFound
 	}
 	if refund {
+		// Gateway refunds book refunded_micro before they reach the gateway, so pending ones count too.
+		var gatewayRefunded int64
+		if err := tx.QueryRowContext(ctx, s.rebind(`
+			SELECT COALESCE(SUM(refunded_micro), 0) FROM commercial_orders WHERE user_id = ? AND subscription_id = ?
+		`), userID, sub.ID).Scan(&gatewayRefunded); err != nil {
+			return nil, 0, nil, err
+		}
+		if gatewayRefunded > 0 {
+			return nil, 0, nil, ErrPlanPaymentRefunded
+		}
 		refundMicro = sub.proratedRefund(now)
 	}
 	if _, err := tx.ExecContext(ctx, s.rebind(`UPDATE commercial_user_subscriptions SET status = ?, updated_at = ? WHERE id = ?`),
@@ -424,7 +442,7 @@ func (s *Store) CancelSubscription(ctx context.Context, userID int, refund bool)
 			DeltaMicro:        refundMicro,
 			BalanceAfterMicro: wallet.BalanceMicro,
 			Currency:          "USD",
-			RefID:             fmt.Sprintf("sub:%d", sub.ID),
+			RefID:             planRefundRef(sub.ID),
 			Note: fmt.Sprintf("Cancelled plan %s (sub #%d): refunded %s for %d of %d days", sub.PlanSlug, sub.ID,
 				microUSD(refundMicro), int64(sub.ExpiresAt.Sub(now)/(24*time.Hour)), int64(sub.ExpiresAt.Sub(sub.StartedAt)/(24*time.Hour))),
 			CreatedAt: now,

@@ -1,5 +1,5 @@
 // 职责: 测试套餐订单核销与退款的衔接：开通和续费都把订阅记进订单，付款后才发现换套餐冲突的订单转入钱包且不记订阅；
-//   全额退款时前者结束订阅，后者从钱包扣回且不动现有套餐。
+//   全额退款时前者结束订阅，后者从钱包扣回且不动现有套餐；按剩余天数退款与网关退款不叠加。
 // 关联文件:
 //   internal/commercial/store_orders.go
 //   internal/commercial/store_subscriptions.go
@@ -13,6 +13,40 @@ import (
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestPlanRefund_ProratedAndGatewayRefundsDoNotStack(t *testing.T) {
+	ctx := context.Background()
+	store := newTestStore(t)
+	plan, err := store.CreatePlan(ctx, Plan{Slug: "mg-p", NameZh: "P", NameEn: "P", PriceMicro: 30_000_000, DurationDays: 30, DailyQuotaMicro: 1_000_000, Enabled: true})
+	require.NoError(t, err)
+	buy := func(user int, no string) *Order {
+		return paidTestOrder(t, store, nil, Order{
+			OrderNo: no, UserID: user, OrderType: OrderTypePlan, PlanID: &plan.ID, Provider: "sandbox",
+			AmountMicro: plan.PriceMicro, PayAmountCNYCent: 21600, Currency: "CNY",
+		})
+	}
+
+	// Cancelled with a prorated refund to the wallet: the order is not refunded through the gateway as well.
+	cancelled := buy(41, "ORD-MG-P1")
+	_, refund, _, err := store.CancelSubscription(ctx, 41, true)
+	require.NoError(t, err)
+	require.Positive(t, refund)
+	_, _, err = store.BeginRefund(ctx, refundStart{OrderNo: cancelled.OrderNo, RefundNo: "RF-P1", Reason: "test", Offline: true})
+	require.ErrorIs(t, err, ErrOrderNotRefundable)
+	require.EqualValues(t, refund, walletBalance(t, store, 41), "the prorated refund stays the only one")
+
+	// Refunded in part through the gateway: the plan is not refunded by days left as well.
+	partly := buy(42, "ORD-MG-P2")
+	_, _, err = store.BeginRefund(ctx, refundStart{OrderNo: partly.OrderNo, RefundNo: "RF-P2", AmountMicro: 10_000_000, Reason: "test", Offline: true})
+	require.NoError(t, err)
+	_, _, _, err = store.CancelSubscription(ctx, 42, true)
+	require.ErrorIs(t, err, ErrPlanPaymentRefunded)
+	sub, refund, _, err := store.CancelSubscription(ctx, 42, false)
+	require.NoError(t, err, "cancelling without a refund still works")
+	require.Zero(t, refund)
+	require.Equal(t, SubStatusCancelled, sub.Status)
+	require.Zero(t, walletBalance(t, store, 42))
+}
 
 func TestPlanOrderRefund_FollowsWhatSettlementGave(t *testing.T) {
 	ctx := context.Background()

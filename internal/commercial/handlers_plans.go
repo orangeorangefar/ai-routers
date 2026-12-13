@@ -281,6 +281,10 @@ func (h *Handlers) AdminCancelSubscription(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "the user has no active subscription"})
 		return
 	}
+	if errors.Is(err, ErrPlanPaymentRefunded) {
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "plan_payment_refunded"})
+		return
+	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
