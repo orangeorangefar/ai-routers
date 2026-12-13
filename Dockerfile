@@ -46,6 +46,11 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 
 FROM alpine
 
+LABEL org.opencontainers.image.title="AI Routers" \
+      org.opencontainers.image.description="AI API gateway based on AxonHub" \
+      org.opencontainers.image.source="https://github.com/orangeorangefar/ai-routers" \
+      org.opencontainers.image.licenses="Apache-2.0 AND LGPL-3.0-only AND MIT"
+
 RUN apk add --no-cache ca-certificates tzdata
 RUN addgroup -S -g 65532 axonhub \
     && adduser -S -D -H -u 65532 -G axonhub axonhub
