@@ -44,14 +44,7 @@ GOTOOLCHAIN=auto go build -ldflags "-s -w" -tags=nomsgpack -o ai-routers ./cmd/a
 
 ## 三、生产环境部署（PostgreSQL + Redis + Nginx）
 
-```bash
-cd deploy/commercial
-cp .env.commercial.example .env
-cp config.commercial.example.yml config.commercial.yml
-# 编辑 .env 与 config.commercial.yml，填入强密码与域名
-
-docker compose -f docker-compose.prod.yml up -d --build
-```
+首次部署、密钥生成、初始化令牌、HTTPS 证书、备份与恢复、升级与回滚见 **[生产部署指南 DEPLOYMENT.md](DEPLOYMENT.md)**（中英双语）。
 
 ### 支付异步回调地址（Webhook URLs）
 在各支付商户后台配置以下回调地址（将 `https://api.yourdomain.com` 替换为你的实际域名）：
@@ -62,6 +55,7 @@ docker compose -f docker-compose.prod.yml up -d --build
 
 ### 运营安全检查清单
 - 生产环境务必保持 `commercial.enable_sandbox_payment: false`，此时后台无法打开沙箱支付（见「四、设置优先级」）。
+- `.env`（含 `AXONHUB_COMMERCIAL_SECRET_KEY`）与数据库转储一起异地保存，并定期做恢复演练（见 DEPLOYMENT.md 第 5 节）。
 - 在 **商业运营后台 → 品牌与支付配置** 中填写准确的 `public_web_base_url` 与 `public_api_base_url`。
 - 建议开启大报文 S3 对象存储（AxonHub 原生 Data Storages），避免多模态大请求膨胀数据库。
 - 面向国内公众提供商业化生成式 AI API 服务前，请按所在司法辖区要求完成上游授权、备案、实名与内容安全合规义务。

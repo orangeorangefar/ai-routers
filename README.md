@@ -47,17 +47,21 @@ GOTOOLCHAIN=auto go build -ldflags "-s -w" -tags=nomsgpack -o ai-routers ./cmd/a
 
 Open **http://localhost:8090/portal** (public portal) or **http://localhost:8090/sign-in** (console).
 
-### 2. Production Deployment (PostgreSQL + Redis + Nginx)
+### 2. Production Deployment (PostgreSQL + Redis + Nginx + HTTPS)
 
 ```bash
 cd deploy/commercial
-cp .env.commercial.example .env
+cp .env.commercial.example .env && chmod 600 .env
 cp config.commercial.example.yml config.commercial.yml
-# Edit .env with strong POSTGRES_PASSWORD, REDIS_PASSWORD, and PUBLIC_URL
-docker compose -f docker-compose.prod.yml up -d --build
+# Fill in .env: POSTGRES_PASSWORD / REDIS_PASSWORD (openssl rand -hex 24),
+# AXONHUB_COMMERCIAL_SECRET_KEY (openssl rand -hex 32), AXONHUB_SERVER_INIT_TOKEN,
+# PUBLIC_URL and GATEWAY_TAG (release version)
+docker compose -f docker-compose.prod.yml pull
+./init-letsencrypt.sh api.example.com ops@example.com
+docker compose -f docker-compose.prod.yml up -d
 ```
 
-See [docs/commercial/COMMERCIAL_GUIDE.md](docs/commercial/COMMERCIAL_GUIDE.md) for payment gateway setup, TLS certificates, and operations checklist.
+See [docs/commercial/DEPLOYMENT.md](docs/commercial/DEPLOYMENT.md) for HTTPS, backup and restore, upgrades and rollback, and [docs/commercial/COMMERCIAL_GUIDE.md](docs/commercial/COMMERCIAL_GUIDE.md) for payment gateway setup and the operations checklist.
 
 ### 3. Run Verification Suite
 
