@@ -87,7 +87,8 @@ func (s *Store) SettleUsage(ctx context.Context, st UsageSettlement) (*UsageSett
 	}
 
 	subDeducted, walletDeducted, _, err := s.deductTx(ctx, tx, deduction{
-		userID: st.UserID, requestModel: st.RequestModel, retail: st.RetailChargeMicro, retailPPM: st.RetailMultiplierPPM, day: st.SpendDay,
+		userID: st.UserID, requestModel: st.RequestModel, retail: st.RetailChargeMicro, retailPPM: st.RetailMultiplierPPM,
+		day: st.SpendDay, zone: st.QuotaZone,
 	}, now)
 	if err != nil {
 		return nil, err
@@ -163,10 +164,11 @@ func paidFromNote(subDeducted, walletDeducted int64) string {
 // deduction is a charge for deductTx to split between the active plan and the wallet.
 type deduction struct {
 	userID       int
-	requestModel string // the plan whitelist is checked against it
-	retail       int64  // micro-USD at current prices
-	retailPPM    int64  // sell multiplier ×1e6 retail applies to the upstream cost; 0 for a flat rate
-	day          string // quota day the spend counts toward; "": not counted
+	requestModel string         // the plan whitelist is checked against it
+	retail       int64          // micro-USD at current prices
+	retailPPM    int64          // sell multiplier ×1e6 retail applies to the upstream cost; 0 for a flat rate
+	day          string         // quota day the spend counts toward; "": not counted
+	zone         *time.Location // quota time zone, whose midnight resets the plan's daily quota; nil: the default
 }
 
 // deductTx charges d inside tx: the active plan first, when its whitelist covers the requested model, the rest to
@@ -205,7 +207,7 @@ func (s *Store) deductTx(ctx context.Context, tx *sql.Tx, d deduction, now time.
 					UPDATE commercial_user_subscriptions
 					SET daily_used_micro = ?, daily_reset_at = ?, period_used_micro = period_used_micro + ?, updated_at = ?
 					WHERE id = ?
-				`), subDeducted, now.Truncate(24*time.Hour).Add(24*time.Hour), subDeducted, now, subID); err != nil {
+				`), subDeducted, nextQuotaReset(d.zone, now), subDeducted, now, subID); err != nil {
 					return 0, 0, 0, err
 				}
 			} else {

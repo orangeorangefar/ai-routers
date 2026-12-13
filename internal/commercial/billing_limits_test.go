@@ -91,7 +91,7 @@ func TestDailySpend_CountsChargesAndTakesBackReplacedEstimates(t *testing.T) {
 	id, _, err := store.InsertPendingEstimate(ctx, RequestCharge{Key: "req:3", RequestID: 3, UserID: 81, ModelID: "m", RetailChargeMicro: 8_000}, time.Now())
 	require.NoError(t, err)
 	require.EqualValues(t, 8_000, usage(day).pendingMicro)
-	_, charged, err := store.ChargeDueEstimate(ctx, id, day)
+	_, charged, err := store.ChargeDueEstimate(ctx, id, day, nil)
 	require.NoError(t, err)
 	require.True(t, charged)
 	require.Equal(t, dailyUsage{spentMicro: 23_000}, usage(day))

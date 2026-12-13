@@ -627,6 +627,7 @@ func (s *Service) settleUsageLog(ctx context.Context, ul *ent.UsageLog) error {
 		RetailChargeMicro: retailMicro,
 		RequestModel:      requestModel,
 		SpendDay:          quotaDay(rs, cmp.Or(ul.CreatedAt, time.Now())), // the day the usage happened
+		QuotaZone:         quotaLocation(rs),
 	}
 	settlement.UpstreamCostUnknown = !priced
 	if priced && !perCall {

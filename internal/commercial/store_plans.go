@@ -344,7 +344,7 @@ func (s *Store) SubscribeFromWallet(ctx context.Context, userID int, planID int6
 }
 
 // activateSubscriptionTx starts a subscription to plan for userID, paid paid, keeping the plan's terms and the
-// sell multiplier of rs (none when nil) as they are now.
+// sell multiplier of rs (none when nil) as they are now. Its daily quota resets at midnight in the quota time zone.
 func (s *Store) activateSubscriptionTx(ctx context.Context, tx *sql.Tx, userID int, plan *Plan, paid int64, rs *RuntimeSettings, now time.Time) (*UserSubscription, error) {
 	// Mark existing active subscriptions superseded.
 	if _, err := tx.ExecContext(ctx, s.rebind(`
@@ -370,7 +370,7 @@ func (s *Store) activateSubscriptionTx(ctx context.Context, tx *sql.Tx, userID i
 		Status:            SubStatusActive,
 		StartedAt:         now,
 		ExpiresAt:         now.Add(time.Duration(duration) * 24 * time.Hour),
-		DailyResetAt:      now.Truncate(24 * time.Hour).Add(24 * time.Hour),
+		DailyResetAt:      nextQuotaReset(quotaLocation(rs), now),
 		CreatedAt:         now,
 		UpdatedAt:         now,
 		PriceMicro:        plan.PriceMicro,

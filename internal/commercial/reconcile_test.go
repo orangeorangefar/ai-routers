@@ -126,7 +126,7 @@ func TestReconcile_SettlesWhatTheRequestPathMissed(t *testing.T) {
 	require.EqualValues(t, 1_000_000-12_000-12_000-5_000, walletBalance(t, e.store, tenant.ID), "missed + settled + the due estimate")
 	require.EqualValues(t, 1_000_000-12_000, walletBalance(t, e.store, player.ID), "the Playground user pays, not the project owner")
 	require.EqualValues(t, playground.ID, e.watermark(t))
-	_, charged, err := e.store.ChargeDueEstimate(ctx, estimateID, "")
+	_, charged, err := e.store.ChargeDueEstimate(ctx, estimateID, "", nil)
 	require.NoError(t, err)
 	require.False(t, charged, "already charged by the sweep")
 

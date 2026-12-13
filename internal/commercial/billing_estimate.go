@@ -86,7 +86,7 @@ func (s *Service) chargeDueEstimate(ctx context.Context, id int64) {
 		s.alerter.Notify(ctx, "settlement_failed", "estimate_charge", map[string]any{"charge_id": id, "error": err.Error()})
 		return
 	}
-	res, charged, err := s.store.ChargeDueEstimate(ctx, id, quotaDay(rs, time.Now()))
+	res, charged, err := s.store.ChargeDueEstimate(ctx, id, quotaDay(rs, time.Now()), quotaLocation(rs))
 	if err != nil {
 		log.Error(ctx, "commercial estimated charge failed", log.Int64("charge_id", id), log.Cause(err))
 		s.alerter.Notify(ctx, "settlement_failed", "estimate_charge", map[string]any{"charge_id": id, "error": err.Error()})

@@ -290,6 +290,8 @@ type UsageSettlement struct {
 	SpendDay            string    `json:"-"`                     // quota-time-zone day the charge counts toward daily spend caps on; "": not counted
 	RetailMultiplierPPM int64     `json:"-"`                     // sell multiplier ×1e6 RetailChargeMicro applies to the upstream cost; 0: a flat rate
 	CreatedAt           time.Time `json:"created_at"`
+
+	QuotaZone *time.Location `json:"-"` // quota time zone, whose midnight resets plan daily quotas; nil: the default
 }
 
 // PaymentChannelInfo describes an enabled checkout method visible to end users.

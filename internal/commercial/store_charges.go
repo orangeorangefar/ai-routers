@@ -69,7 +69,8 @@ type RequestCharge struct {
 	SubscriptionID      int64 // the subscription SubDeductedMicro came from
 	UsageLogID          int   // the usage log whose settlement replaced this estimate
 	BalanceAfterMicro   int64
-	SpendDay            string // quota-time-zone day the charge counts toward daily spend caps on; "": not counted
+	SpendDay            string         // quota-time-zone day the charge counts toward daily spend caps on; "": not counted
+	QuotaZone           *time.Location // quota time zone, whose midnight resets plan daily quotas; nil: the default
 }
 
 func migrateModelCallPrices(ctx context.Context, tx *sql.Tx, d dialect) error {
@@ -310,7 +311,7 @@ func (s *Store) insertChargeTx(ctx context.Context, tx *sql.Tx, c *RequestCharge
 // deductChargeTx deducts the charge c from the plan and wallet, and records what each paid on its row.
 func (s *Store) deductChargeTx(ctx context.Context, tx *sql.Tx, c *RequestCharge, now time.Time) (err error) {
 	// Per-call prices and estimates are flat rates: a plan pays them at face value.
-	d := deduction{userID: c.UserID, requestModel: c.ModelID, retail: c.RetailChargeMicro, day: c.SpendDay}
+	d := deduction{userID: c.UserID, requestModel: c.ModelID, retail: c.RetailChargeMicro, day: c.SpendDay, zone: c.QuotaZone}
 	if c.SubDeductedMicro, c.WalletDeductedMicro, c.SubscriptionID, err = s.deductTx(ctx, tx, d, now); err != nil {
 		return err
 	}
@@ -409,9 +410,9 @@ func (s *Store) InsertPendingEstimate(ctx context.Context, c RequestCharge, dueA
 	return id, true, tx.Commit()
 }
 
-// ChargeDueEstimate charges the pending estimate id toward the spend of day, or voids it when its request's usage
-// settled after all. charged is false when it was not pending any more or got voided.
-func (s *Store) ChargeDueEstimate(ctx context.Context, id int64, day string) (res *RequestCharge, charged bool, err error) {
+// ChargeDueEstimate charges the pending estimate id toward the spend of day in quota time zone zone, or voids it
+// when its request's usage settled after all. charged is false when it was not pending any more or got voided.
+func (s *Store) ChargeDueEstimate(ctx context.Context, id int64, day string, zone *time.Location) (res *RequestCharge, charged bool, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, false, err
@@ -440,7 +441,7 @@ func (s *Store) ChargeDueEstimate(ctx context.Context, id int64, day string) (re
 		}
 	}
 
-	c.SpendDay = day
+	c.SpendDay, c.QuotaZone = day, zone
 	if err := s.deductChargeTx(ctx, tx, c, now); err != nil {
 		return nil, false, err
 	}

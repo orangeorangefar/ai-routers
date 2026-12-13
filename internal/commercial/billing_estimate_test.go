@@ -124,7 +124,7 @@ func TestEstimate_ChargedAfterGraceAndHeldUntilThen(t *testing.T) {
 	require.EqualValues(t, estimateRetail, entries[0].RetailChargeMicro)
 	require.Equal(t, "Estimated charge m (no usage reported; prompt~10, completion~100 tokens)", entries[0].Note)
 
-	_, charged, err := store.ChargeDueEstimate(ctx, c.ID, "")
+	_, charged, err := store.ChargeDueEstimate(ctx, c.ID, "", nil)
 	require.NoError(t, err)
 	require.False(t, charged, "charged once")
 	require.EqualValues(t, estimateRetail-1, walletBalance(t, store, 71))
@@ -191,7 +191,7 @@ func TestEstimate_LateUsageReplacesTheEstimate(t *testing.T) {
 		id, inserted, err := store.InsertPendingEstimate(ctx, RequestCharge{Key: "req:705", RequestID: 705, UserID: 75, ModelID: "m", RetailChargeMicro: estimateRetail}, time.Now())
 		require.NoError(t, err)
 		require.True(t, inserted)
-		_, charged, err := store.ChargeDueEstimate(ctx, id, "")
+		_, charged, err := store.ChargeDueEstimate(ctx, id, "", nil)
 		require.NoError(t, err)
 		require.False(t, charged)
 		c := chargeByKey(t, store, "req:705")

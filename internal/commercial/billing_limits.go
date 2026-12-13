@@ -9,7 +9,8 @@
 //   被真实用量取代的估算从该用量那天扣回，不低于 0。
 //   准入时上限减当日消费和待扣估算后的余量，和余额一样约束在途预扣；预扣按最坏情况估，实际扣费只会更少。
 //   commercial_wallets.daily_spend_cap_micro 为 NULL 时用 default_daily_spend_cap_micro；0 表示不限，用户级 0 可以覆盖默认上限。
-//   quota_timezone 为空时是 Asia/Shanghai；套餐日额度（后续阶段）复用同一个“今天”。
+//   quota_timezone 为空时是 Asia/Shanghai；套餐日额度复用同一个“今天”，在该时区零点重置。
+//   日界在 Go 里按时区算成 UTC 时刻再写库和比较，不依赖数据库会话时区。
 
 package commercial
 
@@ -26,9 +27,12 @@ const defaultQuotaTimezone = "Asia/Shanghai"
 
 var quotaLocations sync.Map // time zone name -> *time.Location
 
-// quotaLocation is the time zone that decides what "today" is for daily limits.
+// quotaLocation is the time zone that decides what "today" is for daily limits; nil settings give the default.
 func quotaLocation(rs *RuntimeSettings) *time.Location {
-	name := cmp.Or(rs.QuotaTimezone, defaultQuotaTimezone)
+	name := defaultQuotaTimezone
+	if rs != nil {
+		name = cmp.Or(rs.QuotaTimezone, name)
+	}
 	if loc, ok := quotaLocations.Load(name); ok {
 		return loc.(*time.Location)
 	}
@@ -48,9 +52,17 @@ func quotaDay(rs *RuntimeSettings, t time.Time) string {
 
 // untilNextQuotaDay is how long until the next day starts in the quota time zone.
 func untilNextQuotaDay(rs *RuntimeSettings, t time.Time) time.Duration {
-	local := t.In(quotaLocation(rs))
-	y, m, d := local.Date()
-	return time.Date(y, m, d+1, 0, 0, 0, 0, local.Location()).Sub(local)
+	return nextQuotaReset(quotaLocation(rs), t).Sub(t)
+}
+
+// nextQuotaReset is the instant, in UTC, the day after t's starts in zone: when plan daily quotas reset. A nil
+// zone is the default quota time zone.
+func nextQuotaReset(zone *time.Location, t time.Time) time.Time {
+	if zone == nil {
+		zone = quotaLocation(nil)
+	}
+	y, m, d := t.In(zone).Date()
+	return time.Date(y, m, d+1, 0, 0, 0, 0, zone).UTC()
 }
 
 func migrateDailySpend(ctx context.Context, tx *sql.Tx, d dialect) error {
