@@ -1,12 +1,16 @@
-// 职责: 读取（10 秒内存缓存）、脱敏返回与校验保存商业运行时设置。
+// 职责: 读取（10 秒内存缓存）、脱敏返回与校验保存商业运行时设置，secretFields 落库加密、读出解密。
 // 关联文件:
 //   internal/commercial/store_settings.go
 //   internal/commercial/models.go
 //   internal/commercial/config.go
-//   internal/commercial/handlers_settings.go
+//   internal/commercial/secretbox.go
 //   internal/commercial/service_audit.go
 // 注意事项:
 //   secretFields 列出的密钥在管理端读取时脱敏为 "***"，更新时遇到 "***" 自动保留原值；新增密钥设置必须加入该列表。
+//   secretFields 只在落库时加密（saveSettings），loadSettings 读出后立即解密，内存和缓存里都是明文。
+//   saveSettings 加密的是浅拷贝，secretFields 只能指向 RuntimeSettings 的值字段（不能经过指针或 map），否则缓存里的明文会被改成密文。
+//   解密失败时 loadSettings 报错并告警，整份设置不可用（计费随之失败关闭），绝不把密钥当成空值继续运行。
+//   以 "enc:v1:" 开头的密钥输入会被拒绝：Encrypt 会把它当成密文原样落库，之后整份设置都读不出来。
 //   DB 中存在设置后整体以 DB 为准，配置文件只在首次保存前提供默认值；applyServerLocks 锁定的字段例外，
 //   由服务器配置强制（commercial.enable_sandbox_payment=false 时沙箱支付恒为关闭），读设置必须经过 GetSettings；
 //   只有 UpdateSettings 用 loadSettings 取库中原值，审计比对的是实际写入的变化。
@@ -40,6 +44,7 @@ func (rs *RuntimeSettings) secretFields() []*string {
 		// billing
 
 		// payments
+		&p.WechatPublicKey,
 
 		// security
 
@@ -122,6 +127,10 @@ func (s *Service) loadSettings(ctx context.Context) (*RuntimeSettings, error) {
 	}
 	var merged *RuntimeSettings
 	if stored != nil {
+		if err := s.decryptSecrets(stored); err != nil {
+			s.alerter.Notify(ctx, "settings_decrypt_failed", "runtime_settings", map[string]any{"error": err.Error()})
+			return nil, fmt.Errorf("load commercial settings: %w", err)
+		}
 		merged = stored
 		// Apply safe fallbacks for zero numeric values.
 		if merged.CNYPerUSD <= 0 {
@@ -150,6 +159,32 @@ func (s *Service) loadSettings(ctx context.Context) (*RuntimeSettings, error) {
 	s.settingsMu.Unlock()
 
 	return merged, nil
+}
+
+// decryptSecrets opens the secret fields of settings read from the database, in place. Legacy plaintext
+// passes through; a value that cannot be decrypted is an error, never an empty secret.
+func (s *Service) decryptSecrets(rs *RuntimeSettings) error {
+	for _, f := range rs.secretFields() {
+		plain, err := s.secrets.Decrypt(*f)
+		if err != nil {
+			return err
+		}
+		*f = plain
+	}
+	return nil
+}
+
+// saveSettings stores rs with every secret field encrypted; rs itself keeps the plaintext.
+func (s *Service) saveSettings(ctx context.Context, rs *RuntimeSettings) error {
+	sealed := *rs
+	for _, f := range sealed.secretFields() {
+		enc, err := s.secrets.Encrypt(*f)
+		if err != nil {
+			return fmt.Errorf("encrypt commercial secret: %w", err)
+		}
+		*f = enc
+	}
+	return s.store.SaveRuntimeSettings(ctx, &sealed)
 }
 
 // alertSettings feeds the Alerter: when the settings cannot be read it falls back to the last settings
@@ -206,6 +241,9 @@ func (s *Service) UpdateSettings(ctx context.Context, incoming RuntimeSettings) 
 	in, cur := incoming.secretFields(), current.secretFields()
 	for i := range in {
 		*in[i] = preserveSecret(*in[i], *cur[i])
+		if strings.HasPrefix(*in[i], secretBoxPrefix) {
+			return nil, fmt.Errorf("%w: a secret setting must not start with %q", ErrInvalidInput, secretBoxPrefix)
+		}
 	}
 
 	if math.IsNaN(incoming.CNYPerUSD) || math.IsInf(incoming.CNYPerUSD, 0) || incoming.CNYPerUSD <= 0 {
@@ -259,12 +297,27 @@ func (s *Service) UpdateSettings(ctx context.Context, incoming RuntimeSettings) 
 	// billing
 
 	// payments
+	// Unchanged payment settings skip the checks, so values saved before them keep working. The admin page
+	// sends back what GetSettings showed, with server locks applied, so that counts as unchanged too.
+	shown := *current
+	s.applyServerLocks(&shown)
+	if incoming.Payment != current.Payment && incoming.Payment != shown.Payment {
+		if err := validatePaymentSettings(&incoming.Payment); err != nil {
+			return nil, err
+		}
+	}
+	if err := validateRebateSettings(&incoming); err != nil {
+		return nil, err
+	}
+	if err := validateTopupLimitSettings(&incoming); err != nil {
+		return nil, err
+	}
 
 	// security
 
 	// accounts
 
-	if err := s.store.SaveRuntimeSettings(ctx, &incoming); err != nil {
+	if err := s.saveSettings(ctx, &incoming); err != nil {
 		return nil, err
 	}
 

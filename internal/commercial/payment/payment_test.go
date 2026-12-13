@@ -5,7 +5,6 @@
 //   internal/commercial/payment/alipay.go
 //   internal/commercial/payment/wechat.go
 //   internal/commercial/payment/stripe.go
-//   internal/commercial/payment/sandbox.go
 
 package payment
 

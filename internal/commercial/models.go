@@ -24,11 +24,12 @@ const (
 	OrderTypeTopup = "topup"
 	OrderTypePlan  = "plan"
 
-	OrderStatusPending  = "pending"
-	OrderStatusPaid     = "paid"
-	OrderStatusExpired  = "expired"
-	OrderStatusFailed   = "failed"
-	OrderStatusRefunded = "refunded"
+	OrderStatusPending   = "pending"
+	OrderStatusPaid      = "paid"
+	OrderStatusExpired   = "expired"
+	OrderStatusCancelled = "cancelled" // closed at the gateway on request; a payment that still arrives settles it
+	OrderStatusFailed    = "failed"
+	OrderStatusRefunded  = "refunded"
 
 	SubStatusActive    = "active"
 	SubStatusExpired   = "expired"
@@ -49,6 +50,9 @@ type PaymentProviderSettings struct {
 	AlipayPrivateKey string `json:"alipay_private_key,omitempty"`
 	AlipayPublicKey  string `json:"alipay_public_key,omitempty"`
 	AlipayGatewayURL string `json:"alipay_gateway_url"`
+	// AlipayWapEnabled pays phone browsers with alipay.trade.wap.pay, which needs the 手机网站支付 product
+	// signed; off, they get the desktop cashier (alipay.trade.page.pay).
+	AlipayWapEnabled bool `json:"alipay_wap_enabled"`
 
 	WechatEnabled     bool   `json:"wechat_enabled"`
 	WechatAppID       string `json:"wechat_app_id"`
@@ -57,6 +61,13 @@ type PaymentProviderSettings struct {
 	WechatAPIv3Key    string `json:"wechat_apiv3_key,omitempty"`
 	WechatPrivateKey  string `json:"wechat_private_key,omitempty"`
 	WechatPlatformPub string `json:"wechat_platform_pub,omitempty"`
+	// Public key mode, the default for merchants since 2024: the key ID (PUB_KEY_ID_…) and the WeChat Pay
+	// public key. Platform certificates are downloaded by themselves; wechat_platform_pub is only a fallback.
+	WechatPublicKeyID string `json:"wechat_public_key_id"`
+	WechatPublicKey   string `json:"wechat_public_key,omitempty"`
+	// WechatH5Enabled pays phone browsers with WeChat Pay H5, which needs the H5 product approved and the
+	// site's domain set as its H5 domain; off, they get the Native QR code.
+	WechatH5Enabled bool `json:"wechat_h5_enabled"`
 
 	StripeEnabled       bool   `json:"stripe_enabled"`
 	StripeSecretKey     string `json:"stripe_secret_key,omitempty"`
@@ -99,6 +110,11 @@ type RuntimeSettings struct {
 	// billing
 
 	// payments
+	RebateFirstOrderOnly     *bool  `json:"rebate_first_order_only"`      // null means true: only the invitee's first paid order earns a rebate
+	RebateMaxPerInviteeMicro int64  `json:"rebate_max_per_invitee_micro"` // lifetime cap on the rebates one invitee earns; 0 = no cap
+	RebateFixedCapMicro      int64  `json:"rebate_fixed_cap_micro"`       // cap on one fixed-mode rebate; 0 = no cap
+	NewAccountDays           *int   `json:"new_account_days"`             // null means 7; 0 = no new-account limit
+	NewAccountMaxTopupMicro  *int64 `json:"new_account_max_topup_micro"`  // most a new account pays per order; null means $200, 0 = no limit
 
 	// security
 
@@ -217,6 +233,8 @@ type Order struct {
 	ExpiresAt        time.Time  `json:"expires_at"`
 	CreatedAt        time.Time  `json:"created_at"`
 	UpdatedAt        time.Time  `json:"updated_at"`
+	RefundedMicro    int64      `json:"refunded_micro"`            // credits refunded so far, pending refunds included
+	SubscriptionID   *int64     `json:"subscription_id,omitempty"` // the plan subscription settling the order started
 }
 
 // RedeemCode represents an admin-issued prepaid gift/recharge voucher.

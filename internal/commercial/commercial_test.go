@@ -274,6 +274,7 @@ func TestSettingsSecretMaskingPreservesSecrets(t *testing.T) {
 	require.NoError(t, err)
 	rs.Payment.StripeEnabled = true
 	rs.Payment.StripeSecretKey = "sk_live_super_secret"
+	rs.Payment.StripeWebhookSecret = "whsec_super_secret"
 	rs.Payment.EasyPayKey = "easypay_secret_123"
 
 	masked, err := svc.UpdateSettings(ctx, *rs)

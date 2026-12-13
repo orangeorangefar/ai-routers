@@ -4,6 +4,7 @@
 //   internal/commercial/handlers.go
 // 注意事项:
 //   响应在设置字段之外带 locked_by_server：被服务器配置锁定的 JSON 路径，管理端应显示为只读。
+//   校验失败的 400 在能指出字段时带 field（JSON 路径，如 payment.wechat_mch_id）。
 
 package commercial
 
@@ -43,7 +44,11 @@ func (h *Handlers) AdminUpdateSettings(c *gin.Context) {
 	updated, err := h.svc.UpdateSettings(c.Request.Context(), req)
 	if err != nil {
 		if errors.Is(err, ErrInvalidInput) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			body := gin.H{"error": err.Error()}
+			if se, ok := errors.AsType[*settingError](err); ok {
+				body["field"] = se.Field
+			}
+			c.JSON(http.StatusBadRequest, body)
 			return
 		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})

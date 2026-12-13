@@ -1,10 +1,14 @@
-// 职责: 定义商业化支付网关统一接口、下单请求/响应结构及通用 PEM 密钥解析工具。
+// 职责: 定义商业化支付网关统一接口（下单、回调验签、查单、关单、退款与退款查询）、请求/响应结构，以及网关 API 调用与 PEM 密钥解析等通用工具。
 // 关联文件:
 //   internal/commercial/payment/easypay.go
 //   internal/commercial/payment/alipay.go
 //   internal/commercial/payment/wechat.go
 //   internal/commercial/payment/stripe.go
 //   internal/commercial/service_orders.go
+// 注意事项:
+//   查单、关单和退款的答复不验签、只信 TLS：doQuery 要求 https（测试用的回环地址除外）且不跟随重定向；
+//   易支付把商户密钥放在查单 URL 里，doQuery 返回的错误不能带 URL。
+//   CloseOrder 遇到渠道拒绝关单时要先查单分清「已付」和「早已关闭」：已付返回付款结果交给调用方核销，不能当成关单失败。
 
 package payment
 
@@ -12,25 +16,38 @@ import (
 	"context"
 	"crypto/rsa"
 	"crypto/x509"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
+	"net/url"
+	"regexp"
 	"strings"
+	"time"
 )
 
 // CheckoutRequest describes a unified checkout initiation request for any payment gateway.
 type CheckoutRequest struct {
-	OrderNo          string
-	Subject          string
-	PayChannel       string // "alipay" | "wxpay" | "card" | "sandbox"
-	AmountCNYCents   int64  // Used by CNY providers (EasyPay, Alipay, WeChat)
-	AmountUSDCents   int64  // Used by USD providers (Stripe)
-	Currency         string // "CNY" | "USD"
-	NotifyURL        string
-	ReturnURL        string
-	ClientIP         string
+	OrderNo        string
+	Subject        string
+	PayChannel     string // "alipay" | "wxpay" | "card" | "sandbox"
+	AmountCNYCents int64  // Used by CNY providers (EasyPay, Alipay, WeChat)
+	AmountUSDCents int64  // Used by USD providers (Stripe)
+	Currency       string // "CNY" | "USD"
+	NotifyURL      string
+	ReturnURL      string
+	ClientIP       string
+	ExpiresAt      time.Time // When the order expires; gateways that support it close the payment then
+	// Mobile pays in a phone browser through the channel's mobile web product: Alipay wap.pay, WeChat Pay
+	// H5. The other channels ignore it.
+	Mobile bool
 }
+
+// chinaTZ is Beijing time (UTC+8, no daylight saving), which Alipay and WeChat Pay timestamps use.
+var chinaTZ = time.FixedZone("CST", 8*3600)
 
 // CheckoutResult holds checkout redirect URL or native QR code data returned to the frontend.
 type CheckoutResult struct {
@@ -47,8 +64,71 @@ type NotifyResult struct {
 	PaidAmountCents int64  // Verified amount in minor currency units (CNY fen or USD cents)
 	Currency        string // "CNY" | "USD"
 	VerifyAmount    bool   // When true, callers MUST match PaidAmountCents & Currency against the stored order
+	TradeStatus     string // The gateway's own status, e.g. TRADE_SUCCESS or NOTPAY, for the payment event log
 	AckBody         string
 	AckContentType  string
+
+	// Kind says what a callback reports: "" is a payment answer as above, else one of the Notify* kinds.
+	Kind          string
+	EventID       string        // the gateway's id of the event, when it has one: each event is applied once
+	EventType     string        // the gateway's name of the event, e.g. checkout.session.completed
+	Refund        *RefundResult // NotifyRefund: the refund's new state
+	RefundedCents int64         // NotifyChargeRefunded: all the gateway has refunded of the payment so far
+	Dispute       *Dispute      // NotifyDispute
+}
+
+// Callback kinds besides a payment answer, see NotifyResult.Kind. OrderNo is "" when no order of this
+// site made the payment.
+const (
+	NotifyRefund         = "refund"          // a refund of the order changed state
+	NotifyPaymentFailed  = "payment_failed"  // the order's payment failed after checkout; it will not arrive
+	NotifyChargeRefunded = "charge_refunded" // the gateway refunded some of the payment, maybe not through this site
+	NotifyDispute        = "dispute"         // the payer disputed the payment with their bank
+	NotifyIgnored        = "ignored"         // a verified event this site does not act on
+)
+
+// Dispute is a payer's chargeback of an order's payment.
+type Dispute struct {
+	ID          string
+	ChargeID    string
+	AmountCents int64
+	Currency    string
+	Reason      string // e.g. fraudulent
+	Status      string // e.g. needs_response
+}
+
+var claimedOrderNoPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+// ClaimedOrderNo returns the order number a callback names, read without verifying it, so a rejected
+// callback can still be filed under its order. Never settle anything on it. WeChat encrypts the order
+// number, so its callbacks yield "".
+func ClaimedOrderNo(r *http.Request, body []byte) string {
+	no := r.URL.Query().Get("out_trade_no") // EasyPay
+	if no == "" {
+		if form, err := url.ParseQuery(string(body)); err == nil {
+			no = form.Get("out_trade_no") // Alipay, EasyPay POST
+		}
+	}
+	if no == "" {
+		var evt struct {
+			Data struct {
+				Object struct {
+					ClientReferenceID string            `json:"client_reference_id"`
+					Metadata          map[string]string `json:"metadata"`
+				} `json:"object"`
+			} `json:"data"`
+		}
+		if json.Unmarshal(body, &evt) == nil { // Stripe
+			no = evt.Data.Object.Metadata["order_no"]
+			if no == "" {
+				no = evt.Data.Object.ClientReferenceID
+			}
+		}
+	}
+	if no = strings.TrimSpace(no); !claimedOrderNoPattern.MatchString(no) {
+		return ""
+	}
+	return no
 }
 
 // ParseDecimalToCents parses a positive decimal currency string (e.g. "72.00", "0.01", "100")
@@ -106,6 +186,56 @@ type Provider interface {
 	Name() string
 	CreateCheckout(ctx context.Context, req CheckoutRequest) (*CheckoutResult, error)
 	VerifyNotify(r *http.Request, body []byte) (*NotifyResult, error)
+	// QueryOrder asks the gateway about orderNo; providerTradeNo is the gateway id saved at checkout
+	// (Stripe's session id). A gateway that never saw the order answers unpaid. Ack fields are unset.
+	QueryOrder(ctx context.Context, orderNo, providerTradeNo string) (*NotifyResult, error)
+	// CloseOrder closes the order at the gateway so that it takes no payment from now on, and returns
+	// nil, nil; an order the gateway never opened counts as closed. When the gateway has already taken
+	// the payment it returns that paid answer instead, to be settled like a callback (Ack fields unset).
+	CloseOrder(ctx context.Context, orderNo, providerTradeNo string) (*NotifyResult, error)
+	// Refund asks the gateway to return req.AmountCents of a paid order. req.RefundNo makes it idempotent:
+	// sending the same refund again gets the first one's outcome, never a second refund. An error means
+	// the outcome is unknown and the refund may have been made, except ErrRefundNotSupported: it was not.
+	Refund(ctx context.Context, req RefundRequest) (*RefundResult, error)
+	// QueryRefund asks about a refund sent before; RefundNotFound means the gateway never got it.
+	QueryRefund(ctx context.Context, req RefundRequest) (*RefundResult, error)
+}
+
+var (
+	// ErrQueryNotSupported is QueryOrder's answer for a channel without an order query.
+	ErrQueryNotSupported = errors.New("this payment channel has no order query")
+	// ErrCloseNotSupported is CloseOrder's answer for a channel that cannot close orders: its payment
+	// page stays usable until the gateway's own timeout.
+	ErrCloseNotSupported = errors.New("this payment channel cannot close orders")
+)
+
+// queryClient never follows redirects: query and close answers are trusted on TLS alone, so they must
+// come from the configured host itself.
+var queryClient = &http.Client{
+	Timeout:       15 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+// doQuery sends an order query, close or refund call and returns the HTTP status and up to 1 MiB of body.
+// Answers are not signature-checked, so the URL must be https (loopback hosts aside, for tests). Errors
+// leave the URL out: EasyPay puts the merchant key in it. Callers prefix errors with the call made.
+func doQuery(req *http.Request) (int, []byte, error) {
+	if host := req.URL.Hostname(); req.URL.Scheme != "https" && host != "localhost" && !net.ParseIP(host).IsLoopback() {
+		return 0, nil, fmt.Errorf("needs an https gateway URL, not %s://%s", req.URL.Scheme, host)
+	}
+	resp, err := queryClient.Do(req)
+	if err != nil {
+		if ue, ok := errors.AsType[*url.Error](err); ok {
+			err = ue.Err
+		}
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return 0, nil, fmt.Errorf("read answer: %w", err)
+	}
+	return resp.StatusCode, body, nil
 }
 
 // ParseRSAPrivateKey parses a PKCS1 or PKCS8 PEM private key (or raw base64 body without headers).
