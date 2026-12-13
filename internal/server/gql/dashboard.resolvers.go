@@ -32,6 +32,10 @@ import (
 // Note: This resolver provides high-level dashboard metrics.
 // For detailed request statistics, see RequestStats resolver documentation.
 func (r *queryResolver) DashboardOverview(ctx context.Context) (*DashboardOverview, error) {
+	// The body swallows query errors, so a denied caller would otherwise get zeros instead of an error.
+	if err := authz.RequireScope(ctx, scopes.ScopeReadDashboard); err != nil {
+		return nil, err
+	}
 	ctx = authz.WithScopeDecision(ctx, scopes.ScopeReadDashboard)
 
 	// This resolver intentionally tolerates partial database failures and
@@ -89,6 +93,9 @@ func (r *queryResolver) DashboardOverview(ctx context.Context) (*DashboardOvervi
 // For process tracking (e.g., failed requests), use request/request_execution tables.
 // For channel-level statistics, use request_execution table.
 func (r *queryResolver) RequestStats(ctx context.Context) (*RequestStats, error) {
+	if err := authz.RequireScope(ctx, scopes.ScopeReadDashboard); err != nil {
+		return nil, err
+	}
 	ctx = authz.WithScopeDecision(ctx, scopes.ScopeReadDashboard)
 
 	// This resolver swallows database errors and returns zero counts with a

@@ -230,6 +230,17 @@ func IsValidScope(scope string) bool {
 	return false
 }
 
+// isProjectLevelScope reports whether a project grant may carry scope.
+func isProjectLevelScope(scope ScopeSlug) bool {
+	for _, config := range scopeConfigs {
+		if config.Slug == scope {
+			return slices.Contains(config.Levels, ScopeLevelProject)
+		}
+	}
+
+	return false
+}
+
 // IsSystemOnlyScope reports whether a scope can only be granted at system level.
 // API key scopes are evaluated without a project dimension, so granting a
 // system-only scope to a project-scoped principal would hand it system-wide

@@ -224,7 +224,7 @@ func TestHasScope_UserPrincipal_ProjectMembershipOwner(t *testing.T) {
 	ctx = contexts.WithProjectID(ctx, 100)
 
 	if !HasScope(ctx, scopes.ScopeReadAPIKeys) {
-		t.Error("project owner should have all scopes in their project")
+		t.Error("project owner should have project-level scopes in their project")
 	}
 }
 
