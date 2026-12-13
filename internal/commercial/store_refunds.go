@@ -9,7 +9,8 @@
 // 注意事项:
 //   退款先落账再调渠道：BeginRefund 在一个事务里扣钱包、回滚返佣、累计 refunded_micro 并插入 pending 退款，余额在钱出去之前就被占住；
 //   渠道明确拒绝时 FailRefund 整笔撤销，结果未知时保持 pending，由查询或回调定夺。套餐要等退款成功（CompleteRefund）才结束。
-//   加锁顺序与 CompleteOrderPaid 一致：订单行 → 付款人钱包 → 邀请人钱包；先用 UPDATE 锁行再读，PostgreSQL/MySQL 用 READ COMMITTED。
+//   加锁顺序与 CompleteOrderPaid 一致：订单行 → 付款人钱包 → 订阅 → 邀请人钱包；先用 UPDATE 锁行再读，PostgreSQL/MySQL 用 READ COMMITTED。
+//   钱包必须先于订阅：开通、续费套餐和用量扣费都先锁钱包再锁订阅，反过来会在 PostgreSQL/MySQL 上死锁。
 //   MySQL 的 UPDATE SET 从左到右求值、后面的表达式看到新值，所以 status 的 CASE 必须写在改 refunded_micro 之前。
 //   渠道退款金额按累计比例算（累计应退 − 已发出），多次部分退款的分加起来正好等于实付，不会因逐笔取整多退或少退。
 //   返佣按累计比例回滚，邀请人余额不够时只扣到 0，差额记在 rebate_shortfall_micro，以后不再追扣。
@@ -296,10 +297,6 @@ func (s *Store) beginRefund(ctx context.Context, in refundStart) (*Refund, error
 	}
 	if in.Offline {
 		r.Status = RefundStatusSucceeded
-		// Subscriptions before wallets: CompleteOrderPaid locks them in that order too.
-		if err := s.endRefundedPlanTx(ctx, tx, r, now); err != nil {
-			return nil, err
-		}
 	}
 
 	if toWallet {
@@ -307,6 +304,12 @@ func (s *Store) beginRefund(ctx context.Context, in refundStart) (*Refund, error
 	}
 	if err := s.deductRefundTx(ctx, tx, ord, r, in.Force, now); err != nil {
 		return nil, err
+	}
+	// Wallets before subscriptions, as plan purchases, renewals and usage charges lock them.
+	if in.Offline {
+		if err := s.endRefundedPlanTx(ctx, tx, r, now); err != nil {
+			return nil, err
+		}
 	}
 
 	var inviterID int
