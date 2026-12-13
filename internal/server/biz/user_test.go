@@ -1649,7 +1649,11 @@ func TestProjectUser_RequiresProjectOwnerToChangeOwnership(t *testing.T) {
 	require.False(t, updated.IsOwner)
 	require.Equal(t, []string{"read_users"}, updated.Scopes)
 
-	member, err := service.AddUserToProject(ownerCtx, invitee.ID, project.ID, lo.ToPtr(true), nil, nil)
+	// Adding existing accounts is reserved for system user admins; project owners manage members they already have.
+	_, err = service.AddUserToProject(ownerCtx, invitee.ID, project.ID, lo.ToPtr(true), nil, nil)
+	require.ErrorIs(t, err, privacy.Deny)
+	client.UserProject.Create().SetUserID(invitee.ID).SetProjectID(project.ID).SaveX(setup)
+	member, err := service.UpdateProjectUser(ownerCtx, invitee.ID, project.ID, lo.ToPtr(true), nil, nil, nil)
 	require.NoError(t, err)
 	require.True(t, member.IsOwner)
 	updated, err = service.UpdateProjectUser(ownerCtx, invitee.ID, project.ID, lo.ToPtr(false), nil, nil, nil)
@@ -1671,9 +1675,8 @@ func TestProjectOwnerCanAssignProjectRoles(t *testing.T) {
 	originalRole := client.Role.Create().SetName("Member").SetLevel(role.LevelProject).SetProjectID(project.ID).SaveX(setup)
 	newRole := client.Role.Create().SetName("Editor").SetLevel(role.LevelProject).SetProjectID(project.ID).SaveX(setup)
 
-	membership, err := service.AddUserToProject(ownerCtx, invitee.ID, project.ID, nil, []string{"read_requests"}, []int{originalRole.ID})
-	require.NoError(t, err)
-	require.Equal(t, []int{originalRole.ID}, invitee.QueryRoles().IDsX(setup))
+	membership := client.UserProject.Create().SetUserID(invitee.ID).SetProjectID(project.ID).SetScopes([]string{"read_requests"}).SaveX(setup)
+	client.User.UpdateOneID(invitee.ID).AddRoleIDs(originalRole.ID).SaveX(setup)
 
 	updated, err := service.UpdateProjectUser(ownerCtx, invitee.ID, project.ID, lo.ToPtr(true),
 		[]string{"write_requests"}, []int{newRole.ID}, []int{originalRole.ID})
@@ -1701,8 +1704,13 @@ func TestProjectOwnerCanAssignProjectRoles(t *testing.T) {
 	require.Equal(t, []string{"write_requests"}, stored.Scopes)
 	require.Equal(t, []int{newRole.ID}, invitee.QueryRoles().IDsX(setup))
 
+	// AddUserToProject needs a system user admin; its role write must roll back the membership too.
+	systemOwner := createOwnerUser(t, setup, client)
+	adminCtx := contexts.WithProjectID(contexts.WithUser(authz.NewUserContext(ctx, systemOwner.ID), systemOwner), project.ID)
 	secondInvitee := client.User.Create().SetEmail("second-invitee@example.com").SetPassword("password").SaveX(setup)
 	_, err = service.AddUserToProject(ownerCtx, secondInvitee.ID, project.ID, nil, nil, []int{originalRole.ID})
+	require.ErrorIs(t, err, privacy.Deny)
+	_, err = service.AddUserToProject(adminCtx, secondInvitee.ID, project.ID, nil, nil, []int{originalRole.ID})
 	require.ErrorIs(t, err, writeErr)
 	require.False(t, client.UserProject.Query().
 		Where(userproject.UserIDEQ(secondInvitee.ID), userproject.ProjectIDEQ(project.ID)).

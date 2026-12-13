@@ -54,6 +54,7 @@ type tenantFixture struct {
 	setupCtx context.Context
 	engine   *gin.Engine
 	handler  *GraphqlHandler
+	auth     *biz.AuthService
 
 	owner, tenant, victim        *ent.User
 	tenantProject, victimProject *ent.Project
@@ -153,11 +154,17 @@ func newTenantFixture(t *testing.T, opts ...func(*Dependencies)) *tenantFixture 
 		fx.handler.Graphql.ServeHTTP(c.Writer, c.Request)
 	})
 
-	fx.ownerToken, err = authSvc.GenerateJWTToken(setupCtx, fx.owner)
-	require.NoError(t, err)
-	fx.tenantToken, err = authSvc.GenerateJWTToken(setupCtx, fx.tenant)
-	require.NoError(t, err)
+	fx.auth = authSvc
+	fx.ownerToken = fx.token(t, fx.owner)
+	fx.tenantToken = fx.token(t, fx.tenant)
 	return fx
+}
+
+func (fx *tenantFixture) token(t *testing.T, u *ent.User) string {
+	t.Helper()
+	signed, err := fx.auth.GenerateJWTToken(fx.setupCtx, u)
+	require.NoError(t, err)
+	return signed
 }
 
 // post sends one admin GraphQL request; projectID 0 omits X-Project-ID.

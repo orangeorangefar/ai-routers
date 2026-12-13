@@ -20,6 +20,7 @@ import (
 	"github.com/looplj/axonhub/internal/log"
 	"github.com/looplj/axonhub/internal/objects"
 	"github.com/looplj/axonhub/internal/pkg/xcache"
+	"github.com/looplj/axonhub/internal/scopes"
 )
 
 type UserServiceParams struct {
@@ -432,8 +433,37 @@ func ConvertUserToUserInfo(ctx context.Context, u *ent.User) *objects.UserInfo {
 	}
 }
 
+// errProjectMemberNotAddable answers both an unauthorized caller and a missing target user, so
+// addUserToProject cannot be used to probe which accounts exist.
+var errProjectMemberNotAddable = fmt.Errorf("%w: user cannot be added to this project", privacy.Deny)
+
+// requireProjectMemberAdmin reserves adding existing accounts to system Owners and holders of
+// system-level write_users. Project owners invite members instead: every self-registered user owns
+// a project, and attaching arbitrary user IDs would expose every account through the member list.
+func (s *UserService) requireProjectMemberAdmin(ctx context.Context, userID int) error {
+	if p, ok := authz.GetPrincipal(ctx); (!ok || !p.IsTest()) && !scopes.UserHasScope(ctx, scopes.ScopeWriteUsers) {
+		return errProjectMemberNotAddable
+	}
+
+	exists, err := authz.RunAsHost(ctx, s.entFromContext(ctx), "project-member-target", func(ctx context.Context) (bool, error) {
+		return s.entFromContext(ctx).User.Query().Where(user.IDEQ(userID)).Exist(ctx)
+	})
+	if err != nil {
+		return fmt.Errorf("failed to check user: %w", err)
+	}
+	if !exists {
+		return errProjectMemberNotAddable
+	}
+
+	return nil
+}
+
 // AddUserToProject adds a user to a project with optional owner status, scopes, and roles.
 func (s *UserService) AddUserToProject(ctx context.Context, userID, projectID int, isOwner *bool, scopes []string, roleIDs []int) (*ent.UserProject, error) {
+	if err := s.requireProjectMemberAdmin(ctx, userID); err != nil {
+		return nil, err
+	}
+
 	ownerChange, err := s.permissionValidator.ownerChange(ctx, &projectID, isOwner, false)
 	if err != nil {
 		return nil, fmt.Errorf("permission denied: %w", err)
