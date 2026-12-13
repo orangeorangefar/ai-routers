@@ -20,6 +20,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // CheckoutRequest describes a unified checkout initiation request for any payment gateway.
@@ -33,7 +34,11 @@ type CheckoutRequest struct {
 	NotifyURL      string
 	ReturnURL      string
 	ClientIP       string
+	ExpiresAt      time.Time // When the order expires; gateways that support it close the payment then
 }
+
+// chinaTZ is Beijing time (UTC+8, no daylight saving), which Alipay and WeChat Pay timestamps use.
+var chinaTZ = time.FixedZone("CST", 8*3600)
 
 // CheckoutResult holds checkout redirect URL or native QR code data returned to the frontend.
 type CheckoutResult struct {

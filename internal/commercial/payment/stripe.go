@@ -48,6 +48,9 @@ func (p *StripeProvider) CreateCheckout(ctx context.Context, req CheckoutRequest
 	form.Set("line_items[0][price_data][currency]", "usd")
 	form.Set("line_items[0][price_data][unit_amount]", strconv.FormatInt(req.AmountUSDCents, 10))
 	form.Set("line_items[0][price_data][product_data][name]", req.Subject)
+	if !req.ExpiresAt.IsZero() {
+		form.Set("expires_at", strconv.FormatInt(stripeExpiresAt(req.ExpiresAt, time.Now()).Unix(), 10))
+	}
 
 	base := strings.TrimRight(strings.TrimSpace(p.APIBaseURL), "/")
 	if base == "" {
@@ -87,6 +90,18 @@ func (p *StripeProvider) CreateCheckout(ctx context.Context, req CheckoutRequest
 		PayURL:          parsed.URL,
 		ProviderTradeNo: parsed.ID,
 	}, nil
+}
+
+// stripeExpiresAt clamps an order expiry into what Stripe accepts for a Checkout Session: 30 minutes to
+// 24 hours after creation, with a minute of margin on each side for clock skew.
+func stripeExpiresAt(want, now time.Time) time.Time {
+	if earliest := now.Add(31 * time.Minute); want.Before(earliest) {
+		return earliest
+	}
+	if latest := now.Add(23*time.Hour + 59*time.Minute); want.After(latest) {
+		return latest
+	}
+	return want
 }
 
 // ComputeStripeSignature builds a Stripe v1 HMAC-SHA256 signature for timestamp + "." + payload.

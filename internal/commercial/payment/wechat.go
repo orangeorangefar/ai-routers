@@ -62,6 +62,9 @@ func (p *WechatPayProvider) CreateCheckout(ctx context.Context, req CheckoutRequ
 			"currency": "CNY",
 		},
 	}
+	if !req.ExpiresAt.IsZero() {
+		payload["time_expire"] = req.ExpiresAt.In(chinaTZ).Format(time.RFC3339)
+	}
 	bodyBytes, err := json.Marshal(payload)
 	if err != nil {
 		return nil, err

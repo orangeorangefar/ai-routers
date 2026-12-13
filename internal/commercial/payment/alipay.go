@@ -88,17 +88,16 @@ func (p *AlipayProvider) CreateCheckout(_ context.Context, req CheckoutRequest) 
 		return nil, err
 	}
 
-	bizContent, _ := json.Marshal(map[string]any{
+	biz := map[string]any{
 		"out_trade_no": req.OrderNo,
 		"product_code": "FAST_INSTANT_TRADE_PAY",
 		"total_amount": fmt.Sprintf("%.2f", float64(req.AmountCNYCents)/100.0),
 		"subject":      req.Subject,
-	})
-
-	loc, err := time.LoadLocation("Asia/Shanghai")
-	if err != nil {
-		loc = time.FixedZone("CST", 8*3600)
 	}
+	if !req.ExpiresAt.IsZero() {
+		biz["time_expire"] = req.ExpiresAt.In(chinaTZ).Format("2006-01-02 15:04:05")
+	}
+	bizContent, _ := json.Marshal(biz)
 
 	params := map[string]string{
 		"app_id":      p.AppID,
@@ -106,7 +105,7 @@ func (p *AlipayProvider) CreateCheckout(_ context.Context, req CheckoutRequest) 
 		"format":      "JSON",
 		"charset":     "utf-8",
 		"sign_type":   "RSA2",
-		"timestamp":   time.Now().In(loc).Format("2006-01-02 15:04:05"),
+		"timestamp":   time.Now().In(chinaTZ).Format("2006-01-02 15:04:05"),
 		"version":     "1.0",
 		"notify_url":  req.NotifyURL,
 		"return_url":  req.ReturnURL,

@@ -130,6 +130,7 @@ var Module = fx.Module("commercial",
 	// billing
 
 	// payments
+	fx.Invoke(registerOrderJobs),
 
 	// security
 

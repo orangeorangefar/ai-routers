@@ -231,6 +231,7 @@ func (s *Service) CreateOrder(ctx context.Context, userID int, input CreateOrder
 		NotifyURL:      notifyURL,
 		ReturnURL:      returnURL,
 		ClientIP:       clientIP,
+		ExpiresAt:      order.ExpiresAt,
 	})
 	if err != nil {
 		return nil, err
@@ -410,7 +411,8 @@ func (s *Service) CompleteSandboxOrder(ctx context.Context, userID int, isOwner 
 	if !isOwner && ord.UserID != userID {
 		return nil, false, ErrForbidden
 	}
-	if ord.Status == OrderStatusPending && !ord.ExpiresAt.IsZero() && time.Now().UTC().After(ord.ExpiresAt) {
+	// Unlike a gateway confirming money that already moved, sandbox-pay starts a payment: refuse expired orders.
+	if ord.Status == OrderStatusExpired || (ord.Status == OrderStatusPending && !ord.ExpiresAt.IsZero() && time.Now().UTC().After(ord.ExpiresAt)) {
 		return nil, false, ErrOrderExpired
 	}
 	paid, alreadyPaid, err := s.store.CompleteOrderPaid(ctx, orderNo, "SBX-PAID-"+orderNo, rs)

@@ -1,11 +1,12 @@
-// 职责: 实现支付订单的创建与查询，以及 pending→paid 的幂等核销（入账或开通套餐，并发放邀请返佣）。
+// 职责: 实现支付订单的创建与查询、超时订单置为 expired，以及 pending/expired→paid 的幂等核销（入账或开通套餐，并发放邀请返佣）。
 // 关联文件:
 //   internal/commercial/store.go
 //   internal/commercial/store_plans.go
 //   internal/commercial/service_orders.go
 //   internal/commercial/models.go
 // 注意事项:
-//   CompleteOrderPaid 以 UPDATE … WHERE status='pending' 的影响行数判定首次核销，重复回调返回 alreadyPaid。
+//   CompleteOrderPaid 以 UPDATE … WHERE status IN ('pending','expired') 的影响行数判定首次核销，重复回调返回 alreadyPaid。
+//   过期只表示不再发起新支付：渠道确认已付的过期订单照常入账；套餐已被删除时改为把实付金额充进钱包。
 //   核销事务内查询套餐必须用 getPlanQuery(ctx, tx, …)，不能走 s.db，否则 SQLite 单连接会死锁。
 
 package commercial
@@ -56,6 +57,19 @@ func (s *Store) CreateOrder(ctx context.Context, o Order) (*Order, error) {
 		o.ID, _ = res.LastInsertId()
 	}
 	return &o, nil
+}
+
+// ExpireOrders marks pending orders past expires_at as expired and returns how many it marked. One
+// idempotent UPDATE, safe to run on every replica at once; a late payment still settles the order.
+func (s *Store) ExpireOrders(ctx context.Context, now time.Time) (int64, error) {
+	res, err := s.db.ExecContext(ctx, s.rebind(`
+		UPDATE commercial_orders SET status = ?, updated_at = ?
+		WHERE status = ? AND expires_at < ?
+	`), OrderStatusExpired, now, OrderStatusPending, now)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }
 
 func (s *Store) UpdateOrderCheckout(ctx context.Context, orderNo, payURL, qrCode, providerTradeNo string) error {
@@ -156,7 +170,7 @@ func (s *Store) ListOrders(ctx context.Context, userID *int, status string, limi
 	return list, total, rows.Err()
 }
 
-// CompleteOrderPaid transitions an order from pending -> paid idempotently inside a single transaction,
+// CompleteOrderPaid transitions an order from pending or expired to paid idempotently inside a single transaction,
 // credits wallet or activates subscription plan, and pays out referral rebate if configured.
 // Returns (order, alreadyPaid, error).
 func (s *Store) CompleteOrderPaid(ctx context.Context, orderNo, providerTradeNo string, rs *RuntimeSettings) (*Order, bool, error) {
@@ -167,20 +181,9 @@ func (s *Store) CompleteOrderPaid(ctx context.Context, orderNo, providerTradeNo 
 	if order.Status == OrderStatusPaid {
 		return order, true, nil
 	}
-	if order.Status == OrderStatusExpired {
-		return nil, false, ErrOrderExpired
-	}
-	if order.Status != OrderStatusPending {
+	// Expiry only stops new payments being started: once the gateway confirms the money, it lands.
+	if order.Status != OrderStatusPending && order.Status != OrderStatusExpired {
 		return nil, false, ErrAlreadyPaid
-	}
-	// Allow a 24-hour webhook delivery grace window past ExpiresAt so delayed gateway callbacks
-	// after a user finishes payment are not lost, while rejecting stale/ancient expired orders.
-	if !order.ExpiresAt.IsZero() && time.Now().UTC().After(order.ExpiresAt.Add(24*time.Hour)) {
-		_, _ = s.db.ExecContext(ctx, s.rebind(`
-			UPDATE commercial_orders SET status = ?, updated_at = ?
-			WHERE order_no = ? AND status = ?
-		`), OrderStatusExpired, time.Now().UTC(), orderNo, OrderStatusPending)
-		return nil, false, ErrOrderExpired
 	}
 
 	// Ensure user wallet exists before entering write tx.
@@ -199,28 +202,38 @@ func (s *Store) CompleteOrderPaid(ctx context.Context, orderNo, providerTradeNo 
 		UPDATE commercial_orders
 		SET status = ?, provider_trade_no = CASE WHEN ? <> '' THEN ? ELSE provider_trade_no END,
 		    paid_at = ?, updated_at = ?
-		WHERE order_no = ? AND status = ?
-	`), OrderStatusPaid, providerTradeNo, providerTradeNo, now, now, orderNo, OrderStatusPending)
+		WHERE order_no = ? AND status IN (?, ?)
+	`), OrderStatusPaid, providerTradeNo, providerTradeNo, now, now, orderNo, OrderStatusPending, OrderStatusExpired)
 	if err != nil {
 		return nil, false, err
 	}
 	affected, _ := res.RowsAffected()
 	if affected == 0 {
-		// Another webhook beat us to it.
+		// Another settlement beat us to it, or the order left pending/expired meanwhile.
 		_ = tx.Rollback()
 		latest, getErr := s.GetOrderByNo(ctx, orderNo)
 		if getErr != nil {
 			return nil, false, getErr
 		}
-		return latest, latest.Status == OrderStatusPaid, nil
+		if latest.Status != OrderStatusPaid {
+			return nil, false, ErrAlreadyPaid
+		}
+		return latest, true, nil
 	}
 
+	var plan *Plan
 	if order.OrderType == OrderTypePlan && order.PlanID != nil {
 		// Query plan through tx (not s.db) to avoid SQLite MaxOpenConns(1) pool deadlock.
-		plan, err := s.getPlanQuery(ctx, tx, *order.PlanID)
+		plan, err = s.getPlanQuery(ctx, tx, *order.PlanID)
+		if errors.Is(err, ErrNotFound) {
+			plan, err = nil, nil // deleted after the order expired: the late payment goes to the wallet instead
+		}
 		if err != nil {
 			return nil, false, err
 		}
+	}
+
+	if plan != nil {
 		sub, err := s.activateSubscriptionTx(ctx, tx, order.UserID, plan, now)
 		if err != nil {
 			return nil, false, err
@@ -250,6 +263,10 @@ func (s *Store) CompleteOrderPaid(ctx context.Context, orderNo, providerTradeNo 
 			return nil, false, err
 		}
 	} else {
+		note := fmt.Sprintf("Top-up via %s (%s)", order.Provider, order.PayChannel)
+		if order.OrderType == OrderTypePlan {
+			note = fmt.Sprintf("Paid plan order %s credited to wallet: the plan no longer exists", order.OrderNo)
+		}
 		if _, err := tx.ExecContext(ctx, s.rebind(`
 			UPDATE commercial_wallets
 			SET balance_micro = balance_micro + ?,
@@ -270,7 +287,7 @@ func (s *Store) CompleteOrderPaid(ctx context.Context, orderNo, providerTradeNo 
 			BalanceAfterMicro: w.BalanceMicro,
 			Currency:          order.Currency,
 			RefID:             order.OrderNo,
-			Note:              fmt.Sprintf("Top-up via %s (%s)", order.Provider, order.PayChannel),
+			Note:              note,
 			CreatedAt:         now,
 		}); err != nil {
 			return nil, false, err

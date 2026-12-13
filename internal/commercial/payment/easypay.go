@@ -56,6 +56,7 @@ func (p *EasyPayProvider) CreateCheckout(_ context.Context, req CheckoutRequest)
 	if strings.TrimSpace(p.BaseURL) == "" || strings.TrimSpace(p.PID) == "" || strings.TrimSpace(p.Key) == "" {
 		return nil, errors.New("easypay is not configured")
 	}
+	// The EasyPay protocol has no expiry parameter, so req.ExpiresAt is not sent.
 	payType := req.PayChannel
 	if payType != "alipay" && payType != "wxpay" {
 		payType = "alipay"
