@@ -6,8 +6,8 @@
 //   internal/server/biz/user.go
 //   internal/server/biz/api_key.go
 // 注意事项:
-//   财务与举证记录（钱包、流水、订单、订阅、结算、返佣、兑换领取、条款同意、审计）按 user_id 保留；个人信息只在上游用户行上，注销时清掉，
-//   保留下来的记录因此只连到一个匿名账号。保留原因见 DeleteAccount 的注释。
+//   财务与举证记录（钱包、流水、订单、订阅、结算、返佣、兑换领取、条款同意、审计、审核命中）只按 user_id 关联，本身不存邮箱姓名；
+//   注销时清掉用户行上的个人信息、删掉验证码行（带邮箱和 IP），这些记录就只连到一个匿名账号。保留原因见 DeleteAccount 的注释。
 //   顺序保证可重试：先结清钱包、归档 Key，最后匿名化账号；中途失败时账号仍能登录，用户再提交一次即可。
 //   上游 API Key 鉴权不检查创建者状态，所以必须归档 Key，只停用账号挡不住 Key 调用。
 //   导出不逐条列 usage 流水（重度用户可达百万行），按月份和模型汇总；SQLite 下商业库只有一个连接，导出期间其他商业查询会排队，所以按用户限流。
@@ -129,6 +129,9 @@ type DeleteAccountInput struct {
 func (s *Service) ExportAccountData(ctx context.Context, userID int) (*AccountExport, error) {
 	if !s.cfg.Enabled {
 		return nil, ErrCommercialDisabled
+	}
+	if s.entClient == nil {
+		return nil, errors.New("account export is not wired: missing ent client")
 	}
 	if err := s.checkRateLimits(ctx, rateBudget{"account-export:" + strconv.Itoa(userID), accountExportLimitPerHour, time.Hour}); err != nil {
 		return nil, err
