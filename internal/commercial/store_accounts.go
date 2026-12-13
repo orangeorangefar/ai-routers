@@ -6,6 +6,7 @@
 // 注意事项:
 //   只有 (email, purpose) 下最新的一条验证码有效，重新发送即作废旧码。
 //   校验先用条件 UPDATE 占用一次 attempts 再比对，并发猜码也不会超过上限；库里只存 SHA-256(purpose:email:code)。
+//   验证码行带邮箱和 IP：每次签发时顺带删除过期超过 7 天的行，注销账号时删除该邮箱的全部行。
 
 package commercial
 
@@ -46,7 +47,11 @@ func emailCodeHash(email, purpose, code string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// CreateEmailCode stores a new random 6-digit code for (email, purpose) and returns it.
+// emailCodeRetention is how long a code row, with its email and IP, is kept after it expires.
+const emailCodeRetention = 7 * 24 * time.Hour
+
+// CreateEmailCode stores a new random 6-digit code for (email, purpose) and returns it. It also deletes the
+// codes that expired more than emailCodeRetention ago.
 func (s *Store) CreateEmailCode(ctx context.Context, email, purpose, ip string, ttl time.Duration) (string, error) {
 	n, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
 	if err != nil {
@@ -54,6 +59,9 @@ func (s *Store) CreateEmailCode(ctx context.Context, email, purpose, ip string, 
 	}
 	code := fmt.Sprintf("%06d", n.Int64())
 	now := time.Now().UTC()
+	if _, err := s.db.ExecContext(ctx, s.rebind(`DELETE FROM commercial_email_codes WHERE expires_at < ?`), now.Add(-emailCodeRetention)); err != nil {
+		return "", err
+	}
 	_, err = s.db.ExecContext(ctx, s.rebind(`
 		INSERT INTO commercial_email_codes (email, purpose, code_hash, created_at, expires_at, attempts, ip)
 		VALUES (?, ?, ?, ?, ?, 0, ?)
@@ -115,6 +123,12 @@ func (s *Store) ConsumeEmailCode(ctx context.Context, email, purpose, code strin
 		return ErrInvalidEmailCode
 	}
 	return nil
+}
+
+// DeleteEmailCodes deletes every code sent to email.
+func (s *Store) DeleteEmailCodes(ctx context.Context, email string) error {
+	_, err := s.db.ExecContext(ctx, s.rebind(`DELETE FROM commercial_email_codes WHERE email = ?`), email)
+	return err
 }
 
 func migrateSessionRevocations(ctx context.Context, tx *sql.Tx, d dialect) error {

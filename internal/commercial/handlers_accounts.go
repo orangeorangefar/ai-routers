@@ -1,4 +1,4 @@
-// 职责: 挂载账户相关接口（SMTP 测试邮件、登录注册页配置、邮箱验证码、找回密码、会话吊销），并把账户错误统一映射为 HTTP 状态码与 {"error","code"} 响应。
+// 职责: 挂载账户线的接口（SMTP 测试邮件、登录注册页配置、邮箱验证码、找回密码、会话吊销、站点公告、法律文档、数据导出与注销、审核记录），并把账户错误统一映射为 HTTP 状态码与 {"error","code"} 响应。
 // 关联文件:
 //   internal/commercial/handlers.go
 //   internal/commercial/mailer.go
@@ -41,6 +41,8 @@ func (h *Handlers) registerAccountRoutes(u, m *gin.RouterGroup) {
 	m.DELETE("/announcements/:id", h.AdminDeleteAnnouncement)
 	m.GET("/legal-docs", h.AdminListLegalDocs)
 	m.PUT("/legal-docs/:slug/:locale", h.AdminUpdateLegalDoc)
+	u.GET("/account/export", h.ExportMyData)
+	u.POST("/account/delete", h.DeleteMyAccount)
 }
 
 // RequestEmailCode emails a verification code. The answer is the same whether or not the email has an account.
@@ -86,6 +88,9 @@ var accountErrors = []struct {
 	{ErrLegalDocConflict, http.StatusConflict, "legal_doc_conflict", ""},
 	{ErrEmailNotConfigured, http.StatusServiceUnavailable, "email_not_configured", ""},
 	{ErrEmailSendFailed, http.StatusBadGateway, "email_send_failed", ""},
+	{ErrInvalidPassword, http.StatusBadRequest, "invalid_password", ""},
+	{ErrPasswordNotSet, http.StatusBadRequest, "password_not_set", ""},
+	{ErrOwnerAccount, http.StatusForbidden, "owner_account", ""},
 }
 
 func writeAccountError(c *gin.Context, err error) {
@@ -93,6 +98,12 @@ func writeAccountError(c *gin.Context, err error) {
 	if errors.As(err, &rl) {
 		c.Header("Retry-After", strconv.Itoa(max(1, int(math.Ceil(rl.RetryAfter.Seconds())))))
 		c.JSON(http.StatusTooManyRequests, gin.H{"error": err.Error(), "code": "rate_limited"})
+		return
+	}
+	var br *BalanceRemainingError
+	if errors.As(err, &br) {
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "balance_remaining",
+			"balance_micro": br.BalanceMicro, "active_subscription": br.ActiveSubscription})
 		return
 	}
 	for _, e := range accountErrors {
