@@ -427,11 +427,13 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("commercial.welcome_credit_micro_usd", cd.WelcomeCreditMicroUSD)
 	v.SetDefault("commercial.min_reserve_micro_usd", cd.MinReserveMicroUSD)
 	v.SetDefault("commercial.inflight_ttl", cd.InflightTTL.String())
+	v.SetDefault("commercial.register_rate_limit_per_hour", cd.RegisterRateLimitPerHour)
 	v.SetDefault("commercial.invite_rebate_enabled", cd.InviteRebateEnabled)
 	v.SetDefault("commercial.invite_rebate_mode", cd.InviteRebateMode)
 	v.SetDefault("commercial.invite_rebate_percent", cd.InviteRebatePercent)
 	v.SetDefault("commercial.invite_rebate_fixed_micro_usd", cd.InviteRebateFixed)
 	v.SetDefault("commercial.enable_sandbox_payment", cd.EnableSandboxPayment)
+	v.SetDefault("commercial.secret_key", "")
 }
 
 // parseLogLevel converts a string log level to zapcore.Level.

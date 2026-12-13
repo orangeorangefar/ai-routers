@@ -49,6 +49,10 @@ type Config struct {
 	// EnableSandboxPayment exposes a deterministic test payment gateway for local dev / CI.
 	// Always keep false in production.
 	EnableSandboxPayment bool `conf:"enable_sandbox_payment" yaml:"enable_sandbox_payment" json:"enable_sandbox_payment"`
+
+	// SecretKey encrypts commercial secrets at rest: 64-char hex or base64 of 32 bytes, any other value is
+	// SHA-256 stretched. Set it via AXONHUB_COMMERCIAL_SECRET_KEY; config preview never prints it.
+	SecretKey string `conf:"secret_key" yaml:"-" json:"-"`
 }
 
 // DefaultConfig returns sensible defaults for the AI Routers bilingual commercial gateway.

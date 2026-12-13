@@ -3,6 +3,7 @@
 //   internal/commercial/store.go
 //   internal/commercial/reservation.go
 //   internal/commercial/ratelimit.go
+//   internal/commercial/secretbox.go
 //   internal/commercial/fx_module.go
 
 package commercial
@@ -32,6 +33,7 @@ type Service struct {
 	projectService *biz.ProjectService
 	systemService  *biz.SystemService
 	publicURL      string
+	secrets        *SecretBox
 
 	settingsMu     sync.RWMutex
 	cachedSettings *RuntimeSettings
@@ -64,6 +66,7 @@ func NewService(
 		projectService: projectService,
 		systemService:  systemService,
 		publicURL:      strings.TrimRight(strings.TrimSpace(publicURL), "/"),
+		secrets:        NewSecretBox(cfg.SecretKey),
 		ownerCache:     make(map[int]cachedOwner),
 	}
 }
@@ -73,6 +76,9 @@ func (s *Service) Store() *Store { return s.store }
 func (s *Service) Reservations() ReservationStore { return s.reservations }
 
 func (s *Service) StartupConfig() Config { return s.cfg }
+
+// Secrets encrypts and decrypts secrets stored in commercial_* tables.
+func (s *Service) Secrets() *SecretBox { return s.secrets }
 
 // SetRateLimiter replaces the default in-memory rate limiter (e.g., with RedisRateLimiter).
 func (s *Service) SetRateLimiter(rl RateLimiter) {
