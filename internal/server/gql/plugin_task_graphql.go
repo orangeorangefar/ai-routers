@@ -19,9 +19,9 @@ import (
 	"github.com/looplj/axonhub/internal/server/plugin"
 )
 
-func newTaskGraphQLExecutor(schema graphql.ExecutableSchema, client *ent.Client) plugin.GraphQLExecutor {
+func newTaskGraphQLExecutor(schema graphql.ExecutableSchema, client *ent.Client, hideCost func(context.Context) bool) plugin.GraphQLExecutor {
 	exec := executor.New(schema)
-	configurePluginGraphQL(exec, client)
+	configurePluginGraphQL(exec, client, hideCost)
 	exec.SetQueryCache(lru.New[*ast.QueryDocument](1024))
 	return func(ctx context.Context, query string, variables map[string]any, name string) (json.RawMessage, error) {
 		ctx, cancel := context.WithTimeout(ctx, PluginGraphqlTimeout)

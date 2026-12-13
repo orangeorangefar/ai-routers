@@ -132,6 +132,7 @@ var Module = fx.Module("commercial",
 	// payments
 
 	// security
+	fx.Provide(fx.Annotate(provideCostVisibility, fx.ResultTags(`name:"hide_upstream_cost"`))),
 
 	// accounts
 )
