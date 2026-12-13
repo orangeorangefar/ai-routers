@@ -14,7 +14,7 @@ AI Routers is an open-source, commercial-ready **AI API Aggregation & Adaptive R
   - Integer `int64` micro-USD (`1 USD = 1,000,000 microUSD`) double-entry ledger.
   - Redis Lua / in-memory atomic in-flight reservation preventing concurrent balance drain & subscription double-spend.
   - Enforced across **all** inference paths (`/v1/*`, `/anthropic/*`, `/gemini/*`, `/v1beta/*`, `/v1/realtime*`, `/codex/*`, `/admin/playground/chat`) with dynamic high-cost reserves (`/videos`, `/images`, `/realtime`).
-  - Monthly/daily subscription quota pools with per-plan `allowed_models` whitelist (supports prefix globs like `deepseek-*`) and automatic wallet spillover.
+  - Day-based subscription plans (e.g. 30 days) with daily and whole-period quotas, a per-plan `allowed_models` whitelist (supports prefix globs like `deepseek-*`), and automatic wallet spillover.
 - **Multi-Gateway Domestic & Global Payments（海内外多渠道支付）**:
   - EasyPay (易支付 MD5), Alipay Official (支付宝 RSA2), WeChat Pay APIv3 Native (AEAD_AES_256_GCM + mandatory RSA verification + ±5m anti-replay), Stripe Checkout (HMAC-SHA256), and authenticated dev Sandbox.
   - Strict webhook verification of signature, merchant/app ID, currency, exact payable cents, and idempotent fulfillment.

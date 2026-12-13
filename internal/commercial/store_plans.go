@@ -48,43 +48,43 @@ func (s *Store) SeedDefaultPlans(ctx context.Context) error {
 
 	defaults := []Plan{
 		{
-			Slug:              "starter-monthly",
-			NameZh:            "开发者入门包月",
-			NameEn:            "Developer Starter",
-			DescZh:            "适合个人开发者日常编程与轻量 Agent 调试，每日刷新额度并支持超出自动走钱包余额。",
-			DescEn:            "Ideal for solo developers & daily coding workflows. Daily quota refresh with seamless pay-as-you-go spillover.",
+			Slug:              "starter-30d",
+			NameZh:            "开发者入门套餐（30 天）",
+			NameEn:            "Developer Starter (30 days)",
+			DescZh:            "适合个人开发者日常编程与轻量 Agent 调试。有效期 30 天，每日额度在配额时区零点刷新，超出额度的用量从钱包余额扣费。",
+			DescEn:            "For solo developers and daily coding. Valid for 30 days; the daily quota refreshes at midnight in the quota time zone, and usage beyond it is charged to the wallet.",
 			PriceMicro:        9_900_000, // $9.90
 			DurationDays:      30,
-			DailyQuotaMicro:   600_000,    // $0.60/day
-			MonthlyQuotaMicro: 15_000_000, // $15.00/month value
+			DailyQuotaMicro:   600_000,    // $0.60 a day
+			MonthlyQuotaMicro: 15_000_000, // $15.00 over the 30 days
 			AllowedModels:     []string{},
 			SortOrder:         1,
 			Enabled:           false,
 		},
 		{
-			Slug:              "pro-coding-monthly",
-			NameZh:            "专业编程主力包月",
-			NameEn:            "Pro Coding Plan",
-			DescZh:            "专为 Claude Code、Codex、Cursor 高频重度开发者打造，大额每日与月度额度，毫秒级自动故障切换。",
-			DescEn:            "Built for heavy Claude Code, Codex & Cursor users with generous daily/monthly quotas and sub-100ms adaptive failover.",
+			Slug:              "pro-coding-30d",
+			NameZh:            "专业编程主力套餐（30 天）",
+			NameEn:            "Pro Coding (30 days)",
+			DescZh:            "面向 Claude Code、Codex、Cursor 高频开发者。有效期 30 天，含每日额度与 30 天总额度，超出额度的用量从钱包余额扣费。",
+			DescEn:            "For heavy Claude Code, Codex and Cursor users. Valid for 30 days with a daily quota and a 30-day total quota; usage beyond them is charged to the wallet.",
 			PriceMicro:        29_900_000, // $29.90
 			DurationDays:      30,
-			DailyQuotaMicro:   2_500_000,  // $2.50/day
-			MonthlyQuotaMicro: 50_000_000, // $50.00/month value
+			DailyQuotaMicro:   2_500_000,  // $2.50 a day
+			MonthlyQuotaMicro: 50_000_000, // $50.00 over the 30 days
 			AllowedModels:     []string{},
 			SortOrder:         2,
 			Enabled:           false,
 		},
 		{
-			Slug:              "team-scale-monthly",
-			NameZh:            "团队旗舰高速包月",
-			NameEn:            "Team Scale Plan",
-			DescZh:            "面向小团队与高频自动化 Agent，提供充裕月度额度池与全模型覆盖，超出部分按量平滑计费。",
-			DescEn:            "Designed for engineering teams and autonomous agents with high monthly credit pools across all enabled models.",
+			Slug:              "team-scale-30d",
+			NameZh:            "团队旗舰套餐（30 天）",
+			NameEn:            "Team Scale (30 days)",
+			DescZh:            "面向小团队与自动化 Agent。有效期 30 天，30 天总额度覆盖全部已启用模型，超出额度的用量从钱包余额扣费。",
+			DescEn:            "For teams and autonomous agents. Valid for 30 days; the 30-day total quota covers every enabled model, and usage beyond it is charged to the wallet.",
 			PriceMicro:        99_000_000, // $99.00
 			DurationDays:      30,
-			DailyQuotaMicro:   10_000_000,  // $10.00/day
-			MonthlyQuotaMicro: 180_000_000, // $180.00/month value
+			DailyQuotaMicro:   10_000_000,  // $10.00 a day
+			MonthlyQuotaMicro: 180_000_000, // $180.00 over the 30 days
 			AllowedModels:     []string{},
 			SortOrder:         3,
 			Enabled:           false,
@@ -131,6 +131,7 @@ func (s *Store) CreatePlan(ctx context.Context, p Plan) (*Plan, error) {
 	}
 	p.CreatedAt = now
 	p.UpdatedAt = now
+	p.syncPeriod()
 	return &p, nil
 }
 
@@ -203,35 +204,43 @@ func (s *Store) GetPlan(ctx context.Context, id int64) (*Plan, error) {
 	return s.getPlanQuery(ctx, s.db, id)
 }
 
-func (s *Store) getPlanQuery(ctx context.Context, qr queryRower, id int64) (*Plan, error) {
+const planColumns = `id, slug, name_zh, name_en, desc_zh, desc_en, price_micro, duration_days,
+	daily_quota_micro, monthly_quota_micro, allowed_models_json, sort_order, enabled, created_at, updated_at`
+
+func scanPlan(sc interface{ Scan(dest ...any) error }) (*Plan, error) {
 	var p Plan
 	var allowedRaw string
-	err := qr.QueryRowContext(ctx, s.rebind(`
-		SELECT id, slug, name_zh, name_en, desc_zh, desc_en, price_micro, duration_days,
-		       daily_quota_micro, monthly_quota_micro, allowed_models_json, sort_order, enabled, created_at, updated_at
-		FROM commercial_plans WHERE id = ?
-	`), id).Scan(
+	if err := sc.Scan(
 		&p.ID, &p.Slug, &p.NameZh, &p.NameEn, &p.DescZh, &p.DescEn,
 		&p.PriceMicro, &p.DurationDays, &p.DailyQuotaMicro, &p.MonthlyQuotaMicro,
 		&allowedRaw, &p.SortOrder, &p.Enabled, &p.CreatedAt, &p.UpdatedAt,
-	)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
-	}
-	if err != nil {
+	); err != nil {
 		return nil, err
 	}
 	_ = json.Unmarshal([]byte(allowedRaw), &p.AllowedModels)
 	if p.AllowedModels == nil {
 		p.AllowedModels = []string{}
 	}
+	p.syncPeriod()
 	return &p, nil
 }
 
+// syncPeriod fills the day-based names of the period fields for responses.
+func (p *Plan) syncPeriod() {
+	p.PeriodDays = p.DurationDays
+	p.PeriodQuotaMicro = p.MonthlyQuotaMicro
+}
+
+func (s *Store) getPlanQuery(ctx context.Context, qr queryRower, id int64) (*Plan, error) {
+	p, err := scanPlan(qr.QueryRowContext(ctx, s.rebind(`SELECT `+planColumns+` FROM commercial_plans WHERE id = ?`), id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return p, err
+}
+
 func (s *Store) ListPlans(ctx context.Context, onlyEnabled bool) ([]Plan, error) {
-	q := `SELECT id, slug, name_zh, name_en, desc_zh, desc_en, price_micro, duration_days,
-	             daily_quota_micro, monthly_quota_micro, allowed_models_json, sort_order, enabled, created_at, updated_at
-	      FROM commercial_plans`
+	q := `SELECT ` + planColumns + ` FROM commercial_plans`
 	if onlyEnabled {
 		q += ` WHERE enabled = TRUE`
 	}
@@ -245,20 +254,11 @@ func (s *Store) ListPlans(ctx context.Context, onlyEnabled bool) ([]Plan, error)
 
 	var plans []Plan
 	for rows.Next() {
-		var p Plan
-		var allowedRaw string
-		if err := rows.Scan(
-			&p.ID, &p.Slug, &p.NameZh, &p.NameEn, &p.DescZh, &p.DescEn,
-			&p.PriceMicro, &p.DurationDays, &p.DailyQuotaMicro, &p.MonthlyQuotaMicro,
-			&allowedRaw, &p.SortOrder, &p.Enabled, &p.CreatedAt, &p.UpdatedAt,
-		); err != nil {
+		p, err := scanPlan(rows)
+		if err != nil {
 			return nil, err
 		}
-		_ = json.Unmarshal([]byte(allowedRaw), &p.AllowedModels)
-		if p.AllowedModels == nil {
-			p.AllowedModels = []string{}
-		}
-		plans = append(plans, p)
+		plans = append(plans, *p)
 	}
 	return plans, rows.Err()
 }

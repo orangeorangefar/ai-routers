@@ -38,7 +38,15 @@ const (
 // over, each renewal adding a period of quota.
 func validatePlanInput(p *Plan) error {
 	p.Slug = strings.TrimSpace(p.Slug)
+	if p.DurationDays == 0 {
+		p.DurationDays = p.PeriodDays
+	}
+	if p.MonthlyQuotaMicro == 0 {
+		p.MonthlyQuotaMicro = p.PeriodQuotaMicro
+	}
 	switch {
+	case p.PeriodDays != 0 && p.PeriodDays != p.DurationDays, p.PeriodQuotaMicro != 0 && p.PeriodQuotaMicro != p.MonthlyQuotaMicro:
+		return errors.New("period_days and period_quota_micro restate duration_days and monthly_quota_micro: send one name, or equal values")
 	case p.Slug == "" || len(p.Slug) > maxPlanSlugLen:
 		return fmt.Errorf("slug is required and must be at most %d characters", maxPlanSlugLen)
 	case len(p.NameZh) > maxPlanNameLen || len(p.NameEn) > maxPlanNameLen:
@@ -52,6 +60,7 @@ func validatePlanInput(p *Plan) error {
 	case p.DailyQuotaMicro == 0 && p.MonthlyQuotaMicro == 0:
 		return errors.New("a plan needs a daily_quota_micro or a monthly_quota_micro: without either it covers no usage")
 	}
+	p.syncPeriod()
 	return nil
 }
 

@@ -183,6 +183,11 @@ type Plan struct {
 	Enabled           bool      `json:"enabled"`
 	CreatedAt         time.Time `json:"created_at"`
 	UpdatedAt         time.Time `json:"updated_at"`
+
+	// PeriodDays and PeriodQuotaMicro restate duration_days and monthly_quota_micro: a plan runs for a number of
+	// days, not a calendar month, and its period quota covers those days. Saves accept either name.
+	PeriodDays       int   `json:"period_days"`
+	PeriodQuotaMicro int64 `json:"period_quota_micro"`
 }
 
 // UserSubscription represents an active or historical user subscription.

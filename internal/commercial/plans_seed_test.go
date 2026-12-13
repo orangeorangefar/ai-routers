@@ -25,7 +25,6 @@ func TestSeedDefaultPlans_SeedsDisabledPlansOnlyIntoAnEmptyTable(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, onSale)
 
-
 	t.Run("a database with plans keeps them as they are", func(t *testing.T) {
 		store := newTestStore(t) // a database of its own: the name follows the subtest
 		own, err := store.CreatePlan(ctx, Plan{Slug: "own", NameEn: "Own", PriceMicro: 1, DurationDays: 7, DailyQuotaMicro: 1, Enabled: true})
