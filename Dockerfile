@@ -58,6 +58,12 @@ RUN addgroup -S -g 65532 axonhub \
 WORKDIR /app
 COPY --from=backend-builder --chown=axonhub:axonhub /build/axonhub /app/axonhub
 
+# License texts and notices that must travel with the binary (see NOTICE).
+COPY LICENSE NOTICE /usr/share/doc/ai-routers/
+COPY llm/LICENSE /usr/share/doc/ai-routers/llm/
+COPY llm/bedrock/NOTICE /usr/share/doc/ai-routers/llm/bedrock/
+COPY frontend/NOTICE /usr/share/doc/ai-routers/frontend/
+
 # Keep root as the image default for backward compatibility with SQLite data
 # directories created by older images. Deployments that have prepared writable
 # volumes can still opt in to the unprivileged 65532:65532 user.

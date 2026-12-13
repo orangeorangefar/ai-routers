@@ -1,4 +1,4 @@
-# Test full Docker image build on PRs to unstable
+# Test full Docker image build on PRs to main and unstable
 # Delegates the native-architecture build matrix to the shared reusable
 # workflow docker-build.yml (mode: test), which never logs in, tags, or
 # pushes an image.
@@ -8,6 +8,7 @@ name: Docker build (PR)
 on:
   pull_request:
     branches:
+      - main
       - unstable
 
 permissions:
@@ -33,5 +34,9 @@ jobs:
     with:
       mode: test
       ref: ${{ github.sha }}
+    # The shared job declares packages: write for the push modes and a called
+    # job cannot exceed its caller. Test mode never logs in or pushes, and pull
+    # requests from forks get a read-only token anyway.
     permissions:
       contents: read
+      packages: write

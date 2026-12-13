@@ -69,3 +69,27 @@ jobs:
 
           # optionally use a specific version of Go rather than the latest one
           # go-version: '1.24.7'
+
+  # The job above reports only new issues (issues.new in .golangci.yml). The
+  # commercial module is held to a clean full run instead.
+  lint-commercial:
+    name: Lint (internal/commercial, all issues)
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v7.1.0
+        with:
+          go-version: '1.27.5'
+          cache: true
+
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: latest
+          args: --timeout 10m --new=false ./internal/commercial/...
