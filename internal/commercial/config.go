@@ -59,6 +59,11 @@ type Config struct {
 	// billing
 	// SettlementGrace is how long a finished request waits for its usage to settle before it is charged by estimate.
 	SettlementGrace time.Duration `conf:"settlement_grace" yaml:"settlement_grace" json:"settlement_grace"`
+	// The reconcile job settles, every ReconcileInterval, up to ReconcileBatch usage logs per page from the last
+	// ReconcileWindow that the request path left unsettled.
+	ReconcileInterval time.Duration `conf:"reconcile_interval" yaml:"reconcile_interval" json:"reconcile_interval"`
+	ReconcileBatch    int           `conf:"reconcile_batch" yaml:"reconcile_batch" json:"reconcile_batch"`
+	ReconcileWindow   time.Duration `conf:"reconcile_window" yaml:"reconcile_window" json:"reconcile_window"`
 
 	// payments
 
@@ -97,7 +102,10 @@ func DefaultConfig() Config {
 
 		// Work-stream regions: each stream appends only under its own heading.
 		// billing
-		SettlementGrace: 2 * time.Minute,
+		SettlementGrace:   2 * time.Minute,
+		ReconcileInterval: 5 * time.Minute,
+		ReconcileBatch:    500,
+		ReconcileWindow:   48 * time.Hour,
 
 		// payments
 

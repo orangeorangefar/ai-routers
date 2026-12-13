@@ -469,63 +469,89 @@ func (s *Service) HandleUsageLogRecorded(ctx context.Context, ul *ent.UsageLog) 
 	if s == nil || !s.cfg.Enabled || ul == nil {
 		return
 	}
+	_ = s.settleUsageLog(ctx, ul)
+}
 
-	// Determine billing user from inflight state, APIKey/Project lookup, or JWT user context.
-	var (
-		userID  int
-		isOwner bool
-	)
-	state := getBillingState(ctx)
+// usagePayer resolves who pays for ul: the admission state's user, else the API key's owner, else the Playground
+// user the request records, else the user in ctx. userID is 0 when nobody can be identified.
+func (s *Service) usagePayer(ctx context.Context, state *inflightBillingState, ul *ent.UsageLog) (userID int, isOwner bool, err error) {
 	if state != nil && state.userID > 0 {
-		userID = state.userID
-		isOwner = state.isOwner
-	} else {
-		var keyEntity *ent.APIKey
-		if ctxKey, ok := contexts.GetAPIKey(ctx); ok && ctxKey != nil {
-			keyEntity = ctxKey
-		} else if ul.APIKeyID > 0 && s.entClient != nil {
-			k, err := authz.RunWithSystemBypass(ctx, "commercial-usage-apikey", func(bctx context.Context) (*ent.APIKey, error) {
-				return s.entClient.APIKey.Get(bctx, ul.APIKeyID)
-			})
-			if err != nil && !ent.IsNotFound(err) {
-				s.alerter.Notify(ctx, "settlement_failed", "resolve_user", map[string]any{"usage_log_id": ul.ID, "error": err.Error()})
-				return
-			}
-			keyEntity = k
+		return state.userID, state.isOwner, nil
+	}
+	keyEntity, _ := contexts.GetAPIKey(ctx)
+	if keyEntity == nil && ul.APIKeyID > 0 && s.entClient != nil {
+		k, err := authz.RunWithSystemBypass(ctx, "commercial-usage-apikey", func(bctx context.Context) (*ent.APIKey, error) {
+			return s.entClient.APIKey.Get(bctx, ul.APIKeyID)
+		})
+		if err != nil && !ent.IsNotFound(err) {
+			return 0, false, err
 		}
-		var err error
-		userID, isOwner, err = s.ResolveAPIKeyOwner(ctx, keyEntity, ul.ProjectID)
-		if err != nil {
-			// Never guess the payer: billing the project owner could exempt the usage.
-			s.alerter.Notify(ctx, "settlement_failed", "resolve_user", map[string]any{"usage_log_id": ul.ID, "error": err.Error()})
-			return
-		}
-		if userID <= 0 {
-			if u, ok := contexts.GetUser(ctx); ok && u != nil {
-				userID = u.ID
-				isOwner = u.IsOwner
-			}
+		keyEntity = k
+	}
+	if keyEntity == nil && ul.APIKeyID == 0 {
+		if userID, isOwner, err = s.requestUser(ctx, ul.RequestID); err != nil || userID > 0 {
+			return userID, isOwner, err
 		}
 	}
+	// Never guess the payer on errors: billing the project owner could exempt the usage.
+	if userID, isOwner, err = s.ResolveAPIKeyOwner(ctx, keyEntity, ul.ProjectID); err != nil || userID > 0 {
+		return userID, isOwner, err
+	}
+	if u, ok := contexts.GetUser(ctx); ok && u != nil {
+		return u.ID, u.IsOwner, nil
+	}
+	return 0, false, nil
+}
+
+// requestUser is the Playground user request requestID records; 0 when it records none.
+func (s *Service) requestUser(ctx context.Context, requestID int) (userID int, isOwner bool, err error) {
+	if requestID <= 0 || s.entClient == nil {
+		return 0, false, nil
+	}
+	u, err := authz.RunWithSystemBypass(ctx, "commercial-request-user", func(bctx context.Context) (*ent.User, error) {
+		req, err := s.entClient.Request.Query().Where(request.ID(requestID)).Select(request.FieldUserID).Only(bctx)
+		if err != nil || req.UserID == nil {
+			return nil, err
+		}
+		return s.entClient.User.Get(bctx, *req.UserID)
+	})
+	if ent.IsNotFound(err) || u == nil {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, err
+	}
+	return u.ID, u.IsOwner, nil
+}
+
+// settleUsageLog settles ul against its payer. It alerts what goes wrong, and returns an error when ul stays
+// unsettled so the reconcile job retries it; usage nobody pays for (no payer, exempt, billing off) returns nil.
+func (s *Service) settleUsageLog(ctx context.Context, ul *ent.UsageLog) error {
+	state := getBillingState(ctx)
+	userID, isOwner, err := s.usagePayer(ctx, state, ul)
+	if err != nil {
+		s.alerter.Notify(ctx, "settlement_failed", "resolve_user", map[string]any{"usage_log_id": ul.ID, "error": err.Error()})
+		return err
+	}
 	if userID <= 0 {
-		return
+		return nil
 	}
 
 	rs, err := s.GetSettings(ctx)
 	if err != nil {
 		s.alerter.Notify(ctx, "settlement_failed", "settings_unavailable",
 			map[string]any{"usage_log_id": ul.ID, "user_id": userID, "error": err.Error()})
-		return
+		return err
 	}
 	if !rs.EnforceBilling || (isOwner && !rs.EnforceForOwners) {
-		return
+		return nil
 	}
 
 	requestModel, err := s.requestModel(ctx, state, ul)
 	if err != nil {
 		s.alerter.Notify(ctx, "settlement_failed", "request_model",
 			map[string]any{"usage_log_id": ul.ID, "user_id": userID, "error": err.Error()})
-		return
+		return err
 	}
 
 	upstreamMicro, priced, err := s.usageCostMicro(ctx, ul, rs.CNYPerUSD)
@@ -536,7 +562,7 @@ func (s *Service) HandleUsageLogRecorded(ctx context.Context, ul *ent.UsageLog) 
 		} else {
 			s.alerter.Notify(ctx, "settlement_failed", "system_currency_unavailable", payload)
 		}
-		return
+		return err
 	}
 
 	// A price of 0 charges 0; only usage without any price falls back to the per-1K rate, its cost unknown.
@@ -616,6 +642,7 @@ func (s *Service) HandleUsageLogRecorded(ctx context.Context, ul *ent.UsageLog) 
 	if state != nil && !state.keepUntilClose && !perCall && state.released.CompareAndSwap(false, true) {
 		_ = s.reservations.Release(settleCtx, state.userID, state.requestID)
 	}
+	return err
 }
 
 // requestModel is the model the user requested, after their API key's model mapping: what plan whitelists are

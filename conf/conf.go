@@ -438,6 +438,9 @@ func setDefaults(v *viper.Viper) {
 	// Work-stream regions: each stream appends only under its own heading.
 	// billing
 	v.SetDefault("commercial.settlement_grace", cd.SettlementGrace.String())
+	v.SetDefault("commercial.reconcile_interval", cd.ReconcileInterval.String())
+	v.SetDefault("commercial.reconcile_batch", cd.ReconcileBatch)
+	v.SetDefault("commercial.reconcile_window", cd.ReconcileWindow.String())
 
 	// payments
 

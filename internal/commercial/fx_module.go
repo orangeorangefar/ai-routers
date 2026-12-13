@@ -131,6 +131,10 @@ var Module = fx.Module("commercial",
 	fx.Invoke(func(svc *Service, channels *biz.ChannelService, models *biz.ModelService) {
 		svc.pricing.pricer = newRoutePricer(channels, models)
 	}),
+	fx.Invoke(func(lc fx.Lifecycle, svc *Service) {
+		r := newReconciler(svc)
+		lc.Append(fx.Hook{OnStart: r.start, OnStop: r.stop})
+	}),
 
 	// payments
 
