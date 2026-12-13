@@ -35,6 +35,7 @@ var migrations = []migration{
 	{ID: "20261212_base_0002_audit_logs", Up: migrateAuditLogs},
 
 	// billing: 20261213_billing_*
+	{ID: "20261213_billing_0001_settlement_cost_unknown", Up: migrateSettlementCostUnknown},
 
 	// payments: 20261213_payments_*
 

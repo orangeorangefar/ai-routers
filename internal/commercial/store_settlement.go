@@ -6,17 +6,26 @@
 //   internal/commercial/models.go
 // 注意事项:
 //   幂等依赖 commercial_usage_settlements.usage_log_id 的 UNIQUE 约束与事务内的存在性检查。
+//   upstream_cost_unknown=true 的行按兜底费率收费，upstream_cost_micro 记 0 但含义是“未知”，统计成本和毛利时要区分。
 //   PostgreSQL 用 FOR UPDATE OF s、MySQL 用 FOR UPDATE 锁订阅行；SQLite 依赖商业连接池单连接串行化。
 
 package commercial
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"math"
 	"time"
 )
+
+// migrateSettlementCostUnknown adds the flag for settlements charged at the fallback rate, whose upstream cost
+// is unknown rather than 0.
+func migrateSettlementCostUnknown(ctx context.Context, tx *sql.Tx, d dialect) error {
+	return addColumnIfNotExists(ctx, tx, d, "commercial_usage_settlements", "upstream_cost_unknown",
+		map[dialect]string{anyDialect: "BOOLEAN NOT NULL DEFAULT FALSE"})
+}
 
 // SettleUsage idempotently records per-request upstream cost & retail charge, deducting from active
 // subscription quota first and spilling over any remainder to the user's wallet.
@@ -158,11 +167,11 @@ func (s *Store) SettleUsage(ctx context.Context, st UsageSettlement) (*UsageSett
 		INSERT INTO commercial_usage_settlements
 		(usage_log_id, request_id, user_id, project_id, model_id, channel_id,
 		 prompt_tokens, completion_tokens, cached_tokens,
-		 upstream_cost_micro, retail_charge_micro, sub_deducted_micro, wallet_deducted_micro, profit_micro, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		 upstream_cost_micro, retail_charge_micro, sub_deducted_micro, wallet_deducted_micro, profit_micro, upstream_cost_unknown, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`), st.UsageLogID, st.RequestID, st.UserID, st.ProjectID, st.ModelID, st.ChannelID,
 		st.PromptTokens, st.CompletionTokens, st.CachedTokens,
-		st.UpstreamCostMicro, st.RetailChargeMicro, st.SubDeductedMicro, st.WalletDeductedMicro, st.ProfitMicro, now); err != nil {
+		st.UpstreamCostMicro, st.RetailChargeMicro, st.SubDeductedMicro, st.WalletDeductedMicro, st.ProfitMicro, st.UpstreamCostUnknown, now); err != nil {
 		return nil, err
 	}
 

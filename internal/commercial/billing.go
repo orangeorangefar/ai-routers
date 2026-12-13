@@ -288,6 +288,12 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 		effectiveAvailable := wallet.BalanceMicro + subRemain
 
 		quote, err := svc.quoteReserveMicro(ctx, breq, currency, rs)
+		if errors.Is(err, ErrModelNotPriced) {
+			svc.alerter.Notify(ctx, "model_not_priced", breq.model, map[string]any{"model": breq.model, "user_id": userID})
+			abortBilling(c, http.StatusForbidden, "permission_error", "model_not_priced",
+				"This model has no price configured, so it cannot be billed. Please contact the administrator.")
+			return
+		}
 		if err != nil {
 			log.Error(ctx, "commercial billing price the request failed; failing closed", log.Cause(err))
 			abortBillingUnavailable(c)
@@ -440,7 +446,7 @@ func (s *Service) HandleUsageLogRecorded(ctx context.Context, ul *ent.UsageLog) 
 		return
 	}
 
-	upstreamMicro, _, err := s.usageCostMicro(ctx, ul, rs.CNYPerUSD)
+	upstreamMicro, priced, err := s.usageCostMicro(ctx, ul, rs.CNYPerUSD)
 	if err != nil {
 		payload := map[string]any{"usage_log_id": ul.ID, "user_id": userID, "error": err.Error()}
 		if errors.Is(err, ErrUnsupportedCurrency) {
@@ -451,8 +457,9 @@ func (s *Service) HandleUsageLogRecorded(ctx context.Context, ul *ent.UsageLog) 
 		return
 	}
 
+	// A price of 0 charges 0; only usage without any price falls back to the per-1K rate, its cost unknown.
 	retailMicro := ApplyMultiplier(upstreamMicro, sellMultiplier(rs))
-	if retailMicro == 0 {
+	if !priced {
 		retailMicro = fallbackRetailMicro(ul.TotalTokens, rs.FallbackPer1KMicroUSD)
 	}
 
@@ -469,6 +476,7 @@ func (s *Service) HandleUsageLogRecorded(ctx context.Context, ul *ent.UsageLog) 
 		UpstreamCostMicro: upstreamMicro,
 		RetailChargeMicro: retailMicro,
 	}
+	settlement.UpstreamCostUnknown = !priced
 
 	settleCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -481,6 +489,10 @@ func (s *Service) HandleUsageLogRecorded(ctx context.Context, ul *ent.UsageLog) 
 		)
 		s.alerter.Notify(settleCtx, "settlement_failed", "settle_usage",
 			map[string]any{"usage_log_id": ul.ID, "user_id": userID, "retail_charge_micro": retailMicro, "error": err.Error()})
+	} else if !priced && !rs.AllowUnpricedModels {
+		// Admission rejects unpriced models it can identify; this usage got past it (e.g. a multipart request).
+		s.alerter.Notify(settleCtx, "unpriced_usage", ul.ModelID,
+			map[string]any{"usage_log_id": ul.ID, "user_id": userID, "model_id": ul.ModelID, "retail_charge_micro": retailMicro})
 	}
 
 	if state != nil && state.keepUntilClose && state.cancel != nil {

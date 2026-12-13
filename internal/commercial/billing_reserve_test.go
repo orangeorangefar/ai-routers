@@ -138,8 +138,10 @@ func TestQuoteReserveMicro(t *testing.T) {
 	dear := []routePrice{channelRoute("1", "1"), usd[0]}
 	require.EqualValues(t, 432_000, quote(dear, "USD", req), "the dearest route counts")
 
+	rs.AllowUnpricedModels = true // otherwise unpriced routes are refused (billing_unpriced_test.go)
 	unpriced := []routePrice{{}}
 	require.EqualValues(t, fallbackRetailMicro(11_000, rs.FallbackPer1KMicroUSD), quote(unpriced, "USD", req))
+	rs.AllowUnpricedModels = false
 
 	require.Zero(t, quote(nil, "USD", req), "no route serves the model")
 	require.Zero(t, quote(usd, "USD", billingRequest{bodyBytes: 30_000}), "unknown model")

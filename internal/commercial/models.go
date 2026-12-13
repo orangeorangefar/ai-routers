@@ -99,6 +99,7 @@ type RuntimeSettings struct {
 	// billing
 	DefaultMaxOutputTokens int64 `json:"default_max_output_tokens"` // output cap the reserve assumes when a request sets none; 0: 4096
 	MaxInflightPerUser     int   `json:"max_inflight_per_user"`     // concurrent metered requests per user; 0: 8
+	AllowUnpricedModels    bool  `json:"allow_unpriced_models"`     // admit models some route has no price for, charged the fallback rate
 
 	// payments
 
@@ -264,6 +265,7 @@ type UsageSettlement struct {
 	SubDeductedMicro    int64     `json:"sub_deducted_micro"`
 	WalletDeductedMicro int64     `json:"wallet_deducted_micro"`
 	ProfitMicro         int64     `json:"profit_micro"`
+	UpstreamCostUnknown bool      `json:"upstream_cost_unknown"` // no price: charged the fallback rate, upstream cost not 0 but unknown
 	CreatedAt           time.Time `json:"created_at"`
 }
 

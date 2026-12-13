@@ -14,6 +14,7 @@ package commercial
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -47,6 +48,9 @@ func (rs *RuntimeSettings) maxInflightOrDefault() int {
 	}
 	return defaultMaxInflight
 }
+
+// ErrModelNotPriced means some route of the requested model has neither a channel nor a model library price.
+var ErrModelNotPriced = errors.New("model has no price")
 
 // billingRequest is what admission prices a request by.
 type billingRequest struct {
@@ -110,6 +114,7 @@ func requestedModelFromURL(c *gin.Context) string {
 
 // quoteReserveMicro estimates the most req can cost in retail micro-USD: priced like settlement on each route
 // the model can take, the dearest route counting. It is 0 when the model is unknown or no channel serves it.
+// A route without a price fails with ErrModelNotPriced unless allow_unpriced_models, which quotes the fallback rate.
 func (s *Service) quoteReserveMicro(ctx context.Context, req billingRequest, systemCurrency string, rs *RuntimeSettings) (int64, error) {
 	routes, err := s.routePrices(ctx, req.model)
 	if err != nil || len(routes) == 0 {
@@ -125,6 +130,9 @@ func (s *Service) quoteReserveMicro(ctx context.Context, req billingRequest, sys
 	var quote int64
 	for _, r := range routes {
 		if r.price == nil {
+			if !rs.AllowUnpricedModels {
+				return 0, ErrModelNotPriced
+			}
 			quote = max(quote, fallbackRetailMicro(usage.TotalTokens, rs.FallbackPer1KMicroUSD))
 			continue
 		}
