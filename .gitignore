@@ -184,3 +184,11 @@ superpowers/**
 build/**
 nexusapi
 ai-routers
+
+# Commercial deployment: the real config, secrets, TLS material and database
+# dumps live only on the server.
+deploy/commercial/.env
+deploy/commercial/config.commercial.yml
+deploy/commercial/certs/
+deploy/commercial/certbot/
+deploy/commercial/backups/

@@ -27,8 +27,16 @@ services:
       - AXONHUB_COMMERCIAL_PUBLIC_API_BASE_URL=${PUBLIC_URL:-https://api.example.com}
       - AXONHUB_COMMERCIAL_REGISTER_RATE_LIMIT_PER_HOUR=${REGISTER_RATE_LIMIT_PER_HOUR:-5}
       - AXONHUB_COMMERCIAL_ENABLE_SANDBOX_PAYMENT=false
+      - AXONHUB_COMMERCIAL_SECRET_KEY=${AXONHUB_COMMERCIAL_SECRET_KEY:?set AXONHUB_COMMERCIAL_SECRET_KEY (openssl rand -hex 32)}
     volumes:
-      - ${COMMERCIAL_CONFIG_FILE:-./config.commercial.example.yml}:/app/config.yml:ro
+      # Your copy of config.commercial.example.yml. The long syntax makes a missing
+      # file fail the start instead of Docker creating an empty directory there.
+      - type: bind
+        source: ./config.commercial.yml
+        target: /app/config.yml
+        read_only: true
+        bind:
+          create_host_path: false
       - gateway_logs:/app/logs
     expose:
       - "8090"
