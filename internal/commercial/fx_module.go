@@ -128,6 +128,9 @@ var Module = fx.Module("commercial",
 	// only under your own heading so parallel branches merge cleanly.
 
 	// billing
+	fx.Invoke(func(svc *Service, channels *biz.ChannelService, models *biz.ModelService) {
+		svc.pricing.pricer = newRoutePricer(channels, models)
+	}),
 
 	// payments
 

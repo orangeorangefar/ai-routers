@@ -274,7 +274,7 @@ type PaymentChannelInfo struct {
 	Currency   string `json:"currency"` // CNY | USD
 }
 
-// PublicModelPricing represents a model row in the public bilingual pricing table.
+// PublicModelPricing represents a model row in the public bilingual pricing table. Prices are retail USD.
 type PublicModelPricing struct {
 	ModelID          string   `json:"model_id"`
 	Name             string   `json:"name"`
@@ -285,6 +285,10 @@ type PublicModelPricing struct {
 	OutputPer1MUSD   float64  `json:"output_per_1m_usd"`
 	CacheReadPer1M   float64  `json:"cache_read_per_1m_usd"`
 	CacheWritePer1M  float64  `json:"cache_write_per_1m_usd"`
+	PerRequestUSD    float64  `json:"per_request_usd"`
+	Priced           bool     `json:"priced"`              // false: some route has no price, or no channel serves the model
+	PriceSource      string   `json:"price_source"`        // "channel" | "model_library" | "" (no priced route)
+	HighestOfChannel bool     `json:"highest_of_channels"` // several channels serve the model; each price is the highest
 	ContextWindow    int      `json:"context_window"`
 	MaxOutputTokens  int      `json:"max_output_tokens"`
 	Reasoning        bool     `json:"reasoning"`

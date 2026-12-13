@@ -1,8 +1,12 @@
-// 职责: 提供无需登录的品牌信息，以及公开模型价格表（上游成本乘零售倍率）与在售套餐。
+// 职责: 提供无需登录的品牌信息，以及公开模型价格表（与结算同口径的路由价换算成美元再乘零售倍率）与在售套餐。
 // 关联文件:
 //   internal/commercial/service_settings.go
 //   internal/commercial/handlers_public.go
+//   internal/commercial/pricing.go
 //   internal/server/biz/system.go
+// 注意事项:
+//   价格表不能返回零售倍率或上游成本，否则可以倒推成本价。
+//   只展示价格的基础条目，不含按时段生效的覆盖价；分档价展示最高一档。
 
 package commercial
 
@@ -14,6 +18,7 @@ import (
 	"github.com/looplj/axonhub/internal/authz"
 	"github.com/looplj/axonhub/internal/ent"
 	"github.com/looplj/axonhub/internal/ent/model"
+	"github.com/looplj/axonhub/internal/objects"
 )
 
 // GetPublicBrand returns unauthenticated white-label brand info for the portal, login, and title sync.
@@ -65,7 +70,7 @@ func (s *Service) GetPublicBrand(ctx context.Context, requestOrigin string) (*Pu
 	}, nil
 }
 
-// GetPublicPricing returns all enabled AxonHub models with retail pricing (upstream cost * SellPriceMultiplier) and active plans.
+// GetPublicPricing returns the enabled AxonHub models priced from the same sources settlement uses, and the active plans.
 func (s *Service) GetPublicPricing(ctx context.Context) ([]PublicModelPricing, []Plan, *RuntimeSettings, error) {
 	rs, err := s.GetSettings(ctx)
 	if err != nil {
@@ -77,45 +82,127 @@ func (s *Service) GetPublicPricing(ctx context.Context) ([]PublicModelPricing, [
 	}
 
 	models := make([]PublicModelPricing, 0)
-	if s.entClient != nil {
-		rows, err := authz.RunWithSystemBypass(ctx, "commercial-public-models", func(bctx context.Context) ([]*ent.Model, error) {
-			return s.entClient.Model.Query().
-				Where(model.StatusEQ(model.StatusEnabled)).
-				Order(ent.Asc(model.FieldDeveloper), ent.Asc(model.FieldName)).
-				All(bctx)
-		})
-		if err == nil {
-			mult := rs.SellPriceMultiplier
-			if mult <= 0 {
-				mult = 1.0
-			}
-			round4 := func(v float64) float64 {
-				return math.Round(v*10000) / 10000
-			}
-			for _, m := range rows {
-				item := PublicModelPricing{
-					ModelID:   m.ModelID,
-					Name:      m.Name,
-					Developer: m.Developer,
-					Type:      string(m.Type),
-					Group:     m.Group,
+	if s.entClient == nil {
+		return models, plans, rs, nil
+	}
+	rows, err := authz.RunWithSystemBypass(ctx, "commercial-public-models", func(bctx context.Context) ([]*ent.Model, error) {
+		return s.entClient.Model.Query().
+			Where(model.StatusEQ(model.StatusEnabled)).
+			Order(ent.Asc(model.FieldDeveloper), ent.Asc(model.FieldName)).
+			All(bctx)
+	})
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	currency, err := s.systemCurrency(ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	for _, m := range rows {
+		item := PublicModelPricing{
+			ModelID:   m.ModelID,
+			Name:      m.Name,
+			Developer: m.Developer,
+			Type:      string(m.Type),
+			Group:     m.Group,
+		}
+		if m.ModelCard != nil {
+			item.ContextWindow = m.ModelCard.Limit.Context
+			item.MaxOutputTokens = m.ModelCard.Limit.Output
+			item.Reasoning = m.ModelCard.Reasoning.Supported
+			item.Vision = m.ModelCard.Vision
+			item.ToolCall = m.ModelCard.ToolCall
+			item.ModalitiesInput = m.ModelCard.Modalities.Input
+			item.ModalitiesOutput = m.ModelCard.Modalities.Output
+		}
+		routes, err := s.routePrices(ctx, m.ModelID)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		if err := setRetailPrices(&item, routes, currency, rs); err != nil {
+			return nil, nil, nil, err
+		}
+		models = append(models, item)
+	}
+	return models, plans, rs, nil
+}
+
+// setRetailPrices fills item's prices from its routes: per item the highest price across routes, converted to
+// USD and multiplied by the sell multiplier. A model is priced only when it has routes and every route has a price.
+func setRetailPrices(item *PublicModelPricing, routes []routePrice, systemCurrency string, rs *RuntimeSettings) error {
+	item.Priced = len(routes) > 0
+	pricedRoutes := 0
+	for _, r := range routes {
+		if r.price == nil {
+			item.Priced = false
+			continue
+		}
+		rate, err := unitsPerUSD(routeCurrency(r, systemCurrency), rs.CNYPerUSD)
+		if err != nil {
+			return err
+		}
+		pricedRoutes++
+		if !r.library {
+			item.PriceSource = "channel"
+		} else if item.PriceSource == "" {
+			item.PriceSource = "model_library"
+		}
+		k := sellMultiplier(rs) / rate
+		u := baseUnitPrices(*r.price)
+		item.InputPer1MUSD = max(item.InputPer1MUSD, round4(u.input*k))
+		item.OutputPer1MUSD = max(item.OutputPer1MUSD, round4(u.output*k))
+		item.CacheReadPer1M = max(item.CacheReadPer1M, round4(u.cacheRead*k))
+		item.CacheWritePer1M = max(item.CacheWritePer1M, round4(u.cacheWrite*k))
+		item.PerRequestUSD = max(item.PerRequestUSD, round4(u.perRequest*k))
+	}
+	item.HighestOfChannel = pricedRoutes > 1
+	return nil
+}
+
+func round4(v float64) float64 { return math.Round(v*10000) / 10000 }
+
+// unitPrices are a price's rates per 1M tokens in the price's currency, plus flat fees charged per request.
+type unitPrices struct{ input, output, cacheRead, cacheWrite, perRequest float64 }
+
+// baseUnitPrices reads the unscheduled items of p; tiered items report their highest tier.
+func baseUnitPrices(p objects.ModelPrice) unitPrices {
+	var u unitPrices
+	for _, it := range p.Items {
+		var rate *float64
+		switch it.ItemCode {
+		case objects.PriceItemCodeUsage:
+			rate = &u.input
+		case objects.PriceItemCodeCompletion:
+			rate = &u.output
+		case objects.PriceItemCodePromptCachedToken:
+			rate = &u.cacheRead
+		case objects.PriceItemCodeWriteCachedTokens:
+			rate = &u.cacheWrite
+		default:
+			continue // Realtime rates are not listed here
+		}
+		pricings := []objects.Pricing{it.Pricing}
+		for _, v := range it.PromptWriteCacheVariants {
+			pricings = append(pricings, v.Pricing)
+		}
+		for _, pr := range pricings {
+			switch pr.Mode {
+			case objects.PricingModeUsagePerUnit:
+				if pr.UsagePerUnit != nil {
+					*rate = max(*rate, pr.UsagePerUnit.InexactFloat64())
 				}
-				if m.ModelCard != nil {
-					item.InputPer1MUSD = round4(m.ModelCard.Cost.Input * mult)
-					item.OutputPer1MUSD = round4(m.ModelCard.Cost.Output * mult)
-					item.CacheReadPer1M = round4(m.ModelCard.Cost.CacheRead * mult)
-					item.CacheWritePer1M = round4(m.ModelCard.Cost.CacheWrite * mult)
-					item.ContextWindow = m.ModelCard.Limit.Context
-					item.MaxOutputTokens = m.ModelCard.Limit.Output
-					item.Reasoning = m.ModelCard.Reasoning.Supported
-					item.Vision = m.ModelCard.Vision
-					item.ToolCall = m.ModelCard.ToolCall
-					item.ModalitiesInput = m.ModelCard.Modalities.Input
-					item.ModalitiesOutput = m.ModelCard.Modalities.Output
+			case objects.PricingModeTiered, objects.PricingModeVolume:
+				if pr.UsageTiered != nil {
+					for _, t := range pr.UsageTiered.Tiers {
+						*rate = max(*rate, t.PricePerUnit.InexactFloat64())
+					}
 				}
-				models = append(models, item)
+			case objects.PricingModeFlatFee:
+				if pr.FlatFee != nil {
+					u.perRequest += pr.FlatFee.InexactFloat64()
+				}
 			}
 		}
 	}
-	return models, plans, rs, nil
+	return u
 }

@@ -15,6 +15,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"regexp"
@@ -309,6 +310,20 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 			return
 		}
 
+		// Usage cost is in the system currency; refuse to meter what cannot be converted to USD.
+		currency, err := svc.systemCurrency(ctx)
+		if err != nil {
+			log.Error(ctx, "commercial billing read system currency failed; failing closed", log.Cause(err))
+			abortBillingUnavailable(c)
+			return
+		}
+		if _, err := unitsPerUSD(currency, rs.CNYPerUSD); err != nil {
+			svc.alerter.Notify(ctx, "billing_currency_unsupported", "system_currency", map[string]any{"currency": currency, "error": err.Error()})
+			abortBilling(c, http.StatusServiceUnavailable, "billing_unavailable", "billing_currency_unsupported",
+				"Billing does not support the configured system currency. Please contact the administrator.")
+			return
+		}
+
 		// Ensure wallet exists (fail closed on DB errors to prevent unmetered traffic).
 		wallet, err := svc.Store().EnsureWallet(ctx, userID, 0, nil)
 		if err != nil {
@@ -395,6 +410,10 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 	}
 }
 
+func abortBilling(c *gin.Context, status int, errType, code, message string) {
+	c.AbortWithStatusJSON(status, gin.H{"error": gin.H{"type": errType, "code": code, "message": message}})
+}
+
 func abortBillingUnavailable(c *gin.Context) {
 	c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{
 		"error": gin.H{
@@ -467,16 +486,18 @@ func (s *Service) HandleUsageLogRecorded(ctx context.Context, ul *ent.UsageLog) 
 		return
 	}
 
-	var upstreamMicro int64
-	if ul.TotalCost != nil && *ul.TotalCost > 0 {
-		upstreamMicro = USDToMicro(*ul.TotalCost)
+	upstreamMicro, _, err := s.usageCostMicro(ctx, ul, rs.CNYPerUSD)
+	if err != nil {
+		payload := map[string]any{"usage_log_id": ul.ID, "user_id": userID, "error": err.Error()}
+		if errors.Is(err, ErrUnsupportedCurrency) {
+			s.alerter.Notify(ctx, "billing_currency_unsupported", "system_currency", payload)
+		} else {
+			s.alerter.Notify(ctx, "settlement_failed", "system_currency_unavailable", payload)
+		}
+		return
 	}
 
-	mult := rs.SellPriceMultiplier
-	if mult <= 0 {
-		mult = 1.0
-	}
-	retailMicro := ApplyMultiplier(upstreamMicro, mult)
+	retailMicro := ApplyMultiplier(upstreamMicro, sellMultiplier(rs))
 	if retailMicro == 0 && ul.TotalTokens > 0 && rs.FallbackPer1KMicroUSD > 0 {
 		retailMicro = (ul.TotalTokens * rs.FallbackPer1KMicroUSD) / 1000
 		if retailMicro < 1 {
