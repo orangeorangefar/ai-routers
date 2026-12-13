@@ -133,7 +133,8 @@ func (s *Service) CreateOrder(ctx context.Context, userID int, input CreateOrder
 	if err != nil {
 		return nil, err
 	}
-	if _, err := s.store.EnsureWallet(ctx, userID, 0, nil); err != nil {
+	wallet, err := s.store.EnsureWallet(ctx, userID, 0, nil)
+	if err != nil {
 		return nil, err
 	}
 
@@ -171,6 +172,9 @@ func (s *Service) CreateOrder(ctx context.Context, userID int, input CreateOrder
 		}
 		amountMicro = USDToMicro(input.AmountUSD)
 		subject = fmt.Sprintf("%s API Credits ($%.2f)", rs.BrandName, input.AmountUSD)
+	}
+	if err := s.checkNewAccountTopup(ctx, rs, wallet, amountMicro); err != nil {
+		return nil, err
 	}
 
 	currency := "CNY"

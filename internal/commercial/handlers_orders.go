@@ -6,6 +6,7 @@
 //   internal/commercial/handlers.go
 // 注意事项:
 //   支付回调路由位于 /commercial/payments/webhook/:provider，由各网关适配器完成密码学验签。
+//   下单超出新账号单笔限额时 400 带 code=topup_limit_new_account，前端按 code 而不是 error 文案识别。
 
 package commercial
 
@@ -78,6 +79,13 @@ func (h *Handlers) CreateOrder(c *gin.Context) {
 		return
 	}
 	ord, err := h.svc.CreateOrder(c.Request.Context(), u.ID, req, requestOrigin(c), c.ClientIP())
+	if limit, ok := errors.AsType[*TopupLimitError](err); ok {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": err.Error(), "code": "topup_limit_new_account",
+			"max_amount_micro": limit.MaxMicro, "limit_lifts_at": limit.Until,
+		})
+		return
+	}
 	if err != nil {
 		status := http.StatusBadRequest
 		if errors.Is(err, ErrProviderDisabled) {
