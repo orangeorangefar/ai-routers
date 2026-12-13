@@ -18,7 +18,6 @@ import (
 	"io"
 	"net/http"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -32,6 +31,7 @@ import (
 	"github.com/looplj/axonhub/internal/ent"
 	"github.com/looplj/axonhub/internal/ent/apikey"
 	"github.com/looplj/axonhub/internal/log"
+	"github.com/looplj/axonhub/internal/scopes"
 )
 
 type billingCtxKey struct{}
@@ -166,20 +166,15 @@ func peekRequestedModel(c *gin.Context) string {
 }
 
 // PlaygroundChannelGuardMiddleware restricts Playground channel overrides (channel_id / X-Channel-ID)
-// to System Owners or users holding explicit channel-read scopes so self-registered tenants cannot probe
-// or force routing to specific internal upstream channels.
+// to holders of system read_channels (Owner, direct scope or system role) so self-registered tenants
+// cannot probe or force routing to specific internal upstream channels.
 func PlaygroundChannelGuardMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if c.Query("channel_id") == "" && c.GetHeader("X-Channel-ID") == "" {
 			c.Next()
 			return
 		}
-		u, ok := contexts.GetUser(c.Request.Context())
-		if !ok || u == nil {
-			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "channel override requires owner permissions"})
-			return
-		}
-		if u.IsOwner || slices.Contains(u.Scopes, "*") || slices.Contains(u.Scopes, "read_channels") {
+		if scopes.UserHasScope(c.Request.Context(), scopes.ScopeReadChannels) {
 			c.Next()
 			return
 		}
@@ -193,16 +188,12 @@ func PlaygroundChannelGuardMiddleware() gin.HandlerFunc {
 }
 
 // ChannelAdminGuardMiddleware restricts upstream channel credential/OAuth/SSO helper routes
-// (/admin/{codex,xai,claudecode,antigravity,copilot}/*) to System Owners or users with write_channels
-// scope so self-registered tenants cannot abuse outbound proxy parameters (SSRF) or flood OAuth state caches.
+// (/admin/{codex,xai,claudecode,antigravity,copilot}/*) to holders of system write_channels (Owner,
+// direct scope or system role) so self-registered tenants cannot abuse outbound proxy parameters (SSRF)
+// or flood OAuth state caches.
 func ChannelAdminGuardMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		u, ok := contexts.GetUser(c.Request.Context())
-		if !ok || u == nil {
-			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "channel administrator permission required"})
-			return
-		}
-		if u.IsOwner || slices.Contains(u.Scopes, "*") || slices.Contains(u.Scopes, "write_channels") {
+		if scopes.UserHasScope(c.Request.Context(), scopes.ScopeWriteChannels) {
 			c.Next()
 			return
 		}
@@ -210,24 +201,35 @@ func ChannelAdminGuardMiddleware() gin.HandlerFunc {
 	}
 }
 
-// InvitationCreateGuardMiddleware prevents self-registered personal-project owners from minting
-// unlimited project invitations to bypass allow_self_registration=false and registration rate limits.
+// InvitationCreateGuardMiddleware keeps allow_self_registration=false closed: every self-registered
+// user owns a personal project, so while registration is closed only system user administrators
+// (write_users from Owner, direct scope or system role) may create invitations. While it is open,
+// project user administrators, project Owners included, may invite to the X-Project-ID project as
+// upstream allows; registration through invitations stays rate limited per IP.
 func InvitationCreateGuardMiddleware(svc *Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if svc == nil || !svc.cfg.Enabled {
+		ctx := c.Request.Context()
+		if svc == nil || !svc.cfg.Enabled || scopes.UserHasScope(ctx, scopes.ScopeWriteUsers) {
 			c.Next()
 			return
 		}
-		u, ok := contexts.GetUser(c.Request.Context())
-		if !ok || u == nil {
-			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "system user-management permission required to create invitations"})
+		// Same project check as upstream's canInvite, answered here before the settings lookup.
+		u, _ := contexts.GetUser(ctx)
+		projectID, ok := contexts.GetProjectID(ctx)
+		if !ok || !scopes.EffectiveProjectScope(ctx, u, projectID, scopes.ScopeWriteUsers) {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "write_users permission required to create invitations"})
 			return
 		}
-		if u.IsOwner || slices.Contains(u.Scopes, "*") || slices.Contains(u.Scopes, "write_users") {
-			c.Next()
+		rs, err := svc.GetSettings(ctx)
+		if err != nil {
+			c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "failed to load commercial settings"})
 			return
 		}
-		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "system owner or write_users permission required to create invitations"})
+		if !rs.AllowSelfRegistration {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "self-registration is closed: only system user administrators can create invitations"})
+			return
+		}
+		c.Next()
 	}
 }
 
