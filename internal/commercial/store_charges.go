@@ -400,6 +400,7 @@ func (s *Store) InsertPendingEstimate(ctx context.Context, c RequestCharge, dueA
 		return 0, false, nil
 	}
 	c.Kind, c.Status = chargeKindEstimate, chargeStatusPending
+	dueAt = dueAt.UTC() // the zone the reconcile sweep compares in, whatever the driver does with zones
 	if id, err = s.insertChargeTx(ctx, tx, &c, &dueAt, time.Now().UTC()); err != nil {
 		return 0, false, err
 	}
