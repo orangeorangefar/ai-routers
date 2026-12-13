@@ -301,6 +301,9 @@ func (s *Service) UpdateSettings(ctx context.Context, incoming RuntimeSettings) 
 			return nil, err
 		}
 	}
+	if err := validateRebateSettings(&incoming); err != nil {
+		return nil, err
+	}
 
 	// security
 

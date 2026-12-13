@@ -8,6 +8,7 @@
 //   CompleteOrderPaid 以 UPDATE … WHERE status IN ('pending','expired','cancelled') 的影响行数判定首次核销，重复回调返回 alreadyPaid。
 //   过期和取消只表示不再发起新支付：渠道确认已付的过期或已取消订单照常入账；套餐已被删除时改为把实付金额充进钱包。
 //   核销事务内查询套餐必须用 getPlanQuery(ctx, tx, …)，不能走 s.db，否则 SQLite 单连接会死锁。
+//   返佣在两条入账路径都锁住付款人钱包行之后发放；PostgreSQL/MySQL 上事务用 READ COMMITTED，返佣上限才能看到并发核销。
 
 package commercial
 
@@ -181,7 +182,7 @@ func (s *Store) ListOrders(ctx context.Context, userID *int, status string, limi
 }
 
 // CompleteOrderPaid transitions an unpaid (pending, expired or cancelled) order to paid idempotently inside a single transaction,
-// credits wallet or activates subscription plan, and pays out referral rebate if configured.
+// credits wallet or activates subscription plan, and pays out referral rebate if configured (see payRebateTx).
 // Returns (order, alreadyPaid, error).
 func (s *Store) CompleteOrderPaid(ctx context.Context, orderNo, providerTradeNo string, rs *RuntimeSettings) (*Order, bool, error) {
 	order, err := s.GetOrderByNo(ctx, orderNo)
@@ -201,7 +202,14 @@ func (s *Store) CompleteOrderPaid(ctx context.Context, orderNo, providerTradeNo 
 		return nil, false, err
 	}
 
-	tx, err := s.db.BeginTx(ctx, nil)
+	// The rebate caps read the payer's earlier orders and rebates after the payer's wallet row is locked, so
+	// each statement must see the latest commits; MySQL's default REPEATABLE READ may read a snapshot taken
+	// before that lock. SQLite runs one transaction at a time.
+	var txOpts *sql.TxOptions
+	if s.dialect != "sqlite3" {
+		txOpts = &sql.TxOptions{Isolation: sql.LevelReadCommitted}
+	}
+	tx, err := s.db.BeginTx(ctx, txOpts)
 	if err != nil {
 		return nil, false, err
 	}
@@ -304,55 +312,9 @@ func (s *Store) CompleteOrderPaid(ctx context.Context, orderNo, providerTradeNo 
 		}
 	}
 
-	// Referral recharge rebate (if enabled and user has an inviter).
-	if rs != nil && rs.InviteRebateEnabled && order.AmountMicro > 0 {
-		w, err := s.getWalletTx(ctx, tx, order.UserID)
-		if err == nil && w.InvitedByUserID != nil && *w.InvitedByUserID != order.UserID {
-			inviterID := *w.InvitedByUserID
-			var rebateMicro int64
-			mode := rs.InviteRebateMode
-			if mode == "fixed" {
-				rebateMicro = rs.InviteRebateFixed
-			} else {
-				mode = "percent"
-				rebateMicro = ApplyMultiplier(order.AmountMicro, rs.InviteRebatePercent/100.0)
-			}
-			if rebateMicro > 0 {
-				if _, err := s.getWalletTx(ctx, tx, inviterID); err == nil {
-					if _, err := tx.ExecContext(ctx, s.rebind(`
-						INSERT INTO commercial_rebates
-						(inviter_user_id, invitee_user_id, order_id, order_amount_micro, rebate_amount_micro, rebate_mode, created_at)
-						VALUES (?, ?, ?, ?, ?, ?, ?)
-					`), inviterID, order.UserID, order.ID, order.AmountMicro, rebateMicro, mode, now); err == nil {
-						if _, err := tx.ExecContext(ctx, s.rebind(`
-							UPDATE commercial_wallets
-							SET balance_micro = balance_micro + ?,
-							    total_bonus_micro = total_bonus_micro + ?,
-							    updated_at = ?
-							WHERE user_id = ?
-						`), rebateMicro, rebateMicro, now, inviterID); err != nil {
-							return nil, false, err
-						}
-						inviterWallet, err := s.getWalletTx(ctx, tx, inviterID)
-						if err != nil {
-							return nil, false, err
-						}
-						if err := s.insertLedgerTx(ctx, tx, LedgerEntry{
-							UserID:            inviterID,
-							EntryType:         LedgerTypeInviteRebate,
-							DeltaMicro:        rebateMicro,
-							BalanceAfterMicro: inviterWallet.BalanceMicro,
-							Currency:          "USD",
-							RefID:             order.OrderNo,
-							Note:              fmt.Sprintf("Referral rebate from user #%d order %s", order.UserID, order.OrderNo),
-							CreatedAt:         now,
-						}); err != nil {
-							return nil, false, err
-						}
-					}
-				}
-			}
-		}
+	// Both paths above locked the payer's wallet row, which the rebate caps rely on.
+	if err := s.payRebateTx(ctx, tx, order, rs, now); err != nil {
+		return nil, false, err
 	}
 
 	if err := tx.Commit(); err != nil {

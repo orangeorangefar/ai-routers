@@ -100,6 +100,9 @@ type RuntimeSettings struct {
 	// billing
 
 	// payments
+	RebateFirstOrderOnly     *bool `json:"rebate_first_order_only"`      // null means true: only the invitee's first paid order earns a rebate
+	RebateMaxPerInviteeMicro int64 `json:"rebate_max_per_invitee_micro"` // lifetime cap on the rebates one invitee earns; 0 = no cap
+	RebateFixedCapMicro      int64 `json:"rebate_fixed_cap_micro"`       // cap on one fixed-mode rebate; 0 = no cap
 
 	// security
 
