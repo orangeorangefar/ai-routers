@@ -32,6 +32,10 @@ const (
 	myProjectsQuery    = `query DesktopProjects { myProjects { id name } }`
 )
 
+// desktopInitToken is the server.init_token of the server this launch started; openDesktop sets it
+// before the server reads its configuration.
+var desktopInitToken string
+
 // desktopSession is the UI session injected before the desktop page runs.
 // ProjectID is the GraphQL id string the project store persists, such as
 // gid://axonhub/Project/1.
@@ -147,6 +151,7 @@ func initializeSystem(ctx context.Context, client *http.Client, rawURL, secret s
 		OwnerFirstName: ownerFirstName,
 		OwnerLastName:  ownerLastName,
 		BrandName:      brandName,
+		InitToken:      desktopInitToken,
 	}, &result)
 	if err != nil {
 		if strings.Contains(err.Error(), "already initialized") {

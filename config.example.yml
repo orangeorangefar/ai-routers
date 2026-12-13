@@ -51,6 +51,10 @@ server:
   # Serve GraphQL introspection (__schema/__type) on /admin/graphql and /openapi/v1/graphql.
   # The web UI does not need it; the playgrounds need it for their schema explorer. (env: AXONHUB_SERVER_GRAPHQL_INTROSPECTION)
   graphql_introspection: false
+  # Token POST /admin/system/initialize requires (X-Init-Token header or "init_token" body field) until the
+  # system is initialized. Empty: a random token per process, logged at WARN. Replicas need one shared value.
+  # (env: AXONHUB_SERVER_INIT_TOKEN)
+  # init_token: ""
   # Max multipart form memory for large uploads (e.g. backup restore).
   # Accepts plain bytes or K/M/G suffixes: "32M", "512MB", "1G", "536870912".
   # Default: "32M" (env: AXONHUB_SERVER_MAX_MULTIPART_MEMORY)

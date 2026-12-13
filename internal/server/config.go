@@ -134,6 +134,10 @@ type Config struct {
 	// GraphqlIntrospection serves __schema and __type on the admin and OpenAPI GraphQL endpoints.
 	// The frontend does not need it; the playgrounds need it for their schema explorer.
 	GraphqlIntrospection bool `conf:"graphql_introspection" yaml:"graphql_introspection" json:"graphql_introspection"`
+
+	// InitToken must accompany POST /admin/system/initialize. When empty the server generates one per
+	// process and logs it at WARN; replicas behind one load balancer need the same configured value.
+	InitToken string `conf:"init_token" yaml:"-" json:"-"`
 }
 
 type SSEKeepAlive struct {
