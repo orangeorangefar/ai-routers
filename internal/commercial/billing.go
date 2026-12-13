@@ -11,7 +11,8 @@
 //   图片、音频、视频、审核、搜索端点按次计费（billing_percall.go）：预扣按次价格，响应 2xx 后才扣费，预扣留到扣费之后再释放。
 //   中间件通过 contexts.WithRequestRecordObserver 拿到 orchestrator 持久化的请求 ID，作为请求级扣费的幂等键。
 //   2xx 结束却没有用量结算的请求按估算记待扣（billing_estimate.go），准入时可用额度要减去待扣估算。
-//   准入先按 default_rpm_per_user 限流；每日消费上限（billing_limits.go）的余量和余额一样约束预扣，两者超限都返回 429。
+//   准入顺序：识别计费用户 → 读一次请求体 → 内容审核（moderation.go，被拦的请求不计 RPM、不预扣）→ default_rpm_per_user 限流 → 钱包与预扣；
+//   每日消费上限（billing_limits.go）的余量和余额一样约束预扣，两者超限都返回 429。
 //   无论请求正常完成、上游失败还是流式中断，defer 与结算钩子通过 atomic.Bool 并发安全、幂等地释放预扣槽位。
 //   准入依赖（设置、计费用户、钱包、取价、预扣存储）出错一律 503，不放行未计量的请求；结算时查不到付款人只告警，不猜。
 //   取价与套餐白名单都按用户请求的模型经 API Key 映射后的名字（即路由用的模型），结算沿用同一个名字，不用渠道映射后的 ModelID。
@@ -271,9 +272,19 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 			c.Next()
 			return
 		}
-
 		if isOwner && !rs.EnforceForOwners {
 			c.Next()
+			return
+		}
+
+		// The body is read once, here: moderation and pricing both look at it.
+		breq, body, err := inspectBillingRequest(c)
+		if err != nil {
+			abortBilling(c, http.StatusBadRequest, "invalid_request_error", "invalid_request_body", "Failed to read the request body.")
+			return
+		}
+		// Before anything counts or holds money for the request: a blocked one is neither rate counted nor reserved.
+		if svc.moderateRequest(c, rs, userID, isOwner, body) {
 			return
 		}
 
@@ -315,11 +326,6 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 			return
 		}
 
-		breq, err := inspectBillingRequest(c)
-		if err != nil {
-			abortBilling(c, http.StatusBadRequest, "invalid_request_error", "invalid_request_body", "Failed to read the request body.")
-			return
-		}
 		if breq.model != "" {
 			// Price and check the plan whitelist against what the gateway routes: the API key's model mapping applied.
 			breq.model = orchestrator.NewModelMapper().MapModel(ctx, apiKey, breq.model)

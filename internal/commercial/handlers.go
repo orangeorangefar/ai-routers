@@ -45,6 +45,7 @@ func (h *Handlers) RegisterPublicRoutes(group *gin.RouterGroup) {
 		// security
 
 		// accounts
+		h.registerAccountPublicRoutes(c)
 	}
 }
 
@@ -74,6 +75,7 @@ func (h *Handlers) RegisterAdminRoutes(adminGroup *gin.RouterGroup) {
 	h.registerMFARoutes(u, m)
 
 	// accounts
+	h.registerAccountRoutes(u, m)
 }
 
 func (h *Handlers) requireOwner() gin.HandlerFunc {

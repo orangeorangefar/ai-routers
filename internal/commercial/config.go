@@ -86,16 +86,16 @@ func DefaultConfig() Config {
 		BrandTaglineZh:           "统一路由全球大模型，毫秒级生产交付。",
 		BrandDescription:         "One API key for OpenAI, Claude, Gemini, and DeepSeek — built with adaptive latency routing, three-state circuit breaking, atomic billing, and full observability.",
 		BrandDescriptionZh:       "一个 API Key 畅连 OpenAI、Claude、Gemini 与 DeepSeek 全系模型——内置自适应延迟评分路由、三态熔断隔离、并发防刷穿计费与全链路观测。",
-		SupportEmail:             "support@airouters.dev",
+		SupportEmail:             "", // no default: the operator sets a mailbox on a domain they own
 		AllowSelfRegistration:    true,
 		EnforceBilling:           true,
 		EnforceForOwners:         false,
 		DefaultCurrency:          "CNY",
 		CNYPerUSD:                7.2,
 		SellPriceMultiplier:      1.2,
-		FallbackPer1KMicroUSD:    1000,    // $0.001 / 1K tokens when upstream model price is unset
-		WelcomeCreditMicroUSD:    1000000, // $1.00 welcome trial credit
-		MinReserveMicroUSD:       10000,   // $0.01 atomic inflight reservation per concurrent request
+		FallbackPer1KMicroUSD:    1000,  // $0.001 / 1K tokens when upstream model price is unset
+		WelcomeCreditMicroUSD:    0,     // no sign-up credit unless the operator sets one
+		MinReserveMicroUSD:       10000, // $0.01 atomic inflight reservation per concurrent request
 		InflightTTL:              5 * time.Minute,
 		RegisterRateLimitPerHour: 5,
 		InviteRebateEnabled:      true,

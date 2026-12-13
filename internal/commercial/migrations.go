@@ -59,6 +59,12 @@ var migrations = []migration{
 	{ID: "20261213_security_0001_user_mfa", Up: migrateUserMFA},
 
 	// accounts: 20261213_accounts_*
+	{ID: "20261213_accounts_0001_email_codes", Up: migrateEmailCodes},
+	{ID: "20261213_accounts_0002_session_revocations", Up: migrateSessionRevocations},
+	{ID: "20261213_accounts_0003_announcements", Up: migrateAnnouncements},
+	{ID: "20261213_accounts_0004_legal_docs", Up: migrateLegalDocs},
+	{ID: "20261213_accounts_0005_legal_acceptances", Up: migrateLegalAcceptances},
+	{ID: "20261213_accounts_0006_moderation_hits", Up: migrateModerationHits},
 }
 
 const (

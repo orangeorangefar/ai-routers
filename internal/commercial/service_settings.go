@@ -49,6 +49,8 @@ func (rs *RuntimeSettings) secretFields() []*string {
 		// security
 
 		// accounts
+		&rs.SMTPPassword,
+		&rs.TurnstileSecretKey,
 	}
 }
 
@@ -326,6 +328,26 @@ func (s *Service) UpdateSettings(ctx context.Context, incoming RuntimeSettings) 
 	// security
 
 	// accounts
+	if err := normalizeSMTPSettings(&incoming); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidInput, err)
+	}
+	if incoming.EmailVerificationRequired && !smtpConfigured(&incoming) {
+		return nil, fmt.Errorf("%w: email_verification_required needs smtp_host and smtp_from", ErrInvalidInput)
+	}
+	if err := normalizeCaptchaSettings(&incoming); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidInput, err)
+	}
+	switch incoming.RegistrationMode = strings.TrimSpace(incoming.RegistrationMode); incoming.RegistrationMode {
+	case "", RegistrationOpen, RegistrationInviteOnly, RegistrationClosed:
+	default:
+		return nil, fmt.Errorf("%w: registration_mode must be open, invite_only or closed", ErrInvalidInput)
+	}
+	if err := normalizeSiteInfo(&incoming); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidInput, err)
+	}
+	if err := normalizeModerationSettings(&incoming); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidInput, err)
+	}
 
 	if err := s.saveSettings(ctx, &incoming); err != nil {
 		return nil, err

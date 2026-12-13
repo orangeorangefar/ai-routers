@@ -63,7 +63,7 @@ func (s *Service) GetPublicBrand(ctx context.Context, requestOrigin string) (*Pu
 		BrandLogoURL:          brandLogo,
 		SupportEmail:          rs.SupportEmail,
 		PublicAPIBaseURL:      apiBase,
-		AllowSelfRegistration: rs.AllowSelfRegistration,
+		AllowSelfRegistration: s.registrationMode(rs) != RegistrationClosed,
 		DefaultCurrency:       rs.DefaultCurrency,
 		CNYPerUSD:             rs.CNYPerUSD,
 		WelcomeCreditUSD:      MicroToUSD(rs.WelcomeCreditMicroUSD),

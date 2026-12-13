@@ -17,23 +17,26 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 
+	"github.com/looplj/axonhub/internal/authz"
 	"github.com/looplj/axonhub/internal/contexts"
 	"github.com/looplj/axonhub/internal/ent"
 )
 
 func TestTenantEndpointsHideUpstreamCost(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	store := newTestStore(t)
-	svc := NewService(DefaultConfig(), store, NewMemoryReservationStore(), nil, nil, nil, nil, "")
+	// A real account, so the account endpoints (the data export among them) answer too.
+	svc, client := newAccountsService(t, DefaultConfig())
+	store := svc.store
+	tenant := client.User.Create().SetEmail("tenant@example.com").SetPassword("x").SaveX(authz.WithTestBypass(context.Background()))
 	useSystemCurrency(svc, "USD")
-	fund(t, store, 91, 1_000_000)
+	fund(t, store, tenant.ID, 1_000_000)
 	cost := 0.1
-	svc.HandleUsageLogRecorded(contexts.WithUser(context.Background(), &ent.User{ID: 91}),
+	svc.HandleUsageLogRecorded(contexts.WithUser(context.Background(), &ent.User{ID: tenant.ID}),
 		&ent.UsageLog{ID: 1, ModelID: "m", TotalCost: &cost, TotalTokens: 10})
 
 	router := gin.New()
 	NewHandlers(svc).RegisterPublicRoutes(router.Group("/"))
-	NewHandlers(svc).RegisterAdminRoutes(router.Group("/admin", asUser(91)))
+	NewHandlers(svc).RegisterAdminRoutes(router.Group("/admin", asUser(tenant.ID)))
 
 	checked := 0
 	for _, r := range router.Routes() {

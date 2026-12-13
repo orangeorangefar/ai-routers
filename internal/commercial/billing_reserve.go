@@ -7,7 +7,8 @@
 // 注意事项:
 //   预扣 = (请求体字节/3 个输入 token × 输入单价 + 输出上限 × n × 输出单价) × 零售倍率，按 biz.ComputeUsageCost 计价，
 //   取各路由的最高值，且不低于 computeReserveMicro 给出的下限（$0.01 起，按端点和请求体大小放大）。
-//   JSON 与 multipart 请求体会整个读进内存再放回，下游照常读取；multipart 只读 model 和 n 两个表单字段，其他请求体不解析。
+//   请求体只在这里读一次（最多读到入站处理器的上限 64MB，余下的留给处理器拒绝），读完放回，下游照常读取；
+//   内容审核复用这里读出的字节，不再自己读。multipart 只读 model 和 n 两个表单字段，JSON 以外的请求体不解析。
 
 package commercial
 
@@ -63,36 +64,43 @@ type billingRequest struct {
 	choices   int64 // completions requested (n); 0: not set
 }
 
-// inspectBillingRequest reads the requested model, the body size and the output cap. A JSON or multipart body is
-// read whole and put back for the handlers.
-func inspectBillingRequest(c *gin.Context) (billingRequest, error) {
+// maxInboundBody is the most the inbound handlers read of a request body (llm/httpclient.ReadHTTPRequest); they
+// refuse a longer one.
+const maxInboundBody = 64 << 20
+
+// inspectBillingRequest reads the requested model, the body size and the output cap. It reads the body, whole up to
+// maxInboundBody, puts it back for the handlers and returns what it read, which moderation reuses.
+func inspectBillingRequest(c *gin.Context) (billingRequest, []byte, error) {
 	r := c.Request
 	req := billingRequest{model: requestedModelFromURL(c), bodyBytes: max(r.ContentLength, 0)}
-	ct := strings.ToLower(r.Header.Get("Content-Type"))
-	multipartBody := strings.HasPrefix(ct, "multipart/form-data")
-	if r.Body == nil || r.Body == http.NoBody || (ct != "" && !strings.Contains(ct, "json") && !multipartBody) {
-		return req, nil
+	if r.Body == nil || r.Body == http.NoBody {
+		return req, nil, nil
 	}
-	body, err := io.ReadAll(r.Body)
+	orig := r.Body
+	body, err := io.ReadAll(io.LimitReader(orig, maxInboundBody+1))
 	if err != nil {
-		return req, err
+		return req, nil, err
 	}
-	r.Body = io.NopCloser(bytes.NewReader(body))
+	r.Body = io.NopCloser(io.MultiReader(bytes.NewReader(body), orig)) // past the limit, the rest is for the handler to refuse
 	req.bodyBytes = int64(len(body))
-	if multipartBody {
+	ct := strings.ToLower(r.Header.Get("Content-Type"))
+	if strings.HasPrefix(ct, "multipart/form-data") {
 		model, n := multipartFields(body, r.Header.Get("Content-Type"))
 		if req.model == "" {
 			req.model = model
 		}
 		req.choices = n
-		return req, nil
+		return req, body, nil
+	}
+	if ct != "" && !strings.Contains(ct, "json") {
+		return req, body, nil
 	}
 	if req.model == "" {
 		req.model = strings.TrimSpace(gjson.GetBytes(body, "model").String())
 	}
 	req.maxOutput = maxIntField(body, maxEstimatedOutputTokens, "max_tokens", "max_completion_tokens", "max_output_tokens", "generationConfig.maxOutputTokens")
 	req.choices = maxIntField(body, maxEstimatedChoices, "n", "generationConfig.candidateCount")
-	return req, nil
+	return req, body, nil
 }
 
 // multipartFields reads the model and n form fields of a multipart body (audio transcription, image edits,

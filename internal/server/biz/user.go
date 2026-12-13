@@ -37,6 +37,10 @@ type UserService struct {
 	UserCache           xcache.Cache[ent.User]
 	apiKeyService       *APIKeyService
 	permissionValidator *PermissionValidator
+
+	// OnPasswordChanged, when set, runs after a password change through UpdateUser, UpdateOwnProfile or
+	// ResetPassword is committed. ctx still carries the acting user and session, if any.
+	OnPasswordChanged func(ctx context.Context, userID int)
 }
 
 func NewUserService(params UserServiceParams) *UserService {
@@ -191,9 +195,18 @@ func (s *UserService) UpdateUser(ctx context.Context, id int, input ent.UpdateUs
 
 	runAfterCommit(ctx, func(ctx context.Context) {
 		s.invalidateUserCache(ctx, id)
+		if input.Password != nil {
+			s.passwordChanged(ctx, id)
+		}
 	})
 
 	return user, nil
+}
+
+func (s *UserService) passwordChanged(ctx context.Context, id int) {
+	if s.OnPasswordChanged != nil {
+		s.OnPasswordChanged(ctx, id)
+	}
 }
 
 // UpdateOwnProfile updates fields users are allowed to change for their own account.
@@ -239,9 +252,33 @@ func (s *UserService) UpdateOwnProfile(ctx context.Context, input ent.UpdateUser
 
 		// Invalidate cache
 		s.invalidateUserCache(ctx, id)
+		if input.Password != nil {
+			runAfterCommit(ctx, func(ctx context.Context) { s.passwordChanged(ctx, id) })
+		}
 
 		return user, nil
 	})
+}
+
+// ResetPassword replaces a user's password without the permission checks of UpdateUser. The caller
+// must have proven the user's identity another way, such as an emailed code, and must run it under a
+// system bypass.
+func (s *UserService) ResetPassword(ctx context.Context, id int, password string) error {
+	hashedPassword, err := HashPassword(password)
+	if err != nil {
+		return err
+	}
+
+	if err := s.entFromContext(ctx).User.UpdateOneID(id).SetPassword(hashedPassword).Exec(ctx); err != nil {
+		return fmt.Errorf("failed to reset password: %w", err)
+	}
+
+	runAfterCommit(ctx, func(ctx context.Context) {
+		s.invalidateUserCache(ctx, id)
+		s.passwordChanged(ctx, id)
+	})
+
+	return nil
 }
 
 // UpdateUserStatus updates the status of a user.

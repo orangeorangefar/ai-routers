@@ -70,7 +70,7 @@ func inspect(t *testing.T, req *http.Request) billingRequest {
 	t.Helper()
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c.Request = req
-	br, err := inspectBillingRequest(c)
+	br, _, err := inspectBillingRequest(c)
 	require.NoError(t, err)
 	return br
 }

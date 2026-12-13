@@ -22,9 +22,11 @@ import (
 )
 
 // moduleInvokeDeps supplies the upstream services the Module's invokes take, so a test can build the Module
-// with fx.New and fx.Replace(NewService(...)) without a database. Nothing is started, so zero values do.
+// with fx.New, fx.Supply(cfg) and fx.Replace(NewService(...)) without a database. Nothing is started, so zero
+// values do; the auth service has a user service because the account hooks install on it.
 func moduleInvokeDeps() fx.Option {
-	return fx.Supply(&biz.ChannelService{}, &biz.ModelService{}, &scheduler.Scheduler{})
+	return fx.Supply(&biz.ChannelService{}, &biz.ModelService{}, &scheduler.Scheduler{},
+		&biz.AuthService{UserService: &biz.UserService{}})
 }
 
 func TestModuleProvidesCostHookOnlyWhenEnabled(t *testing.T) {

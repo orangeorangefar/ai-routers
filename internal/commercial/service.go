@@ -43,7 +43,8 @@ type Service struct {
 	ownerCacheMu sync.RWMutex
 	ownerCache   map[int]cachedOwner
 
-	pricing pricingState // billing: route prices and the system currency (pricing.go)
+	pricing pricingState  // billing: route prices and the system currency (pricing.go)
+	acct    accountsState // accounts work stream: background mail, session revocation cache
 }
 
 func NewService(

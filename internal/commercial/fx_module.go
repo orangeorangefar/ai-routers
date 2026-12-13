@@ -145,4 +145,5 @@ var Module = fx.Module("commercial",
 	fx.Invoke(startChannelSecretSync),
 
 	// accounts
+	fx.Invoke(installAccountHooks),
 )

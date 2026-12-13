@@ -129,6 +129,32 @@ type RuntimeSettings struct {
 	// security
 
 	// accounts
+	SMTPHost     string `json:"smtp_host"`
+	SMTPPort     int    `json:"smtp_port"`
+	SMTPUsername string `json:"smtp_username"`
+	SMTPPassword string `json:"smtp_password,omitempty"`
+	SMTPFrom     string `json:"smtp_from"`
+	SMTPTLSMode  string `json:"smtp_tls_mode"` // starttls | tls | none
+	// EmailVerificationRequired makes registration require an emailed code; it needs SMTP.
+	EmailVerificationRequired bool `json:"email_verification_required"`
+	// Cloudflare Turnstile: setting both keys turns the check on.
+	TurnstileSiteKey   string `json:"turnstile_site_key"`
+	TurnstileSecretKey string `json:"turnstile_secret_key,omitempty"`
+	// RegistrationMode is open, invite_only or closed; "" means open. allow_self_registration=false
+	// and commercial.enabled=false close sign-up whatever this says.
+	RegistrationMode string `json:"registration_mode"`
+	// Footer site info for GET /commercial/public/site, next to support_email: a help page and the ICP
+	// and public security filing numbers that sites served from mainland China must show.
+	SupportURL         string `json:"support_url"`
+	ICPNumber          string `json:"icp_number"`
+	PoliceRecordNumber string `json:"police_record_number"`
+	PoliceRecordURL    string `json:"police_record_url"`
+	// Keyword moderation of request input. moderation_keywords holds one rule per line: a keyword matched as
+	// a case-insensitive substring, or a Go regular expression after "re:". moderation_action is block or
+	// log; "" means block.
+	ModerationEnabled  bool   `json:"moderation_enabled"`
+	ModerationKeywords string `json:"moderation_keywords"`
+	ModerationAction   string `json:"moderation_action"`
 }
 
 // PublicBrandInfo is returned by GET /commercial/public/brand without authentication.
@@ -140,7 +166,7 @@ type PublicBrandInfo struct {
 	BrandDescription      string  `json:"brand_description"`
 	BrandDescriptionZh    string  `json:"brand_description_zh"`
 	BrandLogoURL          string  `json:"brand_logo_url"`
-	SupportEmail          string  `json:"support_email"`
+	SupportEmail          string  `json:"support_email,omitempty"` // left out until the operator sets one
 	PublicAPIBaseURL      string  `json:"public_api_base_url"`
 	AllowSelfRegistration bool    `json:"allow_self_registration"`
 	DefaultCurrency       string  `json:"default_currency"`

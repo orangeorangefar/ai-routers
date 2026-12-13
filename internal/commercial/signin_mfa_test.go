@@ -236,8 +236,8 @@ func TestModuleHandsTheSecondFactorToSignIn(t *testing.T) {
 		cfg.Enabled = enabled
 		var h *api.AuthHandlers
 		app := fx.New(fx.NopLogger, Module, moduleInvokeDeps(),
-			fx.Replace(NewService(cfg, nil, nil, nil, nil, nil, nil, "")),
-			fx.Supply(&biz.AuthService{}, &biz.SignInLimiter{}),
+			fx.Supply(cfg), fx.Replace(NewService(cfg, nil, nil, nil, nil, nil, nil, "")),
+			fx.Supply(&biz.SignInLimiter{}),
 			fx.Provide(api.NewAuthHandlers),
 			fx.Populate(&h),
 		)
