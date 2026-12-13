@@ -30,7 +30,8 @@ func TestAudit_RecordsActorIPAndFiltersByAction(t *testing.T) {
 
 	svc.Audit(ctx, "plan.create", "plan", "1", map[string]any{"slug": "pro"})
 	svc.Audit(ctx, "plan.delete", "plan", "1", nil)
-	svc.Audit(context.Background(), "plan.create", "plan", "2", nil) // system action: no actor, no IP
+	var noDetail map[string]any
+	svc.Audit(context.Background(), "plan.create", "plan", "2", noDetail) // system action: no actor, no IP
 
 	items, total, err := store.ListAuditLogs(ctx, "plan.create", 10, 0)
 	require.NoError(t, err)

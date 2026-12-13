@@ -47,9 +47,10 @@ func (s *Service) Audit(ctx context.Context, action, targetType, targetID string
 	}
 	if detail != nil {
 		raw, err := json.Marshal(detail)
-		if err != nil {
+		switch {
+		case err != nil:
 			log.Error(ctx, "commercial audit detail is not JSON serializable", log.String("action", action), log.Cause(err))
-		} else {
+		case string(raw) != "null": // a typed nil map or pointer keeps the "{}" default
 			entry.Detail = raw
 		}
 	}
