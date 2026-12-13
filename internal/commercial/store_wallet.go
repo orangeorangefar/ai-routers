@@ -6,6 +6,7 @@
 // 注意事项:
 //   每次余额变动都要在同一事务内调用 insertLedgerTx 记录 balance_after，流水只追加不修改。
 //   EnsureWallet 只在首次建钱包时发放欢迎赠金，其余调用方一律传 0。
+//   流水金额都是微美元，insertLedgerTx 一律记 currency=USD，忽略调用方传入的币种；旧库里的充值流水可能仍是 CNY。
 
 package commercial
 
@@ -272,9 +273,8 @@ func (s *Store) AdjustWallet(ctx context.Context, userID int, deltaMicro int64, 
 }
 
 func (s *Store) insertLedgerTx(ctx context.Context, tx *sql.Tx, e LedgerEntry) error {
-	if e.Currency == "" {
-		e.Currency = "USD"
-	}
+	// Wallet amounts are micro-USD whatever the payment currency, so the ledger currency is always USD.
+	e.Currency = "USD"
 	if e.CreatedAt.IsZero() {
 		e.CreatedAt = time.Now().UTC()
 	}

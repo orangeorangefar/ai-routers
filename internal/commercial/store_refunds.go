@@ -21,8 +21,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"math"
-	"math/bits"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -652,18 +650,4 @@ func (s *Store) ClaimRefundPoll(ctx context.Context, refundNo string, attempts i
 	}
 	n, err := res.RowsAffected()
 	return n == 1, err
-}
-
-// mulDiv returns a*b/c rounded down for positive values, without overflowing int64 in between. Callers
-// keep a or b at most c, so the result fits; one that would not is capped rather than panicking.
-func mulDiv(a, b, c int64) int64 {
-	if a <= 0 || b <= 0 || c <= 0 {
-		return 0
-	}
-	hi, lo := bits.Mul64(uint64(a), uint64(b))
-	if hi >= uint64(c) {
-		return math.MaxInt64
-	}
-	q, _ := bits.Div64(hi, lo, uint64(c))
-	return int64(min(q, math.MaxInt64))
 }

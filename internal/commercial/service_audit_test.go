@@ -139,9 +139,9 @@ func TestAudit_AdminWritesAreRecorded(t *testing.T) {
 
 	var plan Plan
 	require.NoError(t, json.Unmarshal(do(http.MethodPost, "/admin/commercial/manage/plans",
-		`{"slug":"audit-pro","name_en":"Pro","price_micro":1000000,"duration_days":30,"enabled":true}`, http.StatusCreated), &plan))
+		`{"slug":"audit-pro","name_en":"Pro","price_micro":1000000,"duration_days":30,"daily_quota_micro":100000,"enabled":true}`, http.StatusCreated), &plan))
 	planPath := fmt.Sprintf("/admin/commercial/manage/plans/%d", plan.ID)
-	do(http.MethodPut, planPath, `{"slug":"audit-pro","name_en":"Pro","price_micro":2000000,"duration_days":30,"enabled":false}`, http.StatusOK)
+	do(http.MethodPut, planPath, `{"slug":"audit-pro","name_en":"Pro","price_micro":2000000,"duration_days":30,"daily_quota_micro":100000,"enabled":false}`, http.StatusOK)
 	do(http.MethodDelete, planPath, "", http.StatusOK)
 	do(http.MethodPost, "/admin/commercial/manage/wallets/7/adjust", `{"delta_usd":5,"note":"goodwill"}`, http.StatusOK)
 	var batch struct {

@@ -1,0 +1,309 @@
+// 职责: 对账任务：定时补结算请求路径漏掉的 usage_log，并补扣宽限期已过的待扣估算；多实例下用数据库租约保证同一时刻只有一个实例在跑。
+// 关联文件:
+//   internal/commercial/billing.go
+//   internal/commercial/billing_estimate.go
+//   internal/commercial/store_charges.go
+//   internal/commercial/fx_module.go
+// 注意事项:
+//   只扫最近 reconcile_window（默认 48h）内 total_cost > 0、没有结算记录、写入已超过宽限期的 usage_log；
+//   结算走与请求路径相同的 settleUsageLog（付款人、豁免、白名单口径一致），SettleUsage 按 usage_log_id 幂等。
+//   水位存在 commercial_job_state，停在第一条结算失败的 usage_log 之前；同一条连续失败 3 次后告警 settlement_failed/reconcile
+//   并跳过它；整轮连续失败 3 次也告警。失败计数在内存里，重启后重新计。
+//   usage_logs.created_at 由 ent 按 UTC 写入，SQLite 按字符串比较时间，所以时间参数一律用 UTC。
+//   租约期为两个周期，按进程级 holder 续期；租约被别的实例拿走后，本实例写水位不生效。
+
+package commercial
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/samber/lo"
+
+	"github.com/looplj/axonhub/internal/authz"
+	"github.com/looplj/axonhub/internal/ent"
+	"github.com/looplj/axonhub/internal/ent/usagelog"
+	"github.com/looplj/axonhub/internal/log"
+)
+
+const (
+	reconcileJob         = "reconcile"
+	reconcileMaxFailures = 3  // failures of a usage log, or of whole runs in a row, before alerting
+	reconcileMaxPages    = 10 // batches per run, so a backlog drains without one run holding on for long
+)
+
+func migrateJobState(ctx context.Context, tx *sql.Tx, d dialect) error {
+	_, err := tx.ExecContext(ctx, fmt.Sprintf(`CREATE TABLE IF NOT EXISTS commercial_job_state (
+		name %s NOT NULL PRIMARY KEY,
+		holder %s NOT NULL DEFAULT '',
+		lease_until TIMESTAMP NULL,
+		watermark BIGINT NOT NULL DEFAULT 0,
+		updated_at TIMESTAMP NOT NULL
+	)`, d.varchar(64), d.varchar(64)))
+	return err
+}
+
+// acquireJobLease takes or renews holder's lease on job name until leaseUntil and returns the job's watermark;
+// ok is false while another holder's lease runs.
+func (s *Store) acquireJobLease(ctx context.Context, name, holder string, now, leaseUntil time.Time) (watermark int64, ok bool, err error) {
+	insert := s.rebind(`INSERT INTO commercial_job_state (name, holder, watermark, updated_at) VALUES (?, '', 0, ?) ON CONFLICT(name) DO NOTHING`)
+	if s.dialect == "mysql" {
+		insert = `INSERT INTO commercial_job_state (name, holder, watermark, updated_at) VALUES (?, '', 0, ?) ON DUPLICATE KEY UPDATE name = name`
+	}
+	if _, err := s.db.ExecContext(ctx, insert, name, now); err != nil {
+		return 0, false, err
+	}
+	res, err := s.db.ExecContext(ctx, s.rebind(`
+		UPDATE commercial_job_state SET holder = ?, lease_until = ?, updated_at = ?
+		WHERE name = ? AND (holder = ? OR lease_until IS NULL OR lease_until < ?)`), holder, leaseUntil, now, name, holder, now)
+	if err != nil {
+		return 0, false, err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return 0, false, err
+	}
+	err = s.db.QueryRowContext(ctx, s.rebind(`SELECT watermark FROM commercial_job_state WHERE name = ?`), name).Scan(&watermark)
+	return watermark, err == nil, err
+}
+
+// saveJobWatermark stores job name's watermark, while holder holds its lease.
+func (s *Store) saveJobWatermark(ctx context.Context, name, holder string, watermark int64) error {
+	_, err := s.db.ExecContext(ctx, s.rebind(`UPDATE commercial_job_state SET watermark = ?, updated_at = ? WHERE name = ? AND holder = ?`),
+		watermark, time.Now().UTC(), name, holder)
+	return err
+}
+
+// usageLogIDBounds returns the id of the first usage log written at or after since, and of the last one written at
+// or before until; 0 when there is none.
+func (s *Store) usageLogIDBounds(ctx context.Context, since, until time.Time) (first, last int64, err error) {
+	if err = s.db.QueryRowContext(ctx, s.rebind(`SELECT id FROM usage_logs WHERE created_at >= ? ORDER BY created_at LIMIT 1`), since).Scan(&first); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return 0, 0, err
+	}
+	if err = s.db.QueryRowContext(ctx, s.rebind(`SELECT id FROM usage_logs WHERE created_at <= ? ORDER BY created_at DESC LIMIT 1`), until).Scan(&last); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return 0, 0, err
+	}
+	return first, last, nil
+}
+
+// unsettledUsageLogIDs lists, in id order, usage logs in (after, upTo] written since `since` that cost something
+// and have no settlement.
+func (s *Store) unsettledUsageLogIDs(ctx context.Context, after, upTo int64, since time.Time, limit int) ([]int, error) {
+	rows, err := s.db.QueryContext(ctx, s.rebind(`
+		SELECT u.id FROM usage_logs u
+		WHERE u.id > ? AND u.id <= ? AND u.created_at >= ? AND u.total_cost > 0
+		  AND NOT EXISTS (SELECT 1 FROM commercial_usage_settlements st WHERE st.usage_log_id = u.id)
+		ORDER BY u.id LIMIT ?`), after, upTo, since, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := []int{}
+	for rows.Next() {
+		var id int
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// dueEstimateIDs lists pending estimates whose grace period ended by now.
+func (s *Store) dueEstimateIDs(ctx context.Context, now time.Time, limit int) ([]int64, error) {
+	rows, err := s.db.QueryContext(ctx, s.rebind(`SELECT id FROM commercial_request_charges WHERE status = ? AND due_at <= ? ORDER BY id LIMIT ?`),
+		chargeStatusPending, now.UTC(), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// reconciler runs the reconcile job on an interval while this instance holds its lease.
+type reconciler struct {
+	svc        *Service
+	holder     string
+	failures   map[int]int // consecutive failures per usage log
+	failedRuns int
+	cancel     context.CancelFunc
+	done       chan struct{}
+}
+
+func newReconciler(svc *Service) *reconciler {
+	return &reconciler{svc: svc, holder: uuid.NewString(), failures: map[int]int{}}
+}
+
+func (r *reconciler) start(context.Context) error {
+	if !r.svc.cfg.Enabled {
+		return nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	r.cancel, r.done = cancel, make(chan struct{})
+	interval := r.svc.cfg.ReconcileInterval
+	if interval <= 0 {
+		interval = 5 * time.Minute
+	}
+	go func() {
+		defer close(r.done)
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				r.runOnce(ctx)
+			}
+		}
+	}()
+	return nil
+}
+
+func (r *reconciler) stop(ctx context.Context) error {
+	if r.cancel == nil {
+		return nil
+	}
+	r.cancel()
+	select {
+	case <-r.done:
+	case <-ctx.Done():
+	}
+	return nil
+}
+
+func (r *reconciler) runOnce(ctx context.Context) {
+	err := r.reconcile(ctx)
+	if err == nil {
+		r.failedRuns = 0
+		return
+	}
+	if ctx.Err() != nil {
+		return // shutting down
+	}
+	r.failedRuns++
+	log.Warn(ctx, "commercial reconcile run failed", log.Int("consecutive_failures", r.failedRuns), log.Cause(err))
+	if r.failedRuns >= reconcileMaxFailures {
+		r.svc.alerter.Notify(ctx, "settlement_failed", "reconcile", map[string]any{"consecutive_failed_runs": r.failedRuns, "error": err.Error()})
+	}
+}
+
+// reconcile charges due estimates and settles the usage logs the request path left unsettled, when this instance
+// holds the job's lease.
+func (r *reconciler) reconcile(ctx context.Context) error {
+	s := r.svc
+	batch := s.cfg.ReconcileBatch
+	if batch <= 0 {
+		batch = 500
+	}
+	window := s.cfg.ReconcileWindow
+	if window <= 0 {
+		window = 48 * time.Hour
+	}
+	interval := s.cfg.ReconcileInterval
+	if interval <= 0 {
+		interval = 5 * time.Minute
+	}
+	now := time.Now().UTC()
+	watermark, ok, err := s.store.acquireJobLease(ctx, reconcileJob, r.holder, now, now.Add(2*interval))
+	if err != nil || !ok {
+		return err
+	}
+
+	// Estimates whose timer was lost, e.g. across a restart.
+	due, err := s.store.dueEstimateIDs(ctx, now, batch)
+	if err != nil {
+		return err
+	}
+	for _, id := range due {
+		s.chargeDueEstimate(ctx, id)
+	}
+
+	if s.entClient == nil {
+		return nil
+	}
+	since := now.Add(-window)
+	first, last, err := s.store.usageLogIDBounds(ctx, since, now.Add(-s.settlementGrace()))
+	if err != nil {
+		return err
+	}
+	cursor := max(watermark, first-1)
+	rs, err := s.GetSettings(ctx)
+	if err != nil {
+		return err
+	}
+	if !rs.EnforceBilling || last <= cursor {
+		return s.store.saveJobWatermark(ctx, reconcileJob, r.holder, max(cursor, last, watermark))
+	}
+
+	next, blocked := cursor, false
+	for range reconcileMaxPages {
+		ids, err := s.store.unsettledUsageLogIDs(ctx, cursor, last, since, batch)
+		if err != nil {
+			return err
+		}
+		if len(ids) == 0 {
+			if !blocked {
+				next = last
+			}
+			break
+		}
+		logs, err := authz.RunWithSystemBypass(ctx, "commercial-reconcile", func(bctx context.Context) ([]*ent.UsageLog, error) {
+			return s.entClient.UsageLog.Query().Where(usagelog.IDIn(ids...)).All(bctx)
+		})
+		if err != nil {
+			return err
+		}
+		byID := lo.KeyBy(logs, func(ul *ent.UsageLog) int { return ul.ID })
+		for _, id := range ids {
+			done := true
+			if ul := byID[id]; ul != nil {
+				done = r.settle(ctx, ul)
+			}
+			if !done {
+				blocked = true
+			} else if !blocked {
+				next = int64(id)
+			}
+			cursor = int64(id)
+		}
+		if len(ids) < batch {
+			if !blocked {
+				next = last
+			}
+			break
+		}
+	}
+	return s.store.saveJobWatermark(ctx, reconcileJob, r.holder, next)
+}
+
+// settle settles one usage log; done is false when it failed and should be retried, true once it settled or its
+// failures ran out (alerted and skipped).
+func (r *reconciler) settle(ctx context.Context, ul *ent.UsageLog) (done bool) {
+	err := r.svc.settleUsageLog(ctx, ul)
+	if err == nil {
+		delete(r.failures, ul.ID)
+		return true
+	}
+	r.failures[ul.ID]++
+	if r.failures[ul.ID] < reconcileMaxFailures {
+		return false
+	}
+	delete(r.failures, ul.ID)
+	log.Error(ctx, "commercial reconcile gave up on a usage log", log.Int("usage_log_id", ul.ID), log.Cause(err))
+	r.svc.alerter.Notify(ctx, "settlement_failed", "reconcile", map[string]any{
+		"usage_log_id": ul.ID, "failures": reconcileMaxFailures, "error": err.Error(),
+	})
+	return true
+}

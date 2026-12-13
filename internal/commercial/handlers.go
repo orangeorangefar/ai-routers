@@ -65,6 +65,7 @@ func (h *Handlers) RegisterAdminRoutes(adminGroup *gin.RouterGroup) {
 
 	// Work-stream regions: each stream appends only under its own heading.
 	// billing
+	h.registerBillingRoutes(u, m)
 
 	// payments
 	h.registerRefundRoutes(m)

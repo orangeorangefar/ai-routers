@@ -12,7 +12,7 @@ Core design objectives:
    - Immutable double-entry ledger (`commercial_ledger_entries`).
    - Atomic inflight balance reservation (`RedisReservationStore` via Lua script for multi-node production; `MemoryReservationStore` fallback for standalone local dev).
    - Hybrid billing: active subscription quota window first, automatic spillover to pay-as-you-go wallet balance.
-   - Real-time gross profit reconciliation (`upstream_cost_micro` vs `retail_charge_micro`).
+   - Real-time gross profit reconciliation: revenue (usage paid from wallets plus plan sales) vs known upstream cost.
 4. **Domestic China + Global Payment Readiness**:
    - Order state machine (`pending -> paid | expired | failed | refunded`) with DB-level idempotency preventing double-crediting.
    - Native pluggable gateways: **EasyPay (易支付)**, **Alipay Official (支付宝 RSA2)**, **WeChat Pay Official (微信支付 APIv3)**, **Stripe**, and an opt-in **Sandbox** gateway for local/CI verification.

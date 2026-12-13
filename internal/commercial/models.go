@@ -20,6 +20,7 @@ const (
 	LedgerTypePlanPurchase = "plan_purchase"
 	LedgerTypeAdminAdjust  = "admin_adjust"
 	LedgerTypeRefund       = "refund"
+	LedgerTypePlanRefund   = "plan_refund" // pro-rata refund of a cancelled plan to the wallet
 
 	OrderTypeTopup = "topup"
 	OrderTypePlan  = "plan"
@@ -108,6 +109,15 @@ type RuntimeSettings struct {
 
 	// Work-stream regions: each stream appends only under its own heading.
 	// billing
+	DefaultMaxOutputTokens int64 `json:"default_max_output_tokens"` // output cap the reserve assumes when a request sets none; 0: 4096
+	MaxInflightPerUser     int   `json:"max_inflight_per_user"`     // concurrent metered requests per user; 0: 8
+	AllowUnpricedModels    bool  `json:"allow_unpriced_models"`     // admit models some route has no price for, charged the fallback rate
+	// QuotaTimezone is the IANA time zone daily limits count days in; "": Asia/Shanghai.
+	QuotaTimezone string `json:"quota_timezone"`
+	// DefaultDailySpendCapMicro caps what a user is charged per day unless their wallet sets its own cap; 0: no cap.
+	DefaultDailySpendCapMicro int64 `json:"default_daily_spend_cap_micro"`
+	// DefaultRPMPerUser limits each user's metered requests per minute; 0: no limit.
+	DefaultRPMPerUser int `json:"default_rpm_per_user"`
 
 	// payments
 	RebateFirstOrderOnly     *bool  `json:"rebate_first_order_only"`      // null means true: only the invitee's first paid order earns a rebate
@@ -154,14 +164,15 @@ type Wallet struct {
 	UpdatedAt           time.Time `json:"updated_at"`
 }
 
-// LedgerEntry is an immutable audit record for any wallet mutation.
+// LedgerEntry is an immutable audit record for any wallet mutation. Tenants read their own entries
+// (GET /admin/commercial/ledger), so the upstream cost is never serialized; Owner views need their own type.
 type LedgerEntry struct {
 	ID                int64     `json:"id"`
 	UserID            int       `json:"user_id"`
 	EntryType         string    `json:"entry_type"`
 	DeltaMicro        int64     `json:"delta_micro"`
 	BalanceAfterMicro int64     `json:"balance_after_micro"`
-	UpstreamCostMicro int64     `json:"upstream_cost_micro"`
+	UpstreamCostMicro int64     `json:"-"`
 	RetailChargeMicro int64     `json:"retail_charge_micro"`
 	Currency          string    `json:"currency"`
 	RefID             string    `json:"ref_id"`
@@ -189,6 +200,11 @@ type Plan struct {
 	Enabled           bool      `json:"enabled"`
 	CreatedAt         time.Time `json:"created_at"`
 	UpdatedAt         time.Time `json:"updated_at"`
+
+	// PeriodDays and PeriodQuotaMicro restate duration_days and monthly_quota_micro: a plan runs for a number of
+	// days, not a calendar month, and its period quota covers those days. Saves accept either name.
+	PeriodDays       int   `json:"period_days"`
+	PeriodQuotaMicro int64 `json:"period_quota_micro"`
 }
 
 // UserSubscription represents an active or historical user subscription.
@@ -210,6 +226,15 @@ type UserSubscription struct {
 	PeriodUsedMicro   int64     `json:"period_used_micro"`
 	CreatedAt         time.Time `json:"created_at"`
 	UpdatedAt         time.Time `json:"updated_at"`
+
+	// Plan terms kept from the purchase, with the quotas and whitelist above: later plan edits do not reach them.
+	PriceMicro        int64 `json:"price_micro"`        // price the plan was bought at
+	PaidMicro         int64 `json:"paid_micro"`         // paid in all: the purchase and its renewals
+	PeriodDays        int   `json:"period_days"`        // days one purchase lasts
+	PeriodQuotaMicro  int64 `json:"period_quota_micro"` // quota for the whole subscription; monthly_quota_micro restates it
+	SellMultiplierPPM int64 `json:"-"`                  // sell multiplier ×1e6 the plan spends quota at; 0: the current one
+
+	Renewed bool `json:"renewed,omitempty"` // set on the purchase that renewed this subscription; not stored
 }
 
 // Order represents a recharge or plan-purchase payment order.
@@ -280,7 +305,14 @@ type UsageSettlement struct {
 	SubDeductedMicro    int64     `json:"sub_deducted_micro"`
 	WalletDeductedMicro int64     `json:"wallet_deducted_micro"`
 	ProfitMicro         int64     `json:"profit_micro"`
+	UpstreamCostUnknown bool      `json:"upstream_cost_unknown"` // no price: charged the fallback rate, upstream cost not 0 but unknown
+	BalanceAfterMicro   int64     `json:"-"`                     // wallet balance after this settlement debited it; not stored
+	RequestModel        string    `json:"-"`                     // model the user requested (after API key mapping): plan whitelists check it; not stored
+	SpendDay            string    `json:"-"`                     // quota-time-zone day the charge counts toward daily spend caps on; "": not counted
+	RetailMultiplierPPM int64     `json:"-"`                     // sell multiplier ×1e6 RetailChargeMicro applies to the upstream cost; 0: a flat rate
 	CreatedAt           time.Time `json:"created_at"`
+
+	QuotaZone *time.Location `json:"-"` // quota time zone, whose midnight resets plan daily quotas; nil: the default
 }
 
 // PaymentChannelInfo describes an enabled checkout method visible to end users.
@@ -292,7 +324,7 @@ type PaymentChannelInfo struct {
 	Currency   string `json:"currency"` // CNY | USD
 }
 
-// PublicModelPricing represents a model row in the public bilingual pricing table.
+// PublicModelPricing represents a model row in the public bilingual pricing table. Prices are retail USD.
 type PublicModelPricing struct {
 	ModelID          string   `json:"model_id"`
 	Name             string   `json:"name"`
@@ -303,6 +335,10 @@ type PublicModelPricing struct {
 	OutputPer1MUSD   float64  `json:"output_per_1m_usd"`
 	CacheReadPer1M   float64  `json:"cache_read_per_1m_usd"`
 	CacheWritePer1M  float64  `json:"cache_write_per_1m_usd"`
+	PerRequestUSD    float64  `json:"per_request_usd"`
+	Priced           bool     `json:"priced"`              // false: some route has no price, or no channel serves the model
+	PriceSource      string   `json:"price_source"`        // "channel" | "model_library" | "" (no priced route)
+	HighestOfChannel bool     `json:"highest_of_channels"` // several channels serve the model; each price is the highest
 	ContextWindow    int      `json:"context_window"`
 	MaxOutputTokens  int      `json:"max_output_tokens"`
 	Reasoning        bool     `json:"reasoning"`
@@ -312,53 +348,102 @@ type PublicModelPricing struct {
 	ModalitiesOutput []string `json:"modalities_output"`
 }
 
-// DailyProfitPoint is one day in the commercial admin profit chart.
+// ReportFigures are the summable figures of a profit report, for one day or a whole range. Revenue is cash: usage
+// paid from wallets, and plans when sold; usage a plan's quota covers is not revenue again.
+type ReportFigures struct {
+	Requests               int64 `json:"requests"`
+	WalletRevenueMicro     int64 `json:"wallet_revenue_micro"`      // usage paid from wallets
+	PlanSalesMicro         int64 `json:"plan_sales_micro"`          // plan purchases and renewals, less refunds
+	RevenueMicro           int64 `json:"revenue_micro"`             // wallet revenue + plan sales
+	UpstreamCostMicro      int64 `json:"upstream_cost_micro"`       // upstream cost known
+	ProfitMicro            int64 `json:"profit_micro"`              // revenue - upstream cost known
+	UsageRetailMicro       int64 `json:"usage_retail_micro"`        // all usage at retail prices, whoever paid: not revenue
+	PlanQuotaUsedMicro     int64 `json:"plan_quota_used_micro"`     // usage plans paid for
+	UnknownCostRequests    int64 `json:"unknown_cost_requests"`     // charged without a known upstream cost: fallback rate, per call without usage, estimates
+	UnknownCostRetailMicro int64 `json:"unknown_cost_retail_micro"` // usage at retail of those
+	EstimatedCharges       int64 `json:"estimated_charges"`         // estimates charged for requests that never reported usage
+	EstimatedRetailMicro   int64 `json:"estimated_retail_micro"`
+	PaidOrders             int64 `json:"paid_orders"`
+	TopupMicro             int64 `json:"topup_micro"` // paid orders, top-ups and plans alike
+	RebatesMicro           int64 `json:"rebates_micro"`
+}
+
+func (f *ReportFigures) add(o ReportFigures) {
+	f.Requests += o.Requests
+	f.WalletRevenueMicro += o.WalletRevenueMicro
+	f.PlanSalesMicro += o.PlanSalesMicro
+	f.UpstreamCostMicro += o.UpstreamCostMicro
+	f.UsageRetailMicro += o.UsageRetailMicro
+	f.PlanQuotaUsedMicro += o.PlanQuotaUsedMicro
+	f.UnknownCostRequests += o.UnknownCostRequests
+	f.UnknownCostRetailMicro += o.UnknownCostRetailMicro
+	f.EstimatedCharges += o.EstimatedCharges
+	f.EstimatedRetailMicro += o.EstimatedRetailMicro
+	f.PaidOrders += o.PaidOrders
+	f.TopupMicro += o.TopupMicro
+	f.RebatesMicro += o.RebatesMicro
+	f.derive()
+}
+
+func (f *ReportFigures) derive() {
+	f.RevenueMicro = f.WalletRevenueMicro + f.PlanSalesMicro
+	f.ProfitMicro = f.RevenueMicro - f.UpstreamCostMicro
+}
+
+// DailyProfitPoint is one quota-time-zone day in the commercial admin profit chart.
 type DailyProfitPoint struct {
-	Date              string `json:"date"`
-	Requests          int64  `json:"requests"`
-	TopupMicro        int64  `json:"topup_micro"`
-	UpstreamCostMicro int64  `json:"upstream_cost_micro"`
-	RetailChargeMicro int64  `json:"retail_charge_micro"`
-	ProfitMicro       int64  `json:"profit_micro"`
+	Date string `json:"date"`
+	ReportFigures
+	RetailChargeMicro int64 `json:"retail_charge_micro"` // revenue_micro under its earlier name
 }
 
-// ModelProfitSummary aggregates profit by model.
+// ModelProfitSummary aggregates a report's usage by model. Plan sales belong to no model, so a model's revenue is
+// what wallets paid for it.
 type ModelProfitSummary struct {
-	ModelID           string `json:"model_id"`
-	Requests          int64  `json:"requests"`
-	TotalTokens       int64  `json:"total_tokens"`
-	UpstreamCostMicro int64  `json:"upstream_cost_micro"`
-	RetailChargeMicro int64  `json:"retail_charge_micro"`
-	ProfitMicro       int64  `json:"profit_micro"`
+	ModelID             string `json:"model_id"`
+	Requests            int64  `json:"requests"`
+	TotalTokens         int64  `json:"total_tokens"`
+	UpstreamCostMicro   int64  `json:"upstream_cost_micro"` // known
+	WalletRevenueMicro  int64  `json:"wallet_revenue_micro"`
+	ProfitMicro         int64  `json:"profit_micro"` // wallet revenue - upstream cost known
+	UsageRetailMicro    int64  `json:"usage_retail_micro"`
+	PlanQuotaUsedMicro  int64  `json:"plan_quota_used_micro"`
+	UnknownCostRequests int64  `json:"unknown_cost_requests"`
+	RetailChargeMicro   int64  `json:"retail_charge_micro"` // wallet_revenue_micro under its earlier name
 }
 
-// ProfitOverview powers the commercial admin reconciliation dashboard.
+// ProfitOverview powers the commercial admin reconciliation dashboard for the days From to To in QuotaTimezone.
+// Users, wallet balances and active subscriptions are as of now; everything else is within the range.
 type ProfitOverview struct {
+	From                string               `json:"from"`
+	To                  string               `json:"to"`
+	QuotaTimezone       string               `json:"quota_timezone"`
 	TotalUsers          int64                `json:"total_users"`
 	ActiveSubscriptions int64                `json:"active_subscriptions"`
-	PaidOrdersCount     int64                `json:"paid_orders_count"`
-	TotalTopupMicro     int64                `json:"total_topup_micro"`
 	TotalWalletBalMicro int64                `json:"total_wallet_balance_micro"`
-	TotalUpstreamMicro  int64                `json:"total_upstream_cost_micro"`
-	TotalRetailMicro    int64                `json:"total_retail_charge_micro"`
-	GrossProfitMicro    int64                `json:"gross_profit_micro"`
-	GrossMarginPercent  float64              `json:"gross_margin_percent"`
-	TotalRebatesMicro   int64                `json:"total_rebates_micro"`
+	Totals              ReportFigures        `json:"totals"`
+	GrossMarginPercent  float64              `json:"gross_margin_percent"` // profit / revenue
 	DailySeries         []DailyProfitPoint   `json:"daily_series"`
 	TopModels           []ModelProfitSummary `json:"top_models"`
+
+	// Totals under their earlier names; total_retail_charge_micro is revenue_micro.
+	PaidOrdersCount    int64 `json:"paid_orders_count"`
+	TotalTopupMicro    int64 `json:"total_topup_micro"`
+	TotalUpstreamMicro int64 `json:"total_upstream_cost_micro"`
+	TotalRetailMicro   int64 `json:"total_retail_charge_micro"`
+	GrossProfitMicro   int64 `json:"gross_profit_micro"`
+	TotalRebatesMicro  int64 `json:"total_rebates_micro"`
 }
 
-// PlanAllowsModel returns true if the plan's allowed_models whitelist permits modelID.
-// An empty list (or containing "*") allows all models. Prefix wildcards like "deepseek-*" are supported.
+// PlanAllowsModel returns true if the plan's allowed_models whitelist permits modelID, the model the user
+// requested after their API key's model mapping; admission and settlement both check that name.
+// An empty list (or containing "*") allows all models, an unknown ("") one included; a whitelist does not
+// cover an unknown model. Prefix wildcards like "deepseek-*" are supported.
 func PlanAllowsModel(allowed []string, modelID string) bool {
 	if len(allowed) == 0 {
 		return true
 	}
 	target := strings.ToLower(strings.TrimSpace(modelID))
-	if target == "" {
-		// Cannot determine target model upfront; allow admission and enforce exact model at settlement.
-		return true
-	}
 	for _, pat := range allowed {
 		p := strings.ToLower(strings.TrimSpace(pat))
 		if p == "" {

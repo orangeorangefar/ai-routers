@@ -35,6 +35,17 @@ var migrations = []migration{
 	{ID: "20261212_base_0002_audit_logs", Up: migrateAuditLogs},
 
 	// billing: 20261213_billing_*
+	{ID: "20261213_billing_0001_settlement_cost_unknown", Up: migrateSettlementCostUnknown},
+	{ID: "20261213_billing_0002_model_call_prices", Up: migrateModelCallPrices},
+	{ID: "20261213_billing_0003_request_charges", Up: migrateRequestCharges},
+	{ID: "20261213_billing_0004_settlement_request_index", Up: migrateSettlementRequestIndex},
+	{ID: "20261213_billing_0005_job_state", Up: migrateJobState},
+	{ID: "20261213_billing_0006_daily_spend", Up: migrateDailySpend},
+	{ID: "20261213_billing_0007_wallet_daily_spend_cap", Up: migrateWalletDailySpendCap},
+	{ID: "20261213_billing_0008_subscription_plan_snapshot", Up: migrateSubscriptionPlanSnapshot},
+	{ID: "20261213_billing_0009_ledger_type_created_index", Up: migrateLedgerTypeIndex},
+	{ID: "20261213_billing_0010_request_charge_created_index", Up: migrateRequestChargeCreatedIndex},
+	{ID: "20261213_billing_0011_settlement_user_index", Up: migrateSettlementUserIndex},
 
 	// payments: 20261213_payments_*
 	{ID: "20261213_payments_0001_payment_events", Up: migratePaymentEvents},

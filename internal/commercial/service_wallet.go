@@ -43,7 +43,7 @@ func (s *Service) GetUserWalletDashboard(ctx context.Context, userID int) (*Wall
 		wallet.AvailableMicro = 0
 	}
 
-	sub, err := s.store.GetActiveSubscription(ctx, userID)
+	sub, err := s.store.GetActiveSubscription(ctx, userID, quotaLocation(rs))
 	if err != nil {
 		return nil, err
 	}

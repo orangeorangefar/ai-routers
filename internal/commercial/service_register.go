@@ -8,6 +8,7 @@
 // 注意事项:
 //   用户自助注册在 authz.RunWithSystemBypass 下同时创建 AxonHub User 与个人 Project，保证注册后立即可建 API Key。
 //   钱包与赠金在 Ent 事务提交之后另行写入，不在同一事务内。
+//   限流器出错时 CheckRegisterRateLimit 告警并返回错误，调用方一律 503，不放行注册。
 
 package commercial
 
@@ -32,6 +33,8 @@ var (
 	ErrRegistrationDisabled = errors.New("public self-registration is disabled")
 	ErrEmailAlreadyExists   = errors.New("an account with this email already exists")
 	ErrRateLimited          = errors.New("too many registration attempts from this IP, please try again later")
+	// ErrRateLimiterUnavailable rejects sign-ups while the rate limiter cannot be checked.
+	ErrRateLimiterUnavailable = errors.New("registration is temporarily unavailable, please retry shortly")
 )
 
 // CheckRegisterRateLimit limits public self-registration attempts per client IP.
@@ -47,7 +50,13 @@ func (s *Service) CheckRegisterRateLimit(ctx context.Context, clientIP string) (
 	if ip == "" {
 		ip = "unknown"
 	}
-	return s.rateLimiter.Allow(ctx, "register:"+ip, limit, time.Hour)
+	allowed, retryAfter, err := s.rateLimiter.Allow(ctx, "register:"+ip, limit, time.Hour)
+	if err != nil {
+		// Callers fail closed: without the limiter, sign-ups (and their welcome credit) are unbounded.
+		s.alerter.Notify(ctx, "rate_limiter_unavailable", "register", map[string]any{"error": err.Error()})
+		return false, 0, err
+	}
+	return allowed, retryAfter, nil
 }
 
 type RegisterInput struct {

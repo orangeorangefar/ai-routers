@@ -143,7 +143,7 @@ func TestLatePaymentForDeletedPlanCreditsWallet(t *testing.T) {
 	w, err := store.GetWallet(ctx, 52)
 	require.NoError(t, err)
 	require.Equal(t, int64(9_000_000), w.BalanceMicro)
-	sub, err := store.GetActiveSubscription(ctx, 52)
+	sub, err := store.GetActiveSubscription(ctx, 52, nil)
 	require.NoError(t, err)
 	require.Nil(t, sub)
 }

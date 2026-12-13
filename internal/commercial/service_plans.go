@@ -1,4 +1,4 @@
-// 职责: 用钱包余额购买套餐：扣款前先在在途预扣池中占用套餐价，避免与在途 API 请求重复花费。
+// 职责: 列出用户可购买的套餐及其续费、切换状态；用钱包余额购买套餐：扣款前先在在途预扣池中占用套餐价，避免与在途 API 请求重复花费。
 // 关联文件:
 //   internal/commercial/store_plans.go
 //   internal/commercial/reservation.go
@@ -13,6 +13,53 @@ import (
 
 	"github.com/google/uuid"
 )
+
+// PurchasablePlan is an enabled plan as a user may buy it now: buying the plan they hold renews it, and while
+// another plan is active buying is refused with 409 plan_switch_blocked until it expires.
+type PurchasablePlan struct {
+	Plan
+	CanRenew           bool       `json:"can_renew"`            // the user holds this plan: buying extends it
+	RenewExpiresAt     *time.Time `json:"renew_expires_at"`     // the expiry a renewal gives
+	SwitchBlockedUntil *time.Time `json:"switch_blocked_until"` // another plan is active until then
+}
+
+// PurchasablePlans lists the enabled plans as userID may buy them now.
+func (s *Service) PurchasablePlans(ctx context.Context, userID int) ([]PurchasablePlan, error) {
+	plans, err := s.store.ListPlans(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	sub, err := s.store.GetActiveSubscription(ctx, userID, nil) // its plan and expiry only
+	if err != nil {
+		return nil, err
+	}
+	items := make([]PurchasablePlan, len(plans))
+	for i, p := range plans {
+		items[i].Plan = p
+		switch {
+		case sub == nil:
+		case sub.PlanID == p.ID:
+			renewed := sub.ExpiresAt.Add(time.Duration(p.days()) * 24 * time.Hour) // as renewSubscriptionTx extends it
+			items[i].CanRenew, items[i].RenewExpiresAt = true, &renewed
+		default:
+			items[i].SwitchBlockedUntil = &sub.ExpiresAt
+		}
+	}
+	return items, nil
+}
+
+// CheckPlanSwitch refuses with *PlanSwitchBlockedError an order for planID while userID holds another active plan:
+// paying for it could not switch plans. Fulfillment checks again; this only stops the order up front.
+func (s *Service) CheckPlanSwitch(ctx context.Context, userID int, planID int64) error {
+	sub, err := s.store.GetActiveSubscription(ctx, userID, nil) // its plan and expiry only
+	if err != nil {
+		return err
+	}
+	if sub != nil && sub.PlanID != planID {
+		return &PlanSwitchBlockedError{Current: sub}
+	}
+	return nil
+}
 
 // SubscribePlanFromWallet atomically reserves the plan price against active in-flight API calls
 // before debiting the wallet in SQL, preventing concurrent in-flight + subscription double-spend.
@@ -43,5 +90,9 @@ func (s *Service) SubscribePlanFromWallet(ctx context.Context, userID int, planI
 		_ = s.reservations.Release(releaseCtx, userID, reqID)
 	}()
 
-	return s.store.SubscribeFromWallet(ctx, userID, planID)
+	rs, err := s.GetSettings(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	return s.store.SubscribeFromWallet(ctx, userID, planID, rs)
 }

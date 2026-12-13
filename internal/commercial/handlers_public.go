@@ -26,11 +26,11 @@ func (h *Handlers) GetPublicPricing(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
+	// Never expose sell_price_multiplier: with it the retail prices give away upstream cost.
 	c.JSON(http.StatusOK, gin.H{
-		"models":                models,
-		"plans":                 plans,
-		"currency":              rs.DefaultCurrency,
-		"cny_per_usd":           rs.CNYPerUSD,
-		"sell_price_multiplier": rs.SellPriceMultiplier,
+		"models":      models,
+		"plans":       plans,
+		"currency":    rs.DefaultCurrency,
+		"cny_per_usd": rs.CNYPerUSD,
 	})
 }

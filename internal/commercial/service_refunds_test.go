@@ -412,12 +412,12 @@ func TestPlanRefundEndsTheSubscriptionOnceRefunded(t *testing.T) {
 		OrderNo: "ORD-RF-7", UserID: 7, OrderType: OrderTypePlan, PlanID: &plan.ID, Provider: "alipay",
 		AmountMicro: 10_000_000, PayAmountCNYCent: 7200, Currency: "CNY",
 	})
-	sub, err := store.GetActiveSubscription(ctx, 7)
+	sub, err := store.GetActiveSubscription(ctx, 7, nil)
 	require.NoError(t, err)
 	require.NotNil(t, sub)
 	require.Equal(t, &sub.ID, ord.SubscriptionID, "settling records the subscription it started")
 	active := func() bool {
-		sub, err := store.GetActiveSubscription(ctx, 7)
+		sub, err := store.GetActiveSubscription(ctx, 7, nil)
 		require.NoError(t, err)
 		return sub != nil
 	}

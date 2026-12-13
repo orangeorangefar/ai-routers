@@ -84,6 +84,9 @@ func (h *Handlers) CreateOrder(c *gin.Context) {
 		req.Client = clientOf(c.Request.UserAgent())
 	}
 	ord, err := h.svc.CreateOrder(c.Request.Context(), u.ID, req, requestOrigin(c), c.ClientIP())
+	if writePlanSwitchBlocked(c, err) {
+		return
+	}
 	if limit, ok := errors.AsType[*TopupLimitError](err); ok {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"error": err.Error(), "code": "topup_limit_new_account",

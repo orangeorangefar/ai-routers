@@ -1,7 +1,8 @@
-// 职责: 实现支付订单的创建与查询、超时订单置为 expired、未付订单置为 cancelled 或（付款被拒）failed，以及未付→paid 的幂等核销（入账或开通套餐并记下订阅，发放邀请返佣）。
+// 职责: 实现支付订单的创建与查询、超时订单置为 expired、未付订单置为 cancelled 或（付款被拒）failed，以及未付→paid 的幂等核销（入账或开通、续费套餐并记下订阅，发放邀请返佣）。
 // 关联文件:
 //   internal/commercial/store.go
 //   internal/commercial/store_plans.go
+//   internal/commercial/store_subscriptions.go
 //   internal/commercial/service_orders.go
 //   internal/commercial/models.go
 // 注意事项:
@@ -9,6 +10,8 @@
 //   已退款和部分退款的订单也算已付（支付宝部分退款后还会再发 TRADE_SUCCESS 通知），不能再次入账。
 //   过期和取消只表示不再发起新支付：渠道确认已付的过期或已取消订单照常入账；套餐已被删除时改为把实付金额充进钱包。
 //   核销事务内查询套餐必须用 getPlanQuery(ctx, tx, …)，不能走 s.db，否则 SQLite 单连接会死锁。
+//   套餐订单经 fulfillPlanOrderTx 开通或续费，订阅 id 写进 subscription_id，全额退款据此结束订阅；
+//   付款后才发现持有其他套餐时金额转入钱包（topup 账变），不写 subscription_id，退款时从钱包扣回。
 //   返佣在两条入账路径都锁住付款人钱包行之后发放；PostgreSQL/MySQL 上事务用 READ COMMITTED，返佣上限才能看到并发核销。
 
 package commercial
@@ -274,37 +277,16 @@ func (s *Store) CompleteOrderPaid(ctx context.Context, orderNo, providerTradeNo 
 	}
 
 	if plan != nil {
-		sub, err := s.activateSubscriptionTx(ctx, tx, order.UserID, plan, now)
+		sub, err := s.fulfillPlanOrderTx(ctx, tx, order, plan, rs, now)
 		if err != nil {
 			return nil, false, err
 		}
-		// A full refund of the order ends this subscription.
-		if _, err := tx.ExecContext(ctx, s.rebind(`UPDATE commercial_orders SET subscription_id = ? WHERE order_no = ?`), sub.ID, orderNo); err != nil {
-			return nil, false, err
-		}
-		// Record topup total for revenue tracking without adding extra spendable wallet balance.
-		if _, err := tx.ExecContext(ctx, s.rebind(`
-			UPDATE commercial_wallets SET total_recharged_micro = total_recharged_micro + ?, updated_at = ?
-			WHERE user_id = ?
-		`), order.AmountMicro, now, order.UserID); err != nil {
-			return nil, false, err
-		}
-		w, err := s.getWalletTx(ctx, tx, order.UserID)
-		if err != nil {
-			return nil, false, err
-		}
-		if err := s.insertLedgerTx(ctx, tx, LedgerEntry{
-			UserID:            order.UserID,
-			EntryType:         LedgerTypePlanPurchase,
-			DeltaMicro:        0,
-			BalanceAfterMicro: w.BalanceMicro,
-			RetailChargeMicro: order.AmountMicro,
-			Currency:          order.Currency,
-			RefID:             order.OrderNo,
-			Note:              fmt.Sprintf("Paid order %s activated plan %s (sub #%d)", order.OrderNo, plan.Slug, sub.ID),
-			CreatedAt:         now,
-		}); err != nil {
-			return nil, false, err
+		// A full refund of the order ends the subscription it started or renewed. A payment that went to the
+		// wallet instead (another plan is active) records none, so its refund takes the credits back.
+		if sub != nil {
+			if _, err := tx.ExecContext(ctx, s.rebind(`UPDATE commercial_orders SET subscription_id = ? WHERE order_no = ?`), sub.ID, orderNo); err != nil {
+				return nil, false, err
+			}
 		}
 	} else {
 		note := fmt.Sprintf("Top-up via %s (%s)", order.Provider, order.PayChannel)

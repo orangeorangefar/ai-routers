@@ -10,18 +10,18 @@ AI Routers is an open-source, commercial-ready **AI API Aggregation & Adaptive R
 
 - **Adaptive Latency & TPS Routing（自适应延迟评分路由）**: Continuous 6-layer scoring on TTFT, output TPS, error rate, and 429 cooldowns with sub-100ms automatic failover and three-state circuit breaking.
 - **Zero-Rewrite Multi-Protocol Passthrough（多协议原生透传）**: Drop-in compatibility for OpenAI SDK, Anthropic SDK, Claude Code, Codex CLI, Cursor, Gemini CLI, and Realtime WebSocket streams.
-- **Zero-Overdraw Commercial Billing Engine（并发防刷穿商业计费）**:
+- **Reservation-Based Commercial Billing Engine（预扣式并发防刷穿商业计费）**:
   - Integer `int64` micro-USD (`1 USD = 1,000,000 microUSD`) double-entry ledger.
-  - Redis Lua / in-memory atomic in-flight reservation preventing concurrent balance drain & subscription double-spend.
+  - Redis Lua / in-memory atomic in-flight reservation of each request's price estimate, preventing concurrent balance drain & subscription double-spend. Usage that turns out larger than its reserve can still take a wallet below zero; that blocks further requests and raises an alert.
   - Enforced across **all** inference paths (`/v1/*`, `/anthropic/*`, `/gemini/*`, `/v1beta/*`, `/v1/realtime*`, `/codex/*`, `/admin/playground/chat`) with dynamic high-cost reserves (`/videos`, `/images`, `/realtime`).
-  - Monthly/daily subscription quota pools with per-plan `allowed_models` whitelist (supports prefix globs like `deepseek-*`) and automatic wallet spillover.
+  - Day-based subscription plans (e.g. 30 days) with daily and whole-period quotas, a per-plan `allowed_models` whitelist (supports prefix globs like `deepseek-*`), and automatic wallet spillover.
 - **Multi-Gateway Domestic & Global Payments（海内外多渠道支付）**:
   - EasyPay (易支付 MD5), Alipay Official (支付宝 RSA2), WeChat Pay APIv3 Native (AEAD_AES_256_GCM + mandatory RSA verification + ±5m anti-replay), Stripe Checkout (HMAC-SHA256), and authenticated dev Sandbox.
   - Strict webhook verification of signature, merchant/app ID, currency, exact payable cents, and idempotent fulfillment.
 - **Growth & Commercial Operations（增长与毛利对账后台）**:
   - Public bilingual portal (`/portal`) with live model pricing, interactive token cost calculator, live routing simulator, and 5-minute quickstart snippets.
   - Public self-registration (`/sign-up`) with per-IP rate limiting, atomic personal workspace provisioning, welcome bonus, prepaid redeem voucher batches, and referral recharge rebates.
-  - Owner-only Commercial Ops console (`/commercial`) with SQL-aggregated daily gross profit reconciliation (`Upstream Cost` vs `Retail Charge` vs `Gross Margin`), wallet auditing, plan CRUD, and white-label runtime brand/payment settings.
+  - Owner-only Commercial Ops console (`/commercial`) with daily gross profit reconciliation by quota-time-zone day (revenue from wallet-paid usage and plan sales vs known upstream cost, with unknown-cost and estimated charges listed apart) and a full CSV export, wallet auditing, plan CRUD, and white-label runtime brand/payment settings.
 
 ---
 
