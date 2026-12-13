@@ -178,6 +178,7 @@ func (p *StripeProvider) VerifyNotify(r *http.Request, body []byte) (*NotifyResu
 		PaidAmountCents: evt.Data.Object.AmountTotal,
 		Currency:        currency,
 		VerifyAmount:    paid,
+		TradeStatus:     evt.Data.Object.PaymentStatus,
 		AckBody:         `{"received":true}`,
 		AckContentType:  "application/json",
 	}, nil

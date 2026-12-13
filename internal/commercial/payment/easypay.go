@@ -147,6 +147,7 @@ func (p *EasyPayProvider) VerifyNotify(r *http.Request, body []byte) (*NotifyRes
 		PaidAmountCents: paidCents,
 		Currency:        "CNY",
 		VerifyAmount:    paid,
+		TradeStatus:     params["trade_status"],
 		AckBody:         "success",
 		AckContentType:  "text/plain; charset=utf-8",
 	}, nil

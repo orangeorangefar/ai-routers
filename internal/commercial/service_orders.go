@@ -1,17 +1,20 @@
-// 职责: 列出启用的支付渠道，创建充值或套餐订单并向渠道下单，校验支付回调后幂等核销，以及沙箱订单付款。
+// 职责: 列出启用的支付渠道，创建充值或套餐订单并向渠道下单，校验支付回调后幂等核销并记录支付事件，以及沙箱订单付款。
 // 关联文件:
 //   internal/commercial/payment/provider.go
 //   internal/commercial/store_orders.go
+//   internal/commercial/store_payment_events.go
 //   internal/commercial/service_settings.go
 //   internal/commercial/handlers_orders.go
 // 注意事项:
 //   公开回调一律拒绝 sandbox，沙箱订单只能经登录后的 sandbox-pay 接口核销。
 //   回调核销前校验订单渠道、币种与实付金额，CNY 订单比对下单时快照的 pay_amount_cny_cents。
+//   每次回调（含验签失败）都写一条支付事件；事件和告警在业务提交之后写，不能放进 Store 事务（SQLite 单连接会死锁）。
 
 package commercial
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -20,6 +23,7 @@ import (
 	"time"
 
 	"github.com/looplj/axonhub/internal/commercial/payment"
+	"github.com/looplj/axonhub/internal/log"
 )
 
 var (
@@ -239,7 +243,7 @@ func (s *Service) CreateOrder(ctx context.Context, userID int, input CreateOrder
 }
 
 // HandlePaymentWebhook verifies an incoming gateway notification, validates order provider/currency/amount,
-// and fulfills the order idempotently.
+// and fulfills the order idempotently. Every callback is filed as a payment event.
 func (s *Service) HandlePaymentWebhook(ctx context.Context, providerName string, r *http.Request, body []byte) (*payment.NotifyResult, error) {
 	normalized := strings.ToLower(strings.TrimSpace(providerName))
 	// Sandbox orders must ONLY be settled via the authenticated /admin/commercial/orders/:orderNo/sandbox-pay endpoint.
@@ -257,36 +261,127 @@ func (s *Service) HandlePaymentWebhook(ctx context.Context, providerName string,
 	}
 	res, err := provider.VerifyNotify(r, body)
 	if err != nil {
+		claimed := payment.ClaimedOrderNo(r, body)
+		s.recordPaymentEvent(ctx, PaymentEvent{OrderNo: claimed, Provider: normalized, EventType: paymentEventCallback, Result: paymentResultRejected},
+			map[string]any{"error": errText(err)})
+		s.alerter.Notify(ctx, "payment_callback_rejected", normalized, map[string]any{"order_no": claimed, "error": errText(err)})
 		return nil, err
 	}
-	if res.Paid {
-		ord, err := s.store.GetOrderByNo(ctx, res.OrderNo)
-		if err != nil {
-			return nil, err
-		}
-		if !strings.EqualFold(ord.Provider, normalized) {
-			return nil, fmt.Errorf("payment provider mismatch for order %s: expected %s, got %s", ord.OrderNo, ord.Provider, normalized)
-		}
-		if res.VerifyAmount {
-			if !strings.EqualFold(ord.Currency, res.Currency) {
-				return nil, fmt.Errorf("payment currency mismatch for order %s: expected %s, got %s", ord.OrderNo, ord.Currency, res.Currency)
-			}
-			var expectedCents int64
-			if strings.EqualFold(ord.Currency, "USD") {
-				expectedCents = MicroUSDToUSDCents(ord.AmountMicro)
-			} else {
-				expectedCents = ord.PayAmountCNYCent
-			}
-			if res.PaidAmountCents != expectedCents {
-				return nil, fmt.Errorf("payment amount mismatch for order %s: expected %d %s cents, got %d %s cents",
-					ord.OrderNo, expectedCents, ord.Currency, res.PaidAmountCents, res.Currency)
-			}
-		}
-		if _, _, err := s.store.CompleteOrderPaid(ctx, res.OrderNo, res.ProviderTradeNo, rs); err != nil {
-			return nil, err
-		}
+	if _, err := s.applyPaymentResult(ctx, rs, normalized, paymentEventCallback, res, nil); err != nil {
+		return nil, err
 	}
 	return res, nil
+}
+
+// Payment event types and results, see PaymentEvent.
+const (
+	paymentEventCallback   = "callback"
+	paymentEventSandboxPay = "sandbox_pay"
+
+	paymentResultCredited    = "credited"
+	paymentResultAlreadyPaid = "already_paid"
+	paymentResultUnpaid      = "unpaid"
+	paymentResultRejected    = "rejected"
+	paymentResultError       = "error"
+)
+
+// ErrPaymentMismatch marks a verified paid answer that does not fit its order: provider, currency or amount.
+var ErrPaymentMismatch = errors.New("payment does not match the order")
+
+// applyPaymentResult settles a verified gateway answer that reports the order paid, files the answer as a
+// payment event and alerts when a paid answer cannot be settled. It returns the event result.
+func (s *Service) applyPaymentResult(ctx context.Context, rs *RuntimeSettings, providerName, eventType string, res *payment.NotifyResult, detail map[string]any) (string, error) {
+	if detail == nil {
+		detail = map[string]any{}
+	}
+	for k, v := range map[string]any{"trade_no": res.ProviderTradeNo, "trade_status": res.TradeStatus, "currency": res.Currency} {
+		if v != "" {
+			detail[k] = v
+		}
+	}
+	if res.PaidAmountCents != 0 {
+		detail["paid_cents"] = res.PaidAmountCents
+	}
+
+	result := paymentResultUnpaid
+	var err error
+	if res.Paid {
+		var alreadyPaid bool
+		_, alreadyPaid, err = s.settlePaid(ctx, rs, providerName, res)
+		switch {
+		case err == nil && alreadyPaid:
+			result = paymentResultAlreadyPaid
+		case err == nil:
+			result = paymentResultCredited
+		case errors.Is(err, ErrPaymentMismatch), errors.Is(err, ErrNotFound), errors.Is(err, ErrAlreadyPaid):
+			result = paymentResultRejected
+		default:
+			result = paymentResultError
+		}
+	}
+	if err != nil {
+		detail["error"] = errText(err)
+		s.alerter.Notify(ctx, "payment_settle_failed", providerName,
+			map[string]any{"order_no": res.OrderNo, "event_type": eventType, "result": result, "error": errText(err)})
+	}
+	s.recordPaymentEvent(ctx, PaymentEvent{OrderNo: res.OrderNo, Provider: providerName, EventType: eventType, Verified: true, Result: result}, detail)
+	return result, err
+}
+
+// settlePaid fulfils a verified paid answer once: the order must belong to providerName and, when the
+// gateway reports an amount, the paid currency and amount must match the order.
+func (s *Service) settlePaid(ctx context.Context, rs *RuntimeSettings, providerName string, res *payment.NotifyResult) (*Order, bool, error) {
+	ord, err := s.store.GetOrderByNo(ctx, res.OrderNo)
+	if err != nil {
+		return nil, false, err
+	}
+	if !strings.EqualFold(ord.Provider, providerName) {
+		return nil, false, fmt.Errorf("%w: payment provider mismatch for order %s: expected %s, got %s", ErrPaymentMismatch, ord.OrderNo, ord.Provider, providerName)
+	}
+	if res.VerifyAmount {
+		if !strings.EqualFold(ord.Currency, res.Currency) {
+			return nil, false, fmt.Errorf("%w: payment currency mismatch for order %s: expected %s, got %s", ErrPaymentMismatch, ord.OrderNo, ord.Currency, res.Currency)
+		}
+		var expectedCents int64
+		if strings.EqualFold(ord.Currency, "USD") {
+			expectedCents = MicroUSDToUSDCents(ord.AmountMicro)
+		} else {
+			expectedCents = ord.PayAmountCNYCent
+		}
+		if res.PaidAmountCents != expectedCents {
+			return nil, false, fmt.Errorf("%w: payment amount mismatch for order %s: expected %d %s cents, got %d %s cents",
+				ErrPaymentMismatch, ord.OrderNo, expectedCents, ord.Currency, res.PaidAmountCents, res.Currency)
+		}
+	}
+	return s.store.CompleteOrderPaid(ctx, res.OrderNo, res.ProviderTradeNo, rs)
+}
+
+// recordPaymentEvent files e once the change it describes has committed; a failed write is only logged.
+// detail must hold no secrets: trade numbers, amounts, statuses and error summaries only.
+func (s *Service) recordPaymentEvent(ctx context.Context, e PaymentEvent, detail map[string]any) {
+	e.Detail = json.RawMessage("{}")
+	if len(detail) > 0 {
+		if raw, err := json.Marshal(detail); err == nil {
+			e.Detail = raw
+		}
+	}
+	e.CreatedAt = time.Now().UTC()
+	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err := s.store.InsertPaymentEvent(wctx, &e); err != nil {
+		log.Error(ctx, "commercial payment event write failed",
+			log.String("order_no", e.OrderNo), log.String("event_type", e.EventType), log.String("result", e.Result), log.Cause(err))
+	}
+}
+
+// errText shortens an error for event details and alerts; gateway errors can quote long response bodies.
+func errText(err error) string {
+	const maxRunes = 500
+	msg := []rune(err.Error())
+	if len(msg) > maxRunes {
+		return string(msg[:maxRunes]) + "…"
+	}
+	return string(msg)
 }
 
 // CompleteSandboxOrder marks a sandbox order paid when sandbox gateway is enabled.
@@ -311,7 +406,16 @@ func (s *Service) CompleteSandboxOrder(ctx context.Context, userID int, isOwner 
 	if ord.Status == OrderStatusPending && !ord.ExpiresAt.IsZero() && time.Now().UTC().After(ord.ExpiresAt) {
 		return nil, false, ErrOrderExpired
 	}
-	return s.store.CompleteOrderPaid(ctx, orderNo, "SBX-PAID-"+orderNo, rs)
+	paid, alreadyPaid, err := s.store.CompleteOrderPaid(ctx, orderNo, "SBX-PAID-"+orderNo, rs)
+	result, detail := paymentResultCredited, map[string]any{"actor_user_id": userID}
+	switch {
+	case err != nil:
+		result, detail["error"] = paymentResultError, errText(err)
+	case alreadyPaid:
+		result = paymentResultAlreadyPaid
+	}
+	s.recordPaymentEvent(ctx, PaymentEvent{OrderNo: orderNo, Provider: "sandbox", EventType: paymentEventSandboxPay, Verified: true, Result: result}, detail)
+	return paid, alreadyPaid, err
 }
 
 func (s *Service) EnrichOrders(ctx context.Context, orders []Order) []Order {

@@ -37,6 +37,7 @@ var migrations = []migration{
 	// billing: 20261213_billing_*
 
 	// payments: 20261213_payments_*
+	{ID: "20261213_payments_0001_payment_events", Up: migratePaymentEvents},
 
 	// security: 20261213_security_*
 

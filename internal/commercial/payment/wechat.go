@@ -257,6 +257,7 @@ func (p *WechatPayProvider) VerifyNotify(r *http.Request, body []byte) (*NotifyR
 		PaidAmountCents: txData.Amount.Total,
 		Currency:        currency,
 		VerifyAmount:    paid,
+		TradeStatus:     txData.TradeState,
 		AckBody:         `{"code":"SUCCESS","message":"OK"}`,
 		AckContentType:  "application/json",
 	}, nil

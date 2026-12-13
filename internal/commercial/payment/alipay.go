@@ -200,6 +200,7 @@ func (p *AlipayProvider) VerifyNotify(r *http.Request, body []byte) (*NotifyResu
 		PaidAmountCents: paidCents,
 		Currency:        "CNY",
 		VerifyAmount:    paid,
+		TradeStatus:     status,
 		AckBody:         "success",
 		AckContentType:  "text/plain; charset=utf-8",
 	}, nil

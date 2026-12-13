@@ -12,24 +12,27 @@ import (
 	"context"
 	"crypto/rsa"
 	"crypto/x509"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
+	"regexp"
 	"strings"
 )
 
 // CheckoutRequest describes a unified checkout initiation request for any payment gateway.
 type CheckoutRequest struct {
-	OrderNo          string
-	Subject          string
-	PayChannel       string // "alipay" | "wxpay" | "card" | "sandbox"
-	AmountCNYCents   int64  // Used by CNY providers (EasyPay, Alipay, WeChat)
-	AmountUSDCents   int64  // Used by USD providers (Stripe)
-	Currency         string // "CNY" | "USD"
-	NotifyURL        string
-	ReturnURL        string
-	ClientIP         string
+	OrderNo        string
+	Subject        string
+	PayChannel     string // "alipay" | "wxpay" | "card" | "sandbox"
+	AmountCNYCents int64  // Used by CNY providers (EasyPay, Alipay, WeChat)
+	AmountUSDCents int64  // Used by USD providers (Stripe)
+	Currency       string // "CNY" | "USD"
+	NotifyURL      string
+	ReturnURL      string
+	ClientIP       string
 }
 
 // CheckoutResult holds checkout redirect URL or native QR code data returned to the frontend.
@@ -47,8 +50,43 @@ type NotifyResult struct {
 	PaidAmountCents int64  // Verified amount in minor currency units (CNY fen or USD cents)
 	Currency        string // "CNY" | "USD"
 	VerifyAmount    bool   // When true, callers MUST match PaidAmountCents & Currency against the stored order
+	TradeStatus     string // The gateway's own status, e.g. TRADE_SUCCESS or NOTPAY, for the payment event log
 	AckBody         string
 	AckContentType  string
+}
+
+var claimedOrderNoPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+// ClaimedOrderNo returns the order number a callback names, read without verifying it, so a rejected
+// callback can still be filed under its order. Never settle anything on it. WeChat encrypts the order
+// number, so its callbacks yield "".
+func ClaimedOrderNo(r *http.Request, body []byte) string {
+	no := r.URL.Query().Get("out_trade_no") // EasyPay
+	if no == "" {
+		if form, err := url.ParseQuery(string(body)); err == nil {
+			no = form.Get("out_trade_no") // Alipay, EasyPay POST
+		}
+	}
+	if no == "" {
+		var evt struct {
+			Data struct {
+				Object struct {
+					ClientReferenceID string            `json:"client_reference_id"`
+					Metadata          map[string]string `json:"metadata"`
+				} `json:"object"`
+			} `json:"data"`
+		}
+		if json.Unmarshal(body, &evt) == nil { // Stripe
+			no = evt.Data.Object.Metadata["order_no"]
+			if no == "" {
+				no = evt.Data.Object.ClientReferenceID
+			}
+		}
+	}
+	if no = strings.TrimSpace(no); !claimedOrderNoPattern.MatchString(no) {
+		return ""
+	}
+	return no
 }
 
 // ParseDecimalToCents parses a positive decimal currency string (e.g. "72.00", "0.01", "100")

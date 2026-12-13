@@ -1,4 +1,4 @@
-// 职责: 处理支付渠道列表、下单、订单查询、沙箱付款与支付回调接口，以及管理员订单列表。
+// 职责: 处理支付渠道列表、下单、订单查询、沙箱付款与支付回调接口，以及管理员订单列表与支付事件查询。
 // 关联文件:
 //   internal/commercial/service_orders.go
 //   internal/commercial/store_orders.go
@@ -12,6 +12,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 )
@@ -23,6 +24,7 @@ func (h *Handlers) registerOrderRoutes(u, m *gin.RouterGroup) {
 	u.GET("/orders/:orderNo", h.GetOrder)
 	u.POST("/orders/:orderNo/sandbox-pay", h.SandboxPayOrder)
 	m.GET("/orders", h.AdminListOrders)
+	m.GET("/payment-events", h.AdminListPaymentEvents)
 }
 
 func (h *Handlers) PaymentWebhook(c *gin.Context) {
@@ -144,6 +146,17 @@ func (h *Handlers) SandboxPayOrder(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"order": ord, "already_paid": alreadyPaid})
+}
+
+// AdminListPaymentEvents lists payment events newest first, optionally for one order_no.
+func (h *Handlers) AdminListPaymentEvents(c *gin.Context) {
+	limit, offset := parsePage(c)
+	items, total, err := h.svc.Store().ListPaymentEvents(c.Request.Context(), strings.TrimSpace(c.Query("order_no")), limit, offset)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"items": items, "total": total})
 }
 
 func (h *Handlers) AdminListOrders(c *gin.Context) {
