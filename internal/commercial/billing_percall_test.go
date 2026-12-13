@@ -274,7 +274,7 @@ func TestBillingMigrations_AreReentrant(t *testing.T) {
 	store := newTestStore(t) // already migrated
 	for _, up := range []func(context.Context, *sql.Tx, dialect) error{migrateModelCallPrices, migrateRequestCharges, migrateSettlementRequestIndex,
 		migrateJobState, migrateDailySpend, migrateWalletDailySpendCap, migrateSubscriptionPlanSnapshot, migrateLedgerTypeIndex,
-		migrateRequestChargeCreatedIndex} {
+		migrateRequestChargeCreatedIndex, migrateSettlementUserIndex} {
 		tx, err := store.db.Begin()
 		require.NoError(t, err)
 		require.NoError(t, up(context.Background(), tx, store.dialect))

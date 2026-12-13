@@ -1,4 +1,4 @@
-// 职责: 处理在售套餐列表与钱包订阅（含续费、换套餐 409）接口，管理员套餐增删改查与参数校验，以及管理员查看、取消用户订阅。
+// 职责: 处理在售套餐列表（带 can_renew、switch_blocked_until）与钱包订阅（含续费、换套餐 409）接口，管理员套餐增删改查与参数校验，以及管理员查看、取消用户订阅。
 // 关联文件:
 //   internal/commercial/service_plans.go
 //   internal/commercial/store_plans.go
@@ -102,14 +102,17 @@ func writePlanSaveError(c *gin.Context, err error) {
 	}
 }
 
+// ListPublicPlans lists the plans the current user may buy, with whether buying renews or is blocked.
 func (h *Handlers) ListPublicPlans(c *gin.Context) {
-	plans, err := h.svc.Store().ListPlans(c.Request.Context(), true)
+	u, ok := currentUser(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
+	plans, err := h.svc.PurchasablePlans(c.Request.Context(), u.ID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
-	}
-	if plans == nil {
-		plans = []Plan{}
 	}
 	c.JSON(http.StatusOK, gin.H{"items": plans})
 }
@@ -241,7 +244,12 @@ func (h *Handlers) AdminGetSubscription(c *gin.Context) {
 	if !ok {
 		return
 	}
-	sub, err := h.svc.Store().GetActiveSubscription(c.Request.Context(), userID)
+	rs, err := h.svc.GetSettings(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	sub, err := h.svc.Store().GetActiveSubscription(c.Request.Context(), userID, quotaLocation(rs))
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return

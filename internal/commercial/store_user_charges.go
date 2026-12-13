@@ -1,0 +1,90 @@
+// 职责: 按请求分页列出用户自己的扣费明细：用量结算加仍有效的按次与估算扣费，按 quota_timezone 的日期范围筛选。
+// 关联文件:
+//   internal/commercial/handlers_billing.go
+//   internal/commercial/store_reports.go
+//   internal/commercial/store_settlement.go
+//   internal/commercial/store_charges.go
+// 遵循的 Rules:
+//   .agents/rules/database-indexes.md
+// 注意事项:
+//   面向租户：不返回上游成本、毛利和倍率。
+//   按次计价的请求只列按次扣费那一行：它的结算行零售价为 0，只记上游成本。
+
+package commercial
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"time"
+)
+
+// UserCharge is what one request charged its user, and what paid for it.
+type UserCharge struct {
+	Type              string    `json:"type"` // usage: settled from reported usage; per_call; estimate: charged without usage
+	ID                int64     `json:"id"`   // of the settlement or the request charge, by type
+	CreatedAt         time.Time `json:"created_at"`
+	Model             string    `json:"model"`
+	RequestID         int64     `json:"request_id"`
+	RetailChargeMicro int64     `json:"retail_charge_micro"`
+	PlanPaidMicro     int64     `json:"plan_paid_micro"`
+	WalletPaidMicro   int64     `json:"wallet_paid_micro"`
+	PaidFrom          string    `json:"paid_from"` // plan, wallet, plan+wallet, or none
+	Estimated         bool      `json:"estimated"`
+}
+
+// userCharges selects a user's charges in a range; its arguments are the user, start and end, twice.
+var userCharges = fmt.Sprintf(`
+	SELECT 'usage' AS charge_type, s.id, s.created_at, s.model_id, s.request_id, s.retail_charge_micro,
+		s.sub_deducted_micro, s.wallet_deducted_micro, 0 AS estimated
+	FROM commercial_usage_settlements s
+	WHERE s.user_id = ? AND s.created_at >= ? AND s.created_at < ? AND NOT (s.request_id <> 0 AND EXISTS (
+		SELECT 1 FROM commercial_request_charges p WHERE p.request_id = s.request_id AND p.kind = %s AND p.status = %s))
+	UNION ALL
+	SELECT c.kind, c.id, c.created_at, c.model_id, c.request_id, c.retail_charge_micro,
+		c.sub_deducted_micro, c.wallet_deducted_micro, CASE WHEN c.kind = %s THEN 1 ELSE 0 END
+	FROM commercial_request_charges c
+	WHERE c.user_id = ? AND %s AND c.created_at >= ? AND c.created_at < ?`,
+	lit(chargeKindPerCall), lit(chargeStatusCharged), lit(chargeKindEstimate), standingCharge)
+
+// ListUserCharges pages userID's charges in r, newest first, and counts them all.
+func (s *Store) ListUserCharges(ctx context.Context, userID int, r reportRange, limit, offset int) ([]UserCharge, int64, error) {
+	args := []any{userID, r.start(), r.end(), userID, r.start(), r.end()}
+	var total int64
+	if err := s.db.QueryRowContext(ctx, s.rebind(`SELECT COUNT(*) FROM (`+userCharges+`) x`), args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := s.db.QueryContext(ctx, s.rebind(`SELECT * FROM (`+userCharges+`) x
+		ORDER BY created_at DESC, id DESC, charge_type LIMIT ? OFFSET ?`), append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	items := []UserCharge{}
+	for rows.Next() {
+		var c UserCharge
+		var estimated int
+		if err := rows.Scan(&c.Type, &c.ID, &c.CreatedAt, &c.Model, &c.RequestID, &c.RetailChargeMicro,
+			&c.PlanPaidMicro, &c.WalletPaidMicro, &estimated); err != nil {
+			return nil, 0, err
+		}
+		c.Estimated = estimated != 0
+		switch {
+		case c.PlanPaidMicro > 0 && c.WalletPaidMicro > 0:
+			c.PaidFrom = "plan+wallet"
+		case c.PlanPaidMicro > 0:
+			c.PaidFrom = "plan"
+		case c.WalletPaidMicro > 0:
+			c.PaidFrom = "wallet"
+		default:
+			c.PaidFrom = "none"
+		}
+		items = append(items, c)
+	}
+	return items, total, rows.Err()
+}
+
+// migrateSettlementUserIndex indexes settlements by user and time: users page their own charges over a date range.
+func migrateSettlementUserIndex(ctx context.Context, tx *sql.Tx, d dialect) error {
+	return createIndexIfNotExists(ctx, tx, d, "idx_commercial_settlements_user_created", "commercial_usage_settlements", "user_id, created_at", false)
+}

@@ -225,6 +225,14 @@ func scanPlan(sc interface{ Scan(dest ...any) error }) (*Plan, error) {
 	return &p, nil
 }
 
+// days is how many days one purchase of p lasts: 30 for plans saved without a duration before it was checked.
+func (p *Plan) days() int {
+	if p.DurationDays <= 0 {
+		return 30
+	}
+	return p.DurationDays
+}
+
 // syncPeriod fills the day-based names of the period fields for responses.
 func (p *Plan) syncPeriod() {
 	p.PeriodDays = p.DurationDays
@@ -263,11 +271,15 @@ func (s *Store) ListPlans(ctx context.Context, onlyEnabled bool) ([]Plan, error)
 	return plans, rows.Err()
 }
 
-func (s *Store) GetActiveSubscription(ctx context.Context, userID int) (*UserSubscription, error) {
+// GetActiveSubscription returns userID's active subscription as of now. When its daily window has ended it shows
+// nothing used today and the next reset, at midnight in zone (nil: the default quota time zone); the next charge
+// writes them.
+func (s *Store) GetActiveSubscription(ctx context.Context, userID int, zone *time.Location) (*UserSubscription, error) {
 	now := time.Now().UTC()
 	sub, err := s.loadActiveSubscription(ctx, s.db, userID, now, false)
 	if sub != nil && !sub.DailyResetAt.After(now) {
-		sub.DailyUsedMicro = 0 // the daily window reset; the next charge writes it
+		sub.DailyUsedMicro = 0
+		sub.DailyResetAt = nextQuotaReset(zone, now)
 	}
 	return sub, err
 }

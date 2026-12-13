@@ -1,5 +1,6 @@
-// 职责: 计费线的 Owner 管理接口：按次价格的增删改查，以及设置或清除单个用户的每日消费上限。
+// 职责: 计费线接口：用户按请求查看自己的扣费明细；Owner 增删改查按次价格，设置或清除单个用户的每日消费上限。
 // 关联文件:
+//   internal/commercial/store_user_charges.go
 //   internal/commercial/store_charges.go
 //   internal/commercial/billing_limits.go
 //   internal/commercial/handlers.go
@@ -16,7 +17,8 @@ import (
 	"github.com/samber/lo"
 )
 
-func (h *Handlers) registerBillingRoutes(_, m *gin.RouterGroup) {
+func (h *Handlers) registerBillingRoutes(u, m *gin.RouterGroup) {
+	u.GET("/charges", h.ListMyCharges)
 	m.GET("/call-prices", h.AdminListCallPrices)
 	m.POST("/call-prices", h.AdminCreateCallPrice)
 	m.PUT("/call-prices/:id", h.AdminUpdateCallPrice)
@@ -24,6 +26,28 @@ func (h *Handlers) registerBillingRoutes(_, m *gin.RouterGroup) {
 	m.GET("/wallets/:userId/daily-spend-cap", h.AdminGetDailySpendCap)
 	m.PUT("/wallets/:userId/daily-spend-cap", h.AdminSetDailySpendCap)
 	m.DELETE("/wallets/:userId/daily-spend-cap", h.AdminClearDailySpendCap)
+}
+
+// ListMyCharges pages the current user's charges, newest first, over the days the query asks for as reports do:
+// from and to, or days, in the quota time zone; the last 30 days by default.
+func (h *Handlers) ListMyCharges(c *gin.Context) {
+	u, ok := currentUser(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
+	r, ok := h.reportRange(c)
+	if !ok {
+		return
+	}
+	limit, offset := parsePage(c)
+	items, total, err := h.svc.Store().ListUserCharges(c.Request.Context(), u.ID, r, limit, offset)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"items": items, "total": total, "from": r.day(0), "to": r.day(r.days() - 1),
+		"quota_timezone": r.zone.String()})
 }
 
 // callPriceInput is the body of create and update; enabled left out means true on create and unchanged on update.

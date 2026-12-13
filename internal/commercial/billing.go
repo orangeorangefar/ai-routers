@@ -324,7 +324,7 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 		}
 
 		// A plan pays only for models its whitelist covers; a whitelist does not cover an unknown model.
-		sub, err := svc.Store().GetActiveSubscription(ctx, userID)
+		sub, err := svc.Store().GetActiveSubscription(ctx, userID, quotaLocation(rs))
 		if err != nil {
 			log.Warn(ctx, "commercial billing load subscription failed", log.Cause(err))
 		}
@@ -665,7 +665,7 @@ func (s *Service) settleUsageLog(ctx context.Context, ul *ent.UsageLog) error {
 		// Enforce per-turn balance termination for long-lived WebSocket / Realtime sessions so a
 		// single connection cannot continue issuing unbounded turns after exhausting balance & quota.
 		if w, wErr := s.store.GetWallet(settleCtx, userID); wErr == nil && w != nil {
-			sub, _ := s.store.GetActiveSubscription(settleCtx, userID)
+			sub, _ := s.store.GetActiveSubscription(settleCtx, userID, quotaLocation(rs))
 			subRemain := SubscriptionRemainingMicro(sub)
 			if sub != nil && !PlanAllowsModel(sub.AllowedModels, requestModel) {
 				subRemain = 0

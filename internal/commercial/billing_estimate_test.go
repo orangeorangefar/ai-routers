@@ -204,14 +204,14 @@ func TestEstimate_LateUsageReplacesTheEstimate(t *testing.T) {
 		subscribeWhitelistPlan(t, store, 77, 0, "m")
 		require.Equal(t, http.StatusOK, serveChat(svc, 77, 707, http.StatusOK, 400, nil))
 		svc.chargeDueEstimate(ctx, chargeByKey(t, store, "req:707").ID)
-		sub, err := store.GetActiveSubscription(ctx, 77)
+		sub, err := store.GetActiveSubscription(ctx, 77, nil)
 		require.NoError(t, err)
 		require.EqualValues(t, estimateRetail, sub.PeriodUsedMicro)
 
 		// Reconcile reads the requested model from the request record; there is none here.
 		_, err = store.SettleUsage(ctx, UsageSettlement{UsageLogID: 7701, RequestID: 707, UserID: 77, ModelID: "m", RequestModel: "m", RetailChargeMicro: 12_000})
 		require.NoError(t, err)
-		sub, err = store.GetActiveSubscription(ctx, 77)
+		sub, err = store.GetActiveSubscription(ctx, 77, nil)
 		require.NoError(t, err)
 		require.EqualValues(t, 12_000, sub.PeriodUsedMicro)
 		require.EqualValues(t, 12_000, sub.DailyUsedMicro)

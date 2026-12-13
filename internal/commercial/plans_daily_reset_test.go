@@ -45,7 +45,7 @@ func TestPlanDailyQuota_ResetsAtMidnightInTheQuotaTimezone(t *testing.T) {
 	sub, _, err := store.SubscribeFromWallet(ctx, 7, plan.ID, &RuntimeSettings{QuotaTimezone: "America/Los_Angeles"})
 	require.NoError(t, err)
 	require.Contains(t, []time.Time{nextQuotaReset(la, before), nextQuotaReset(la, time.Now())}, sub.DailyResetAt)
-	stored, err := store.GetActiveSubscription(ctx, 7)
+	stored, err := store.GetActiveSubscription(ctx, 7, nil)
 	require.NoError(t, err)
 	require.True(t, stored.DailyResetAt.Equal(sub.DailyResetAt), "stored as the same instant")
 
@@ -53,7 +53,7 @@ func TestPlanDailyQuota_ResetsAtMidnightInTheQuotaTimezone(t *testing.T) {
 	_, err = store.db.Exec(`UPDATE commercial_user_subscriptions SET daily_used_micro = 100000, daily_reset_at = ? WHERE id = ?`,
 		time.Now().UTC().Add(-time.Minute), sub.ID)
 	require.NoError(t, err)
-	stored, err = store.GetActiveSubscription(ctx, 7)
+	stored, err = store.GetActiveSubscription(ctx, 7, nil)
 	require.NoError(t, err)
 	require.Zero(t, stored.DailyUsedMicro, "a passed reset frees the day's quota before any charge writes it")
 
@@ -61,7 +61,7 @@ func TestPlanDailyQuota_ResetsAtMidnightInTheQuotaTimezone(t *testing.T) {
 	st, err := store.SettleUsage(ctx, UsageSettlement{UsageLogID: 1, UserID: 7, ModelID: "m", RetailChargeMicro: 30_000, QuotaZone: la})
 	require.NoError(t, err)
 	require.EqualValues(t, 30_000, st.SubDeductedMicro)
-	stored, err = store.GetActiveSubscription(ctx, 7)
+	stored, err = store.GetActiveSubscription(ctx, 7, nil)
 	require.NoError(t, err)
 	require.EqualValues(t, 30_000, stored.DailyUsedMicro)
 	require.Contains(t, []time.Time{nextQuotaReset(la, before), nextQuotaReset(la, time.Now())}, stored.DailyResetAt.UTC())

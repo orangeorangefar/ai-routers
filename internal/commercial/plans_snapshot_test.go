@@ -45,7 +45,7 @@ func TestSubscriptionSnapshot_PlanEditsDoNotReachBuyers(t *testing.T) {
 	_, err = store.UpdatePlan(ctx, *plan)
 	require.NoError(t, err)
 
-	sub, err := store.GetActiveSubscription(ctx, 1)
+	sub, err := store.GetActiveSubscription(ctx, 1, nil)
 	require.NoError(t, err)
 	require.Equal(t, "snap", sub.PlanSlug)
 	require.Equal(t, "Snap", sub.PlanNameEn)
@@ -142,7 +142,7 @@ func TestSubscriptionSnapshot_MigrationBackfillsOldSubscriptions(t *testing.T) {
 		VALUES (5, ?, 'active', ?, ?, 0, ?, 0, ?, ?)`, plan.ID, now, now.Add(24*time.Hour), now.Add(time.Hour), now, now)
 	require.NoError(t, err)
 
-	sub, err := store.GetActiveSubscription(ctx, 5)
+	sub, err := store.GetActiveSubscription(ctx, 5, nil)
 	require.NoError(t, err)
 	require.EqualValues(t, 500_000, sub.DailyQuotaMicro, "no snapshot: the plan as it is")
 	require.Equal(t, "legacy", sub.PlanSlug)
@@ -161,7 +161,7 @@ func TestSubscriptionSnapshot_MigrationBackfillsOldSubscriptions(t *testing.T) {
 	require.NoError(t, err)
 	migrate() // re-entrant: a filled snapshot stays
 
-	sub, err = store.GetActiveSubscription(ctx, 5)
+	sub, err = store.GetActiveSubscription(ctx, 5, nil)
 	require.NoError(t, err)
 	require.EqualValues(t, 2_000_000, sub.PriceMicro)
 	require.EqualValues(t, 2_000_000, sub.PaidMicro)
@@ -188,7 +188,7 @@ func TestSubscriptionSnapshot_PaidOrderKeepsWhatWasPaid(t *testing.T) {
 
 	_, _, err = store.CompleteOrderPaid(ctx, ord.OrderNo, "TX-SNAP-1", &RuntimeSettings{SellPriceMultiplier: 1.3})
 	require.NoError(t, err)
-	sub, err := store.GetActiveSubscription(ctx, 6)
+	sub, err := store.GetActiveSubscription(ctx, 6, nil)
 	require.NoError(t, err)
 	require.EqualValues(t, 9_900_000, sub.PaidMicro)
 	require.EqualValues(t, 1_300_000, sub.SellMultiplierPPM)

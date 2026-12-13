@@ -681,7 +681,7 @@ func TestAdversarial_ConcurrentSettleUsageSubscriptionNoLostUpdate(t *testing.T)
 	}
 	wg.Wait()
 
-	sub, err := store.GetActiveSubscription(ctx, 501)
+	sub, err := store.GetActiveSubscription(ctx, 501, nil)
 	require.NoError(t, err)
 	require.NotNil(t, sub)
 	require.Equal(t, int64(workers)*eachCharge, sub.DailyUsedMicro, "daily_used_micro must equal exact sum with zero lost updates")
@@ -777,7 +777,7 @@ func TestAdversarial_SQLiteMaxOpenConns1_PlanOrderNoDeadlock(t *testing.T) {
 	require.False(t, alreadyPaid)
 	require.Equal(t, OrderStatusPaid, paid.Status)
 
-	sub, err := store.GetActiveSubscription(ctx, 601)
+	sub, err := store.GetActiveSubscription(ctx, 601, nil)
 	require.NoError(t, err)
 	require.NotNil(t, sub)
 	require.Equal(t, plan.ID, sub.PlanID)

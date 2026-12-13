@@ -216,10 +216,7 @@ func (s *Store) subscribeTx(ctx context.Context, tx *sql.Tx, userID int, plan *P
 	if err != nil {
 		return nil, err
 	}
-	duration := plan.DurationDays
-	if duration <= 0 {
-		duration = 30
-	}
+	duration := plan.days()
 	if cur != nil {
 		if cur.PlanID != plan.ID {
 			return nil, &PlanSwitchBlockedError{Current: cur}
