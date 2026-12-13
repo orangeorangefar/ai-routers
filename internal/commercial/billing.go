@@ -491,7 +491,8 @@ func (s *Service) HandleUsageLogRecorded(ctx context.Context, ul *ent.UsageLog) 
 	settleCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	if _, err := s.store.SettleUsage(settleCtx, settlement); err != nil {
+	res, err := s.store.SettleUsage(settleCtx, settlement)
+	if err != nil {
 		log.Error(settleCtx, "commercial usage settlement failed",
 			log.Int("usage_log_id", ul.ID),
 			log.Int("user_id", userID),
@@ -503,6 +504,10 @@ func (s *Service) HandleUsageLogRecorded(ctx context.Context, ul *ent.UsageLog) 
 		// Admission rejects unpriced models it can identify; this usage got past it (e.g. a multipart request).
 		s.alerter.Notify(settleCtx, "unpriced_usage", ul.ModelID,
 			map[string]any{"usage_log_id": ul.ID, "user_id": userID, "model_id": ul.ModelID, "retail_charge_micro": retailMicro})
+	}
+	if res != nil && res.WalletDeductedMicro > 0 && res.BalanceAfterMicro < 0 {
+		s.alerter.Notify(settleCtx, "wallet_negative", "balance_below_zero",
+			map[string]any{"user_id": userID, "balance_micro": res.BalanceAfterMicro})
 	}
 
 	if state != nil && state.keepUntilClose && state.cancel != nil {

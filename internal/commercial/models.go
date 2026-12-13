@@ -266,6 +266,7 @@ type UsageSettlement struct {
 	WalletDeductedMicro int64     `json:"wallet_deducted_micro"`
 	ProfitMicro         int64     `json:"profit_micro"`
 	UpstreamCostUnknown bool      `json:"upstream_cost_unknown"` // no price: charged the fallback rate, upstream cost not 0 but unknown
+	BalanceAfterMicro   int64     `json:"-"`                     // wallet balance after this settlement debited it; not stored
 	CreatedAt           time.Time `json:"created_at"`
 }
 

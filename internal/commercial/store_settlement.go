@@ -7,6 +7,7 @@
 // 注意事项:
 //   幂等依赖 commercial_usage_settlements.usage_log_id 的 UNIQUE 约束与事务内的存在性检查。
 //   upstream_cost_unknown=true 的行按兜底费率收费，upstream_cost_micro 记 0 但含义是“未知”，统计成本和毛利时要区分。
+//   钱包扣款没有下限：用量已经发生，余额可以变负，由准入拦住后续请求。
 //   PostgreSQL 用 FOR UPDATE OF s、MySQL 用 FOR UPDATE 锁订阅行；SQLite 依赖商业连接池单连接串行化。
 
 package commercial
@@ -144,7 +145,8 @@ func (s *Store) SettleUsage(ctx context.Context, st UsageSettlement) (*UsageSett
 		}
 	}
 
-	// 2. Deduct any remaining charge from user wallet (post-usage actual settlement allows slight floor at 0 or exact deduction).
+	// 2. Deduct the rest from the wallet with no floor: the usage already happened, so the balance may go negative.
+	// Admission then refuses new requests until the wallet is topped up.
 	if remainingToCharge > 0 {
 		walletDeducted = remainingToCharge
 		if _, err := tx.ExecContext(ctx, s.rebind(`
@@ -180,6 +182,7 @@ func (s *Store) SettleUsage(ctx context.Context, st UsageSettlement) (*UsageSett
 		if err != nil {
 			return nil, err
 		}
+		st.BalanceAfterMicro = w.BalanceMicro
 		note := fmt.Sprintf("API usage %s (prompt=%d, completion=%d)", st.ModelID, st.PromptTokens, st.CompletionTokens)
 		if subDeducted > 0 && walletDeducted == 0 {
 			note += " [plan quota]"
