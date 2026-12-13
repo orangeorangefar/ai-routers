@@ -8,6 +8,7 @@ package commercial
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -25,20 +26,44 @@ func (h *Handlers) registerPlanRoutes(u, m *gin.RouterGroup) {
 	m.DELETE("/plans/:id", h.AdminDeletePlan)
 }
 
-func validatePlanInput(p Plan) error {
-	if strings.TrimSpace(p.Slug) == "" {
-		return errors.New("slug is required")
-	}
-	if p.PriceMicro <= 0 {
-		return errors.New("price_micro must be positive")
-	}
-	if p.DurationDays <= 0 || p.DurationDays > 3650 {
-		return errors.New("duration_days must be between 1 and 3650")
-	}
-	if p.DailyQuotaMicro < 0 || p.MonthlyQuotaMicro < 0 {
-		return errors.New("daily_quota_micro and monthly_quota_micro must be non-negative")
+const (
+	maxPlanSlugLen     = 64                // commercial_plans.slug is VARCHAR(64) on MySQL
+	maxPlanNameLen     = 128               // name_zh and name_en are VARCHAR(128) on MySQL
+	maxPlanAmountMicro = 1_000_000_000_000 // $1,000,000, for prices and quotas alike
+	maxPlanDays        = 3650
+)
+
+// validatePlanInput normalizes p for saving. Plan quotas are what a plan meters its usage by, so a plan without a
+// daily or a period quota would sell nothing. The price stays positive: a free plan could be renewed over and
+// over, each renewal adding a period of quota.
+func validatePlanInput(p *Plan) error {
+	p.Slug = strings.TrimSpace(p.Slug)
+	switch {
+	case p.Slug == "" || len(p.Slug) > maxPlanSlugLen:
+		return fmt.Errorf("slug is required and must be at most %d characters", maxPlanSlugLen)
+	case len(p.NameZh) > maxPlanNameLen || len(p.NameEn) > maxPlanNameLen:
+		return fmt.Errorf("name_zh and name_en must be at most %d characters", maxPlanNameLen)
+	case p.PriceMicro <= 0 || p.PriceMicro > maxPlanAmountMicro:
+		return fmt.Errorf("price_micro must be between 1 and %d", maxPlanAmountMicro)
+	case p.DurationDays < 1 || p.DurationDays > maxPlanDays:
+		return fmt.Errorf("duration_days must be between 1 and %d", maxPlanDays)
+	case p.DailyQuotaMicro < 0 || p.MonthlyQuotaMicro < 0 || p.DailyQuotaMicro > maxPlanAmountMicro || p.MonthlyQuotaMicro > maxPlanAmountMicro:
+		return fmt.Errorf("daily_quota_micro and monthly_quota_micro must be between 0 and %d", maxPlanAmountMicro)
+	case p.DailyQuotaMicro == 0 && p.MonthlyQuotaMicro == 0:
+		return errors.New("a plan needs a daily_quota_micro or a monthly_quota_micro: without either it covers no usage")
 	}
 	return nil
+}
+
+func writePlanSaveError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, ErrNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": "plan not found"})
+	case errors.Is(err, ErrPlanSlugExists):
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+	default:
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+	}
 }
 
 func (h *Handlers) ListPublicPlans(c *gin.Context) {
@@ -98,13 +123,13 @@ func (h *Handlers) AdminCreatePlan(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	if err := validatePlanInput(req); err != nil {
+	if err := validatePlanInput(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 	created, err := h.svc.Store().CreatePlan(c.Request.Context(), req)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		writePlanSaveError(c, err)
 		return
 	}
 	h.svc.Audit(c.Request.Context(), "plan.create", "plan", strconv.FormatInt(created.ID, 10),
@@ -123,7 +148,7 @@ func (h *Handlers) AdminUpdatePlan(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	if err := validatePlanInput(req); err != nil {
+	if err := validatePlanInput(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
@@ -131,11 +156,7 @@ func (h *Handlers) AdminUpdatePlan(c *gin.Context) {
 	before, _ := h.svc.Store().GetPlan(c.Request.Context(), id)
 	updated, err := h.svc.Store().UpdatePlan(c.Request.Context(), req)
 	if err != nil {
-		if errors.Is(err, ErrNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{"error": "plan not found"})
-			return
-		}
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		writePlanSaveError(c, err)
 		return
 	}
 	action := "plan.update"

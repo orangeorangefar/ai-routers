@@ -20,7 +20,20 @@ import (
 var (
 	ErrPlanUnavailable = errors.New("subscription plan not available")
 	ErrPlanInUse       = errors.New("subscription plan has active subscribers or pending orders; disable it instead of deleting")
+	ErrPlanSlugExists  = errors.New("another plan already uses this slug")
 )
+
+// planSlugFree fails with ErrPlanSlugExists when a plan other than exceptID uses slug.
+func (s *Store) planSlugFree(ctx context.Context, slug string, exceptID int64) error {
+	var n int
+	if err := s.db.QueryRowContext(ctx, s.rebind(`SELECT COUNT(*) FROM commercial_plans WHERE slug = ? AND id <> ?`), slug, exceptID).Scan(&n); err != nil {
+		return err
+	}
+	if n > 0 {
+		return ErrPlanSlugExists
+	}
+	return nil
+}
 
 func (s *Store) SeedDefaultPlans(ctx context.Context) error {
 	var count int64
@@ -85,6 +98,9 @@ func (s *Store) SeedDefaultPlans(ctx context.Context) error {
 }
 
 func (s *Store) CreatePlan(ctx context.Context, p Plan) (*Plan, error) {
+	if err := s.planSlugFree(ctx, p.Slug, 0); err != nil {
+		return nil, err
+	}
 	now := time.Now().UTC()
 	allowedJSON, _ := json.Marshal(p.AllowedModels)
 	if len(p.AllowedModels) == 0 {
@@ -117,6 +133,9 @@ func (s *Store) CreatePlan(ctx context.Context, p Plan) (*Plan, error) {
 }
 
 func (s *Store) UpdatePlan(ctx context.Context, p Plan) (*Plan, error) {
+	if err := s.planSlugFree(ctx, p.Slug, p.ID); err != nil {
+		return nil, err
+	}
 	now := time.Now().UTC()
 	allowedJSON, _ := json.Marshal(p.AllowedModels)
 	if len(p.AllowedModels) == 0 {
