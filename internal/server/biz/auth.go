@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -168,12 +169,17 @@ func (s *AuthService) AuthenticateUser(
 		return nil, ErrInternal
 	}
 
+	// OIDC-only accounts have no password to check; the same bcrypt work keeps them as slow as the rest.
 	if s.OIDCService != nil && s.OIDCService.IsUserRestrictedToOIDC(ctx, u) {
+		_ = bcrypt.CompareHashAndPassword(unknownUserPasswordHash(), []byte(password))
 		return nil, ErrOIDCLoginRequired
 	}
 
 	err = VerifyPassword(u.Password, password)
 	if err != nil {
+		if errors.Is(err, ErrOIDCLoginRequired) {
+			_ = bcrypt.CompareHashAndPassword(unknownUserPasswordHash(), []byte(password))
+		}
 		return nil, fmt.Errorf("invalid email or password %w", ErrInvalidPassword)
 	}
 
