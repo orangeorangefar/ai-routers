@@ -1,4 +1,4 @@
-// 职责: 通过 /admin/commercial/mfa 接口测试两步验证的完整流程：凭密码开通、验证码启用、重放拒绝、恢复码一次性、停用、尝试次数上限和审计。
+// 职责: 通过 /admin/commercial/mfa 接口测试两步验证的完整流程：凭密码开通、验证码启用、重放拒绝、恢复码一次性、停用、尝试次数上限、Owner 重置和审计。
 // 关联文件:
 //   internal/commercial/handlers_mfa.go
 //   internal/commercial/service_mfa.go
@@ -10,8 +10,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -296,4 +298,37 @@ func TestMFAEndpointsNeedTheCommercialModule(t *testing.T) {
 		require.Equal(t, http.StatusNotFound, status, path)
 		require.Equal(t, "mfa_unavailable", gjson.Get(body, "code").String(), path)
 	}
+}
+
+func TestOwnerResetsALostAuthenticator(t *testing.T) {
+	f := newMFAFixture(t, DefaultConfig())
+	f.enable(t)
+	path := "/admin/commercial/manage/mfa/" + strconv.Itoa(f.user.ID)
+
+	status, _ := f.do(t, "user", http.MethodDelete, path, nil)
+	require.Equal(t, http.StatusForbidden, status, "only the System Owner can reset")
+
+	status, body := f.do(t, "owner", http.MethodDelete, path, nil)
+	require.Equal(t, http.StatusOK, status, body)
+	require.JSONEq(t, fmt.Sprintf(`{"user_id":%d,"reset":true}`, f.user.ID), body)
+	st, err := f.svc.MFAStatus(context.Background(), f.user.ID)
+	require.NoError(t, err)
+	require.False(t, st.Enabled)
+	require.NoError(t, f.svc.VerifySignInSecondFactor(context.Background(), f.user, "", ""), "the password alone signs in again")
+
+	status, body = f.do(t, "owner", http.MethodDelete, path, nil)
+	require.Equal(t, http.StatusOK, status, body)
+	require.JSONEq(t, fmt.Sprintf(`{"user_id":%d,"reset":false}`, f.user.ID), body)
+
+	status, body = f.do(t, "owner", http.MethodDelete, "/admin/commercial/manage/mfa/999999", nil)
+	require.Equal(t, http.StatusNotFound, status, body)
+	require.Equal(t, "user_not_found", gjson.Get(body, "code").String())
+	status, _ = f.do(t, "owner", http.MethodDelete, "/admin/commercial/manage/mfa/abc", nil)
+	require.Equal(t, http.StatusBadRequest, status)
+
+	require.Equal(t, []string{
+		"mfa.enable {}",
+		`mfa.admin_reset {"had_mfa":true}`,
+		`mfa.admin_reset {"had_mfa":false}`,
+	}, f.auditActions(t))
 }

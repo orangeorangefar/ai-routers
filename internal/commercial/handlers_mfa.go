@@ -1,4 +1,4 @@
-// 职责: 处理登录用户的两步验证接口（状态、开通、启用、停用、重新生成恢复码），每次校验先扣用户的尝试次数。
+// 职责: 处理登录用户的两步验证接口（状态、开通、启用、停用、重新生成恢复码，每次校验先扣用户的尝试次数），以及 Owner 为丢失设备的用户重置两步验证。
 // 关联文件:
 //   internal/commercial/service_mfa.go
 //   internal/commercial/handlers.go
@@ -27,13 +27,14 @@ const (
 	mfaAttemptWindow = 15 * time.Minute
 )
 
-func (h *Handlers) registerMFARoutes(u, _ *gin.RouterGroup) {
+func (h *Handlers) registerMFARoutes(u, m *gin.RouterGroup) {
 	g := u.Group("/mfa", h.requireMFAAvailable())
 	g.GET("", h.GetMFAStatus)
 	g.POST("/setup", h.SetupMFA)
 	g.POST("/enable", h.EnableMFA)
 	g.POST("/disable", h.DisableMFA)
 	g.POST("/regenerate-recovery-codes", h.RegenerateMFARecoveryCodes)
+	m.DELETE("/mfa/:userId", h.AdminResetUserMFA)
 }
 
 func (h *Handlers) requireMFAAvailable() gin.HandlerFunc {
@@ -131,6 +132,33 @@ func (h *Handlers) RegenerateMFARecoveryCodes(c *gin.Context) {
 	}
 	h.svc.Audit(c.Request.Context(), "mfa.regenerate_recovery_codes", "user", strconv.Itoa(u.ID), nil)
 	c.JSON(http.StatusOK, gin.H{"recovery_codes": codes})
+}
+
+// AdminResetUserMFA turns MFA off for a user who lost their authenticator, so they can sign in with
+// the password and enroll again.
+func (h *Handlers) AdminResetUserMFA(c *gin.Context) {
+	targetUserID, err := strconv.Atoi(c.Param("userId"))
+	if err != nil || targetUserID <= 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid userId", "code": "invalid_request"})
+		return
+	}
+	ctx := c.Request.Context()
+	exists, err := h.svc.UserExists(ctx, targetUserID)
+	if err != nil {
+		h.mfaError(c, err)
+		return
+	}
+	if !exists {
+		c.JSON(http.StatusNotFound, gin.H{"error": "target user not found", "code": "user_not_found"})
+		return
+	}
+	had, err := h.svc.Store().DeleteUserMFA(ctx, targetUserID)
+	if err != nil {
+		h.mfaError(c, err)
+		return
+	}
+	h.svc.Audit(ctx, "mfa.admin_reset", "user", strconv.Itoa(targetUserID), gin.H{"had_mfa": had})
+	c.JSON(http.StatusOK, gin.H{"user_id": targetUserID, "reset": had})
 }
 
 // mfaRequest binds req and spends one of the user's verification attempts; false means it already answered.
