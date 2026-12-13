@@ -45,6 +45,7 @@ func (rs *RuntimeSettings) secretFields() []*string {
 
 		// accounts
 		&rs.SMTPPassword,
+		&rs.TurnstileSecretKey,
 	}
 }
 
@@ -269,6 +270,9 @@ func (s *Service) UpdateSettings(ctx context.Context, incoming RuntimeSettings) 
 	}
 	if incoming.EmailVerificationRequired && !smtpConfigured(&incoming) {
 		return nil, fmt.Errorf("%w: email_verification_required needs smtp_host and smtp_from", ErrInvalidInput)
+	}
+	if err := normalizeCaptchaSettings(&incoming); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidInput, err)
 	}
 
 	if err := s.store.SaveRuntimeSettings(ctx, &incoming); err != nil {

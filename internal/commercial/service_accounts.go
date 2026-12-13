@@ -104,6 +104,8 @@ type EmailCodeRequest struct {
 	Email    string `json:"email" binding:"required,email,max=254"`
 	Purpose  string `json:"purpose" binding:"required,oneof=register reset_password"`
 	Language string `json:"language"`
+	// TurnstileToken is required when Turnstile is on.
+	TurnstileToken string `json:"turnstile_token"`
 }
 
 // RequestEmailCode checks the policy and rate limits, then emails a code in the background.
@@ -127,6 +129,10 @@ func (s *Service) RequestEmailCode(ctx context.Context, req EmailCodeRequest, cl
 	}
 	if !smtpConfigured(rs) {
 		return ErrEmailNotConfigured
+	}
+	// Before the limits, so requests without a solved captcha cannot use up someone's email budget.
+	if err := s.verifyCaptcha(ctx, rs, req.TurnstileToken); err != nil {
+		return err
 	}
 	if err := s.checkRateLimits(ctx,
 		rateBudget{"email-code:ip:" + clientIP, emailCodeIPLimitPerHour, time.Hour},
@@ -206,9 +212,10 @@ func checkNewPassword(password string) error {
 
 // ResetPasswordInput is the body of POST /commercial/auth/reset-password.
 type ResetPasswordInput struct {
-	Email       string `json:"email" binding:"required,email,max=254"`
-	Code        string `json:"code" binding:"required"`
-	NewPassword string `json:"new_password" binding:"required"`
+	Email          string `json:"email" binding:"required,email,max=254"`
+	Code           string `json:"code" binding:"required"`
+	NewPassword    string `json:"new_password" binding:"required"`
+	TurnstileToken string `json:"turnstile_token"`
 }
 
 // ResetPassword sets a new password for the account that received the reset code.
@@ -217,6 +224,13 @@ func (s *Service) ResetPassword(ctx context.Context, in ResetPasswordInput) erro
 		return ErrCommercialDisabled
 	}
 	if err := checkNewPassword(in.NewPassword); err != nil {
+		return err
+	}
+	rs, err := s.GetSettings(ctx)
+	if err != nil {
+		return err
+	}
+	if err := s.verifyCaptcha(ctx, rs, in.TurnstileToken); err != nil {
 		return err
 	}
 	email := normalizeEmail(in.Email)
@@ -239,4 +253,36 @@ func (s *Service) ResetPassword(ctx context.Context, in ResetPasswordInput) erro
 	}
 	log.Info(ctx, "commercial password reset", log.Int("user_id", u.ID))
 	return nil
+}
+
+// AuthConfig is returned by GET /commercial/public/auth-config for the sign-up, sign-in and password reset pages.
+type AuthConfig struct {
+	RegistrationMode          string `json:"registration_mode"` // open | closed
+	EmailVerificationRequired bool   `json:"email_verification_required"`
+	PasswordResetEnabled      bool   `json:"password_reset_enabled"`
+	TurnstileEnabled          bool   `json:"turnstile_enabled"`
+	TurnstileSiteKey          string `json:"turnstile_site_key"`
+}
+
+func (s *Service) GetAuthConfig(ctx context.Context) (*AuthConfig, error) {
+	if !s.cfg.Enabled {
+		return &AuthConfig{RegistrationMode: "closed"}, nil
+	}
+	rs, err := s.GetSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := &AuthConfig{
+		RegistrationMode:          "closed",
+		EmailVerificationRequired: rs.EmailVerificationRequired,
+		PasswordResetEnabled:      smtpConfigured(rs),
+		TurnstileEnabled:          captchaEnabled(rs),
+	}
+	if rs.AllowSelfRegistration {
+		out.RegistrationMode = "open"
+	}
+	if out.TurnstileEnabled {
+		out.TurnstileSiteKey = rs.TurnstileSiteKey
+	}
+	return out, nil
 }

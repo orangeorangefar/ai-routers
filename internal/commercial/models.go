@@ -111,6 +111,9 @@ type RuntimeSettings struct {
 	SMTPTLSMode  string `json:"smtp_tls_mode"` // starttls | tls | none
 	// EmailVerificationRequired makes registration require an emailed code; it needs SMTP.
 	EmailVerificationRequired bool `json:"email_verification_required"`
+	// Cloudflare Turnstile: setting both keys turns the check on.
+	TurnstileSiteKey   string `json:"turnstile_site_key"`
+	TurnstileSecretKey string `json:"turnstile_secret_key,omitempty"`
 }
 
 // PublicBrandInfo is returned by GET /commercial/public/brand without authentication.

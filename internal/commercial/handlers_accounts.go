@@ -1,4 +1,4 @@
-// 职责: 挂载账户相关接口（SMTP 测试邮件、邮箱验证码、找回密码等），并把账户错误统一映射为 HTTP 状态码与 {"error","code"} 响应。
+// 职责: 挂载账户相关接口（SMTP 测试邮件、登录注册页配置、邮箱验证码、找回密码等），并把账户错误统一映射为 HTTP 状态码与 {"error","code"} 响应。
 // 关联文件:
 //   internal/commercial/handlers.go
 //   internal/commercial/mailer.go
@@ -23,6 +23,7 @@ import (
 
 // registerAccountPublicRoutes mounts the unauthenticated account endpoints under /commercial.
 func (h *Handlers) registerAccountPublicRoutes(c *gin.RouterGroup) {
+	c.GET("/public/auth-config", h.GetAuthConfig)
 	c.POST("/public/email-code", h.RequestEmailCode)
 	c.POST("/auth/reset-password", h.ResetPassword)
 }
@@ -62,6 +63,8 @@ var accountErrors = []struct {
 	{ErrRegistrationDisabled, http.StatusForbidden, "registration_closed", ""},
 	{ErrEmailVerificationDisabled, http.StatusBadRequest, "email_verification_disabled", ""},
 	{ErrInvalidEmailCode, http.StatusBadRequest, "invalid_email_code", ""},
+	{ErrCaptchaFailed, http.StatusBadRequest, "captcha_failed", ""},
+	{ErrCaptchaUnavailable, http.StatusServiceUnavailable, "captcha_unavailable", ErrCaptchaUnavailable.Error()},
 	// Same answer as any other failed sign-up, so the endpoint does not confirm that an account exists.
 	{ErrEmailAlreadyExists, http.StatusBadRequest, "registration_failed",
 		"registration failed: check your details, or sign in or reset your password if you already have an account"},
@@ -127,4 +130,14 @@ func (h *Handlers) ResetPassword(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"ok": true})
+}
+
+// GetAuthConfig tells the sign-up, sign-in and reset pages which steps to show.
+func (h *Handlers) GetAuthConfig(c *gin.Context) {
+	cfg, err := h.svc.GetAuthConfig(c.Request.Context())
+	if err != nil {
+		writeAccountError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, cfg)
 }

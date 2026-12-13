@@ -59,6 +59,8 @@ type RegisterInput struct {
 	InviteCode     string `json:"inviteCode"`
 	// EmailCode is the code from POST /commercial/public/email-code; required when email_verification_required is on.
 	EmailCode string `json:"emailCode"`
+	// TurnstileToken is required when Turnstile is on.
+	TurnstileToken string `json:"turnstileToken"`
 }
 
 type RegisterResult struct {
@@ -79,6 +81,9 @@ func (s *Service) RegisterUser(ctx context.Context, input RegisterInput) (*Regis
 	}
 
 	if err := checkNewPassword(input.Password); err != nil {
+		return nil, err
+	}
+	if err := s.verifyCaptcha(ctx, rs, input.TurnstileToken); err != nil {
 		return nil, err
 	}
 	email := normalizeEmail(input.Email)
