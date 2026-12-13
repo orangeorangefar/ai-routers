@@ -22,7 +22,8 @@ import (
 func TestModuleProvidesCostHookOnlyWhenEnabled(t *testing.T) {
 	for _, enabled := range []bool{true, false} {
 		var hook func(context.Context) bool
-		app := fx.New(fx.NopLogger, Module, fx.Supply(Config{Enabled: enabled}), fx.Invoke(fx.Annotate(
+		cfg := Config{Enabled: enabled}
+		app := fx.New(fx.NopLogger, Module, fx.Supply(cfg), fx.Replace(NewService(cfg, nil, nil, nil, nil, nil, nil, "")), fx.Invoke(fx.Annotate(
 			func(h func(context.Context) bool) { hook = h },
 			fx.ParamTags(`name:"hide_upstream_cost" optional:"true"`),
 		)))

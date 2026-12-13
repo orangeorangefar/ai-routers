@@ -450,6 +450,7 @@ func setDefaults(v *viper.Viper) {
 	// payments
 
 	// security
+	v.SetDefault("commercial.encrypt_channel_credentials", cd.EncryptChannelCredentials)
 
 	// accounts
 }

@@ -143,6 +143,9 @@ func Run(opts ...fx.Option) {
 			video_storage.Module,
 			api.Module,
 			commercial.Module,
+			// Seals channel credentials at rest once commercial.secret_key is set; as a root decorator it
+			// runs before any constructor reads channels.
+			fx.Decorate(commercial.DecorateEntClient),
 			fx.Provide(fx.Annotate(func(cfg Config) string { return cfg.PublicURL }, fx.ResultTags(`name:"public_url"`))),
 			fx.Provide(func(cfg Config) safeguards.Config { return cfg.Safeguards }),
 			fx.Provide(func(cfg Config) realtime.Config { return cfg.Realtime }),
