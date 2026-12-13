@@ -11,7 +11,7 @@ permissions:
   actions: read
 
 jobs:
-  # One frontend build for the server archives and every desktop installer.
+  # One frontend build for the server archives.
   # Uploading the artifact is the only step that needs actions: write.
   frontend:
     name: Frontend
@@ -116,16 +116,9 @@ jobs:
           args: release --clean --skip=validate
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
           SKIP_FRONTEND_BUILD: "1"
 
-  # Same tag as the server release above. Desktop waits so its installers
-  # upload onto the draft GoReleaser opened, at internal/build/VERSION.
-  # It reuses the frontend artifact instead of building it again.
-  desktop:
-    needs: [frontend, goreleaser]
-    uses: ./.github/workflows/desktop-release.yml
-    secrets: inherit
-    with:
-      tag: ${{ github.ref_name }}
-      frontend-artifact: frontend-dist
+  # The desktop app is not released from this repository: desktop-release.yml
+  # signs updates with MYGO_UPDATER_PRIVATE_KEY and the app's updater and
+  # identifier (cmd/axonhub-desktop/mygo.config.ts) still point upstream.
+  # Call it from here again once both are set up for this repository.

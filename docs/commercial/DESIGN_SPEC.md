@@ -89,6 +89,8 @@ internal/commercial/
 
 ## 5. Production Deployment (`deploy/commercial/`)
 
-- `docker-compose.prod.yml`: App + PostgreSQL 16 + Redis 7 + Nginx reverse proxy.
-- `nginx.conf`: SSE streaming (`proxy_buffering off`, long read timeout), WebSocket upgrade (`/v1/realtime`, `/v1/responses`), `underscores_in_headers on`, HTTPS/TLS config template, and rate limiting.
-- `config.commercial.example.yml` & `.env.commercial.example`: Complete production configuration template including S3 data storage offload, Redis cache/inflight reservation, Prometheus/OTel observability, and commercial defaults.
+- `docker-compose.prod.yml`: gateway (pinned GHCR image tag) + PostgreSQL 16 + Redis 7 + nginx, plus certbot (certificate renewal) and backup (scheduled `pg_dump`) services; log rotation, memory limits and healthchecks on every service; only nginx publishes ports.
+- `nginx.conf`: HTTPS with Let's Encrypt (port 80 redirects), HSTS, CSP and other security headers, runtime DNS re-resolution of the gateway, SSE streaming (`proxy_buffering off`, long read timeout), WebSocket upgrade (`/v1/realtime`, `/v1/responses`), `underscores_in_headers on`, and edge rate limiting.
+- `init-letsencrypt.sh` (first certificate) and `backup.sh` (dumps, healthcheck, restore steps).
+- `config.commercial.example.yml` & `.env.commercial.example`: production configuration template with Redis cache/in-flight reservation, commercial defaults and required secrets; OTLP metrics stay off until an exporter is configured.
+- Operating procedures: [DEPLOYMENT.md](DEPLOYMENT.md).

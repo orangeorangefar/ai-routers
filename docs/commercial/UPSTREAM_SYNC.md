@@ -39,7 +39,9 @@ cd frontend
 pnpm vite build
 ```
 
-## Apache-2.0 License Compliance
+## License Compliance
 
-- Retain `LICENSE` and `NOTICE` files at the repository root in all source distributions, container images, and binary releases.
+- Retain `LICENSE` and `NOTICE` files at the repository root in all source distributions, container images, and binary releases. Release archives and images also ship `llm/LICENSE`, `llm/bedrock/NOTICE` and `frontend/NOTICE` (`.goreleaser.yml`, `Dockerfile`).
+- When upstream adds a NOTICE entry, merge it into the AxonHub part of `NOTICE` unchanged.
+- `llm/` is LGPL-3.0: distributing the statically linked binary or image obliges you to provide the `llm/` source, including changes, and the means to relink (see the README license section).
 - All commercial customizations are copyright their respective authors and remain cleanly separated in `internal/commercial/` and `frontend/src/features/commercial/`.

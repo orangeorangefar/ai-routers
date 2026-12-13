@@ -18,3 +18,15 @@ build
 .env
 .env.local
 .env.*.local
+**/.env
+ai-routers
+*.db
+*.db-shm
+*.db-wal
+
+# Commercial deployment state: secrets, certificates and database dumps must
+# never reach the build context (or its cache).
+deploy/commercial/config.commercial.yml
+deploy/commercial/certs
+deploy/commercial/certbot
+deploy/commercial/backups

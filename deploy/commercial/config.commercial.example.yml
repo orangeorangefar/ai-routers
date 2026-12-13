@@ -1,5 +1,8 @@
 # Production Commercial AI API Gateway Configuration
 # Copy to deploy/commercial/config.commercial.yml and customize before deploying.
+# docker-compose.prod.yml mounts that copy read-only at /app/config.yml and refuses
+# to start without it. The AXONHUB_* variables set in the compose file win over
+# the values below.
 
 server:
   port: 8090
@@ -40,8 +43,18 @@ cache:
     addrs:
       - "redis:6379"
 
+# Metrics are pushed with OpenTelemetry; there is no Prometheus scrape endpoint.
+# enabled: true without exporter.type makes the gateway exit at startup, so keep
+# it off until an exporter is reachable. To enable, for example:
+#   enabled: true
+#   exporter:
+#     type: "otlphttp"              # stdout | otlpgrpc | otlphttp
+#     endpoint: "otel-collector:4318"
+#     insecure: true                # plain HTTP inside the compose network
+# Env overrides: AXONHUB_METRICS_ENABLED, AXONHUB_METRICS_EXPORTER_TYPE,
+# AXONHUB_METRICS_EXPORTER_ENDPOINT, AXONHUB_METRICS_EXPORTER_INSECURE.
 metrics:
-  enabled: true
+  enabled: false
 
 log:
   name: "ai-routers"

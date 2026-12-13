@@ -131,6 +131,7 @@ dumps
 .gocache
 
 config.yml
+!.github/ISSUE_TEMPLATE/config.yml
 internal/server/static/dist/*
 !internal/server/static/dist/.gitkeep
 *.b64
@@ -184,3 +185,11 @@ superpowers/**
 build/**
 nexusapi
 ai-routers
+
+# Commercial deployment: the real config, secrets, TLS material and database
+# dumps live only on the server.
+deploy/commercial/.env
+deploy/commercial/config.commercial.yml
+deploy/commercial/certs/
+deploy/commercial/certbot/
+deploy/commercial/backups/

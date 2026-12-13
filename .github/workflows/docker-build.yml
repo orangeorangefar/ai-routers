@@ -2,9 +2,10 @@
 # Used by docker-publish.yml (mode: release), docker-unstable.yml
 # (mode: unstable), and docker-pr.yml (mode: test).
 # Owns the native-architecture matrix, checkout, VERSION materialization,
-# Docker Buildx setup, optional Docker Hub login/metadata, mode-specific tags,
-# and the single build-push step. Callers pass credentials explicitly and
-# keep their own manifest jobs.
+# Docker Buildx setup, GHCR login/metadata, mode-specific tags, and the single
+# build-push step. Images go to ghcr.io/<owner>/<repo> with GITHUB_TOKEN, so
+# every caller must grant packages: write (a called job cannot exceed what its
+# caller grants). Callers keep their own manifest jobs.
 
 name: Docker build (shared)
 
@@ -34,11 +35,6 @@ on:
         description: 'Build date (mode: unstable)'
         required: false
         type: string
-    secrets:
-      DOCKERHUB_USERNAME:
-        required: false
-      DOCKERHUB_TOKEN:
-        required: false
 
 jobs:
   build:
@@ -56,6 +52,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
+      packages: write # push to GHCR; test mode never logs in or pushes
 
     steps:
       - name: Check out (shallow)
@@ -99,6 +96,9 @@ jobs:
         with:
           images: |
             ghcr.io/${{ github.repository }}
+          # The repository license alone would hide llm/ (LGPL-3.0) and the MIT notices.
+          labels: |
+            org.opencontainers.image.licenses=Apache-2.0 AND LGPL-3.0-only AND MIT
 
       - name: Resolve image tags
         id: tags

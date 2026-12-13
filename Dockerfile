@@ -46,12 +46,23 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 
 FROM alpine
 
+LABEL org.opencontainers.image.title="AI Routers" \
+      org.opencontainers.image.description="AI API gateway based on AxonHub" \
+      org.opencontainers.image.source="https://github.com/orangeorangefar/ai-routers" \
+      org.opencontainers.image.licenses="Apache-2.0 AND LGPL-3.0-only AND MIT"
+
 RUN apk add --no-cache ca-certificates tzdata
 RUN addgroup -S -g 65532 axonhub \
     && adduser -S -D -H -u 65532 -G axonhub axonhub
 
 WORKDIR /app
 COPY --from=backend-builder --chown=axonhub:axonhub /build/axonhub /app/axonhub
+
+# License texts and notices that must travel with the binary (see NOTICE).
+COPY LICENSE NOTICE /usr/share/doc/ai-routers/
+COPY llm/LICENSE /usr/share/doc/ai-routers/llm/
+COPY llm/bedrock/NOTICE /usr/share/doc/ai-routers/llm/bedrock/
+COPY frontend/NOTICE /usr/share/doc/ai-routers/frontend/
 
 # Keep root as the image default for backward compatibility with SQLite data
 # directories created by older images. Deployments that have prepared writable
