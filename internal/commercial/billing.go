@@ -37,6 +37,7 @@ import (
 	"github.com/looplj/axonhub/internal/ent"
 	"github.com/looplj/axonhub/internal/ent/apikey"
 	"github.com/looplj/axonhub/internal/ent/request"
+	"github.com/looplj/axonhub/internal/ent/schema/schematype"
 	"github.com/looplj/axonhub/internal/log"
 	"github.com/looplj/axonhub/internal/server/orchestrator"
 )
@@ -515,7 +516,7 @@ func (s *Service) usagePayer(ctx context.Context, state *inflightBillingState, u
 	keyEntity, _ := contexts.GetAPIKey(ctx)
 	if keyEntity == nil && ul.APIKeyID > 0 && s.entClient != nil {
 		k, err := authz.RunWithSystemBypass(ctx, "commercial-usage-apikey", func(bctx context.Context) (*ent.APIKey, error) {
-			return s.entClient.APIKey.Get(bctx, ul.APIKeyID)
+			return s.entClient.APIKey.Get(schematype.SkipSoftDelete(bctx), ul.APIKeyID) // a key deleted since still names its user
 		})
 		if err != nil && !ent.IsNotFound(err) {
 			return 0, false, err
@@ -549,11 +550,11 @@ func (s *Service) requestUser(ctx context.Context, requestID int) (userID int, i
 		}
 		return s.entClient.User.Get(bctx, *req.UserID)
 	})
-	if ent.IsNotFound(err) || u == nil {
-		return 0, false, nil
-	}
-	if err != nil {
+	if err != nil && !ent.IsNotFound(err) {
 		return 0, false, err
+	}
+	if u == nil {
+		return 0, false, nil
 	}
 	return u.ID, u.IsOwner, nil
 }

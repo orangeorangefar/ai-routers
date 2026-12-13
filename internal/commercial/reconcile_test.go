@@ -184,6 +184,35 @@ func TestReconcile_FailuresHoldTheWatermarkThenAlert(t *testing.T) {
 	}
 }
 
+func TestReconcile_RetriesWhenThePlaygroundUserLookupFails(t *testing.T) {
+	e := newReconcileEnv(t)
+	e.user("owner@x", true) // the exempt project owner must not become the payer on errors
+	ul := e.usage(nil, e.user("player@x", false), 0.01, 10*time.Minute)
+	e.db.Request.Intercept(ent.InterceptFunc(func(ent.Querier) ent.Querier {
+		return ent.QuerierFunc(func(context.Context, ent.Query) (ent.Value, error) {
+			return nil, errors.New("injected: request lookup failed")
+		})
+	}))
+
+	require.NoError(t, e.r.reconcile(context.Background()))
+	require.False(t, settlementExists(t, e.store, ul.ID))
+	require.EqualValues(t, ul.ID-1, e.watermark(t), "held for a retry")
+}
+
+func TestReconcile_BillsUsageOfADeletedKeyToItsUser(t *testing.T) {
+	e := newReconcileEnv(t)
+	e.user("owner@x", true)
+	tenant := e.user("tenant@x", false)
+	fund(t, e.store, tenant.ID, 1_000_000)
+	key := e.key(tenant)
+	ul := e.usage(key, nil, 0.01, 10*time.Minute)
+	require.NoError(t, e.db.APIKey.DeleteOneID(key.ID).Exec(e.ctx))
+
+	require.NoError(t, e.r.reconcile(context.Background()))
+	require.True(t, settlementExists(t, e.store, ul.ID))
+	require.EqualValues(t, 1_000_000-12_000, walletBalance(t, e.store, tenant.ID), "not the exempt project owner")
+}
+
 func TestReconcile_OnlyTheLeaseHolderRuns(t *testing.T) {
 	store := newTestStore(t)
 	ctx := context.Background()
