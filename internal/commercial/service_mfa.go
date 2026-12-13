@@ -1,11 +1,14 @@
-// 职责: 两步验证业务：查询状态、凭当前密码开通、提交首个验证码后启用并发放恢复码、停用、重新生成恢复码。
+// 职责: 两步验证业务：查询状态、凭当前密码开通、提交首个验证码后启用并发放恢复码、停用、重新生成恢复码，以及密码登录的二次校验。
 // 关联文件:
 //   internal/commercial/store_mfa.go
 //   internal/commercial/totp.go
 //   internal/commercial/handlers_mfa.go
+//   internal/server/biz/signin_second_factor.go
+//   internal/server/api/auth.go
 // 注意事项:
 //   开通需要当前密码：拿到会话的人不能绑定自己的验证器把账号主人锁在外面；仅限 SSO 的账号没有密码，不能开通。
 //   恢复码明文只出现在启用和重新生成的返回值里，库里只存哈希。
+//   商业关闭时不提供登录钩子，登录与上游一致；读两步验证记录失败时登录报错，不能当成未开通放行。
 
 package commercial
 
@@ -19,6 +22,7 @@ import (
 	"github.com/samber/lo"
 
 	"github.com/looplj/axonhub/internal/ent"
+	"github.com/looplj/axonhub/internal/log"
 	"github.com/looplj/axonhub/internal/server/biz"
 )
 
@@ -169,6 +173,38 @@ func (s *Service) RegenerateRecoveryCodes(ctx context.Context, userID int, code 
 		return nil, errMFANotEnabled // disabled meanwhile
 	}
 	return codes, nil
+}
+
+// provideSignInSecondFactor is the fx value signin_second_factor; nil with the commercial module off.
+func provideSignInSecondFactor(svc *Service) biz.SignInSecondFactor {
+	if !svc.cfg.Enabled {
+		return nil
+	}
+	return svc.VerifySignInSecondFactor
+}
+
+// VerifySignInSecondFactor is the second step of a password sign-in for users with MFA enabled:
+// totpCode is checked when given, otherwise recoveryCode, and either is used up on success.
+func (s *Service) VerifySignInSecondFactor(ctx context.Context, u *ent.User, totpCode, recoveryCode string) error {
+	m, err := s.store.GetUserMFA(ctx, u.ID)
+	if errors.Is(err, ErrNotFound) || (err == nil && m.EnabledAt == nil) {
+		return nil
+	}
+	if err != nil {
+		log.Error(ctx, "sign-in second factor: failed to load two-factor settings", log.Int("user_id", u.ID), log.Cause(err))
+		return err
+	}
+	if strings.TrimSpace(totpCode) == "" && strings.TrimSpace(recoveryCode) == "" {
+		return biz.ErrSecondFactorRequired
+	}
+	_, err = s.consumeSecondFactor(ctx, m, totpCode, recoveryCode)
+	if errors.Is(err, errMFAInvalidCode) {
+		return biz.ErrSecondFactorInvalid
+	}
+	if err != nil {
+		log.Error(ctx, "sign-in second factor: check failed", log.Int("user_id", u.ID), log.Cause(err))
+	}
+	return err
 }
 
 func (s *Service) enabledMFA(ctx context.Context, userID int) (*UserMFA, error) {
