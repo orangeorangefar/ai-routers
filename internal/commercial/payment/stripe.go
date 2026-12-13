@@ -2,7 +2,7 @@
 // 关联文件:
 //   internal/commercial/payment/provider.go
 //   internal/commercial/service_orders.go
-//   internal/commercial/service_stripe_events.go
+//   internal/commercial/service_webhook_events.go
 // 注意事项:
 //   只处理列出的事件类型，其他已验签事件回 200 忽略，免得 Stripe 对不关心的事件重发三天。
 //   charge.refunded 和 charge.dispute.created 的对象里不一定有订单号：经 PaymentIntent 反查创建它的 Checkout Session，查不到时订单号为空。
