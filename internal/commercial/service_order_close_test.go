@@ -257,6 +257,21 @@ func TestAdminMarkOrderPaid(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, int64(10_000_000), w.BalanceMicro, "marking twice credits once")
 
+	// One gateway payment cannot settle a second order.
+	second, err := svc.CreateOrder(ctx, 77, CreateOrderInput{AmountUSD: 10, Provider: "alipay"}, "https://gw.example.com", "1.2.3.4")
+	require.NoError(t, err)
+	code, body = paymentsCall(t, router, http.MethodPost, "/admin/commercial/manage/orders/"+second.OrderNo+"/mark-paid",
+		`{"provider_trade_no":" 2026121322000777 ","note":"pasted twice"}`)
+	require.Equal(t, http.StatusConflict, code)
+	require.Contains(t, body["error"], ord.OrderNo)
+	got, err := store.GetOrderByNo(ctx, second.OrderNo)
+	require.NoError(t, err)
+	require.Equal(t, OrderStatusPending, got.Status)
+	require.Empty(t, listPaymentEvents(t, router, second.OrderNo))
+	w, err = store.GetWallet(ctx, 77)
+	require.NoError(t, err)
+	require.Equal(t, int64(10_000_000), w.BalanceMicro)
+
 	sbx := createTestOrder(t, store, Order{OrderNo: "ORD-SBX-MANUAL", UserID: 77, Provider: "sandbox", AmountMicro: 1_000_000, Currency: "CNY"})
 	code, _ = paymentsCall(t, router, http.MethodPost, "/admin/commercial/manage/orders/"+sbx.OrderNo+"/mark-paid", `{"provider_trade_no":"X","note":"y"}`)
 	require.Equal(t, http.StatusBadRequest, code)

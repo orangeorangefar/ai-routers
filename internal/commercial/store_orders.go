@@ -83,6 +83,23 @@ func (s *Store) CancelOrder(ctx context.Context, orderNo string, now time.Time) 
 	return err
 }
 
+// OrderNoWithTradeNo returns an order of provider other than exceptOrderNo that holds the gateway trade
+// number tradeNo, or "" if there is none.
+// ponytail: provider_trade_no has no index, a full scan fine for the rare manual mark-paid; index it before
+// any hot path calls this.
+func (s *Store) OrderNoWithTradeNo(ctx context.Context, provider, tradeNo, exceptOrderNo string) (string, error) {
+	var orderNo string
+	err := s.db.QueryRowContext(ctx, s.rebind(`
+		SELECT order_no FROM commercial_orders
+		WHERE provider = ? AND provider_trade_no = ? AND order_no <> ?
+		LIMIT 1
+	`), provider, tradeNo, exceptOrderNo).Scan(&orderNo)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return orderNo, err
+}
+
 func (s *Store) UpdateOrderCheckout(ctx context.Context, orderNo, payURL, qrCode, providerTradeNo string) error {
 	_, err := s.db.ExecContext(ctx, s.rebind(`
 		UPDATE commercial_orders SET pay_url = ?, qr_code = ?, provider_trade_no = ?, updated_at = ?

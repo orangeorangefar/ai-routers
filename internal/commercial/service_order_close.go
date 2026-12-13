@@ -7,7 +7,8 @@
 // 注意事项:
 //   只有渠道确认关单、订单从未到达渠道或渠道不支持关单时才置为 cancelled；关单失败时订单保持未付，返回 ErrGatewayClose。
 //   已取消的订单仍会被迟到的付款核销（CompleteOrderPaid 接受 cancelled，轮询查单也照常查它）：易支付不能关单，支付宝没人打开过的收银台在 time_expire 前仍能付款。
-//   人工标记已付走 applyPaymentResult，不比对金额（由 Owner 凭渠道流水号担保），支付事件记为 verified=false。
+//   人工标记已付走 applyPaymentResult，不比对金额（由 Owner 凭渠道流水号担保），支付事件记为 verified=false；
+//   流水号已记在同渠道另一订单上时拒绝（ErrPaymentMismatch），一笔到账不能入账两次。
 
 package commercial
 
@@ -129,6 +130,15 @@ func (s *Service) MarkOrderPaid(ctx context.Context, actorUserID int, orderNo, p
 	}
 	if ord.Provider == "sandbox" {
 		return nil, "", fmt.Errorf("%w: sandbox orders are settled with sandbox-pay", ErrInvalidInput)
+	}
+	// One gateway payment settles one order: a trade number that another order holds is a typo or a
+	// payment counted twice.
+	other, err := s.store.OrderNoWithTradeNo(ctx, ord.Provider, providerTradeNo, ord.OrderNo)
+	if err != nil {
+		return nil, "", err
+	}
+	if other != "" {
+		return nil, "", fmt.Errorf("%w: trade number %s is already recorded on order %s", ErrPaymentMismatch, providerTradeNo, other)
 	}
 	rs, err := s.GetSettings(ctx)
 	if err != nil {
