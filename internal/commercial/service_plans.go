@@ -43,5 +43,9 @@ func (s *Service) SubscribePlanFromWallet(ctx context.Context, userID int, planI
 		_ = s.reservations.Release(releaseCtx, userID, reqID)
 	}()
 
-	return s.store.SubscribeFromWallet(ctx, userID, planID)
+	rs, err := s.GetSettings(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	return s.store.SubscribeFromWallet(ctx, userID, planID, rs)
 }

@@ -221,7 +221,7 @@ func (s *Store) CompleteOrderPaid(ctx context.Context, orderNo, providerTradeNo 
 		if err != nil {
 			return nil, false, err
 		}
-		sub, err := s.activateSubscriptionTx(ctx, tx, order.UserID, plan, now)
+		sub, err := s.activateSubscriptionTx(ctx, tx, order.UserID, plan, order.AmountMicro, rs, now)
 		if err != nil {
 			return nil, false, err
 		}

@@ -1,8 +1,9 @@
-// 职责: 实现套餐增删改查与默认套餐种子数据，以及钱包购买套餐、开通订阅与订阅剩余额度计算。
+// 职责: 实现套餐增删改查与默认套餐种子数据，以及钱包购买套餐、开通订阅（写入套餐条款快照）与订阅剩余额度计算。
 // 关联文件:
 //   internal/commercial/store.go
 //   internal/commercial/store_orders.go
 //   internal/commercial/store_settlement.go
+//   internal/commercial/store_subscriptions.go
 //   internal/commercial/handlers_plans.go
 
 package commercial
@@ -13,7 +14,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"time"
 )
 
@@ -265,81 +265,21 @@ func (s *Store) ListPlans(ctx context.Context, onlyEnabled bool) ([]Plan, error)
 
 func (s *Store) GetActiveSubscription(ctx context.Context, userID int) (*UserSubscription, error) {
 	now := time.Now().UTC()
-	var (
-		sub        UserSubscription
-		allowedRaw string
-	)
-	err := s.db.QueryRowContext(ctx, s.rebind(`
-		SELECT s.id, s.user_id, s.plan_id, p.slug, p.name_zh, p.name_en,
-		       p.daily_quota_micro, p.monthly_quota_micro, p.allowed_models_json,
-		       s.status, s.started_at, s.expires_at, s.daily_used_micro, s.daily_reset_at, s.period_used_micro,
-		       s.created_at, s.updated_at
-		FROM commercial_user_subscriptions s
-		JOIN commercial_plans p ON p.id = s.plan_id
-		WHERE s.user_id = ? AND s.status = ? AND s.expires_at > ?
-		ORDER BY s.expires_at DESC LIMIT 1
-	`), userID, SubStatusActive, now).Scan(
-		&sub.ID, &sub.UserID, &sub.PlanID, &sub.PlanSlug, &sub.PlanNameZh, &sub.PlanNameEn,
-		&sub.DailyQuotaMicro, &sub.MonthlyQuotaMicro, &allowedRaw,
-		&sub.Status, &sub.StartedAt, &sub.ExpiresAt, &sub.DailyUsedMicro, &sub.DailyResetAt, &sub.PeriodUsedMicro,
-		&sub.CreatedAt, &sub.UpdatedAt,
-	)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+	sub, err := s.loadActiveSubscription(ctx, s.db, userID, now, false)
+	if sub != nil && !sub.DailyResetAt.After(now) {
+		sub.DailyUsedMicro = 0 // the daily window reset; the next charge writes it
 	}
-	if err != nil {
-		return nil, err
-	}
-	_ = json.Unmarshal([]byte(allowedRaw), &sub.AllowedModels)
-	if sub.AllowedModels == nil {
-		sub.AllowedModels = []string{}
-	}
-	// Reset daily usage virtually if past reset boundary.
-	if !sub.DailyResetAt.After(now) {
-		sub.DailyUsedMicro = 0
-	}
-	return &sub, nil
+	return sub, err
 }
 
 // SubscriptionRemainingMicro returns remaining usable subscription quota at the current moment.
 func SubscriptionRemainingMicro(sub *UserSubscription) int64 {
-	if sub == nil || sub.Status != SubStatusActive || !sub.ExpiresAt.After(time.Now().UTC()) {
-		return 0
-	}
-	var rem int64 = math.MaxInt64
-	hasCap := false
-	if sub.MonthlyQuotaMicro > 0 {
-		hasCap = true
-		m := sub.MonthlyQuotaMicro - sub.PeriodUsedMicro
-		if m < 0 {
-			m = 0
-		}
-		if m < rem {
-			rem = m
-		}
-	}
-	if sub.DailyQuotaMicro > 0 {
-		hasCap = true
-		dailyUsed := sub.DailyUsedMicro
-		if !sub.DailyResetAt.After(time.Now().UTC()) {
-			dailyUsed = 0
-		}
-		d := sub.DailyQuotaMicro - dailyUsed
-		if d < 0 {
-			d = 0
-		}
-		if d < rem {
-			rem = d
-		}
-	}
-	if !hasCap {
-		return 0
-	}
-	return rem
+	return sub.remainingAt(time.Now().UTC())
 }
 
-// SubscribeFromWallet atomically debits wallet balance and activates a subscription plan.
-func (s *Store) SubscribeFromWallet(ctx context.Context, userID int, planID int64) (*UserSubscription, *Wallet, error) {
+// SubscribeFromWallet atomically debits wallet balance and activates a subscription plan. rs gives the sell
+// multiplier the plan keeps; nil keeps none.
+func (s *Store) SubscribeFromWallet(ctx context.Context, userID int, planID int64, rs *RuntimeSettings) (*UserSubscription, *Wallet, error) {
 	if _, err := s.EnsureWallet(ctx, userID, 0, nil); err != nil {
 		return nil, nil, err
 	}
@@ -378,7 +318,7 @@ func (s *Store) SubscribeFromWallet(ctx context.Context, userID int, planID int6
 		return nil, nil, err
 	}
 
-	sub, err := s.activateSubscriptionTx(ctx, tx, userID, plan, now)
+	sub, err := s.activateSubscriptionTx(ctx, tx, userID, plan, plan.PriceMicro, rs, now)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -403,7 +343,9 @@ func (s *Store) SubscribeFromWallet(ctx context.Context, userID int, planID int6
 	return sub, wallet, nil
 }
 
-func (s *Store) activateSubscriptionTx(ctx context.Context, tx *sql.Tx, userID int, plan *Plan, now time.Time) (*UserSubscription, error) {
+// activateSubscriptionTx starts a subscription to plan for userID, paid paid, keeping the plan's terms and the
+// sell multiplier of rs (none when nil) as they are now.
+func (s *Store) activateSubscriptionTx(ctx context.Context, tx *sql.Tx, userID int, plan *Plan, paid int64, rs *RuntimeSettings, now time.Time) (*UserSubscription, error) {
 	// Mark existing active subscriptions superseded.
 	if _, err := tx.ExecContext(ctx, s.rebind(`
 		UPDATE commercial_user_subscriptions SET status = ?, updated_at = ?
@@ -416,9 +358,6 @@ func (s *Store) activateSubscriptionTx(ctx context.Context, tx *sql.Tx, userID i
 	if duration <= 0 {
 		duration = 30
 	}
-	expiresAt := now.Add(time.Duration(duration) * 24 * time.Hour)
-	dailyResetAt := now.Truncate(24 * time.Hour).Add(24 * time.Hour)
-
 	sub := UserSubscription{
 		UserID:            userID,
 		PlanID:            plan.ID,
@@ -427,35 +366,38 @@ func (s *Store) activateSubscriptionTx(ctx context.Context, tx *sql.Tx, userID i
 		PlanNameEn:        plan.NameEn,
 		DailyQuotaMicro:   plan.DailyQuotaMicro,
 		MonthlyQuotaMicro: plan.MonthlyQuotaMicro,
+		AllowedModels:     plan.AllowedModels,
 		Status:            SubStatusActive,
 		StartedAt:         now,
-		ExpiresAt:         expiresAt,
-		DailyUsedMicro:    0,
-		DailyResetAt:      dailyResetAt,
-		PeriodUsedMicro:   0,
+		ExpiresAt:         now.Add(time.Duration(duration) * 24 * time.Hour),
+		DailyResetAt:      now.Truncate(24 * time.Hour).Add(24 * time.Hour),
 		CreatedAt:         now,
 		UpdatedAt:         now,
+		PriceMicro:        plan.PriceMicro,
+		PaidMicro:         paid,
+		PeriodDays:        duration,
+		PeriodQuotaMicro:  plan.MonthlyQuotaMicro,
+		SellMultiplierPPM: multiplierPPM(rs),
 	}
-
-	if s.dialect == "postgres" {
-		err := tx.QueryRowContext(ctx, s.rebind(`
-			INSERT INTO commercial_user_subscriptions
-			(user_id, plan_id, status, started_at, expires_at, daily_used_micro, daily_reset_at, period_used_micro, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, 0, ?, 0, ?, ?) RETURNING id
-		`), sub.UserID, sub.PlanID, sub.Status, sub.StartedAt, sub.ExpiresAt, sub.DailyResetAt, now, now).Scan(&sub.ID)
-		if err != nil {
-			return nil, err
-		}
-	} else {
-		res, err := tx.ExecContext(ctx, s.rebind(`
-			INSERT INTO commercial_user_subscriptions
-			(user_id, plan_id, status, started_at, expires_at, daily_used_micro, daily_reset_at, period_used_micro, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, 0, ?, 0, ?, ?)
-		`), sub.UserID, sub.PlanID, sub.Status, sub.StartedAt, sub.ExpiresAt, sub.DailyResetAt, now, now)
-		if err != nil {
-			return nil, err
-		}
-		sub.ID, _ = res.LastInsertId()
+	if sub.AllowedModels == nil {
+		sub.AllowedModels = []string{}
+	}
+	allowedJSON, err := json.Marshal(sub.AllowedModels)
+	if err != nil {
+		return nil, err
+	}
+	multiple := sql.NullInt64{Int64: sub.SellMultiplierPPM, Valid: sub.SellMultiplierPPM > 0}
+	sub.ID, err = s.insertReturningID(ctx, tx, `
+		INSERT INTO commercial_user_subscriptions
+		(user_id, plan_id, status, started_at, expires_at, daily_used_micro, daily_reset_at, period_used_micro, created_at, updated_at,
+		 plan_slug, plan_name_zh, plan_name_en, price_micro, paid_micro, duration_days,
+		 daily_quota_micro, period_quota_micro, allowed_models_json, sell_multiplier_ppm)
+		VALUES (?, ?, ?, ?, ?, 0, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		sub.UserID, sub.PlanID, sub.Status, sub.StartedAt, sub.ExpiresAt, sub.DailyResetAt, now, now,
+		sub.PlanSlug, sub.PlanNameZh, sub.PlanNameEn, sub.PriceMicro, sub.PaidMicro, sub.PeriodDays,
+		sub.DailyQuotaMicro, sub.PeriodQuotaMicro, string(allowedJSON), multiple)
+	if err != nil {
+		return nil, err
 	}
 	return &sub, nil
 }

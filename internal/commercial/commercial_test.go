@@ -195,7 +195,7 @@ func TestSubscriptionSpilloverAndProfitReconciliation(t *testing.T) {
 	require.NoError(t, err)
 
 	// Subscribe to $10 plan -> remaining wallet balance is $2.00.
-	sub, wallet, err := store.SubscribeFromWallet(ctx, 10, plan.ID)
+	sub, wallet, err := store.SubscribeFromWallet(ctx, 10, plan.ID, nil)
 	require.NoError(t, err)
 	require.Equal(t, SubStatusActive, sub.Status)
 	require.Equal(t, int64(2_000_000), wallet.BalanceMicro)
@@ -657,7 +657,7 @@ func TestAdversarial_ConcurrentSettleUsageSubscriptionNoLostUpdate(t *testing.T)
 	require.NoError(t, err)
 	_, err = store.AdjustWallet(ctx, 501, 2_000_000, LedgerTypeTopup, "init-501", "test", true, false)
 	require.NoError(t, err)
-	_, _, err = store.SubscribeFromWallet(ctx, 501, plan.ID)
+	_, _, err = store.SubscribeFromWallet(ctx, 501, plan.ID, nil)
 	require.NoError(t, err)
 
 	const workers = 20
@@ -869,7 +869,7 @@ func TestAdversarial_WhitelistPaddingFailClosedAndChunkedReserve(t *testing.T) {
 	require.NoError(t, err)
 	_, err = store.AdjustWallet(ctx, 703, 1_000_000, LedgerTypeTopup, "top-703", "test", true, false)
 	require.NoError(t, err)
-	_, _, err = store.SubscribeFromWallet(ctx, 703, plan.ID) // wallet now $0
+	_, _, err = store.SubscribeFromWallet(ctx, 703, plan.ID, nil) // wallet now $0
 	require.NoError(t, err)
 
 	router := gin.New()
@@ -956,7 +956,7 @@ func TestAdversarial_DeletePlanProtectedAndUpdatePlanValidated(t *testing.T) {
 	require.NoError(t, err)
 	_, err = store.AdjustWallet(ctx, 705, 5_000_000, LedgerTypeTopup, "top-705", "test", true, false)
 	require.NoError(t, err)
-	_, _, err = store.SubscribeFromWallet(ctx, 705, plan.ID)
+	_, _, err = store.SubscribeFromWallet(ctx, 705, plan.ID, nil)
 	require.NoError(t, err)
 
 	// Deleting plan with active subscriber MUST return ErrPlanInUse and HTTP 409.

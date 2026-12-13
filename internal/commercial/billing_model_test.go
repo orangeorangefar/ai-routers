@@ -35,7 +35,7 @@ func subscribeWhitelistPlan(t *testing.T, store *Store, userID int, walletMicro 
 	})
 	require.NoError(t, err)
 	fund(t, store, userID, 5_000_000+walletMicro)
-	_, _, err = store.SubscribeFromWallet(ctx, userID, plan.ID)
+	_, _, err = store.SubscribeFromWallet(ctx, userID, plan.ID, nil)
 	require.NoError(t, err)
 }
 

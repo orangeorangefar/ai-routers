@@ -332,6 +332,9 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 		if sub != nil && !PlanAllowsModel(sub.AllowedModels, breq.model) {
 			subRemain = 0
 		}
+		if !isPerCallEndpoint(c.Request) {
+			subRemain = sub.retailCovered(subRemain, multiplierPPM(rs)) // token prices follow the sell multiplier
+		}
 		// Estimates waiting for their grace period hold their amount like in-flight reservations, and count
 		// toward today's spend with what was charged.
 		now := time.Now()
@@ -626,6 +629,9 @@ func (s *Service) settleUsageLog(ctx context.Context, ul *ent.UsageLog) error {
 		SpendDay:          quotaDay(rs, cmp.Or(ul.CreatedAt, time.Now())), // the day the usage happened
 	}
 	settlement.UpstreamCostUnknown = !priced
+	if priced && !perCall {
+		settlement.RetailMultiplierPPM = multiplierPPM(rs)
+	}
 
 	settleCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

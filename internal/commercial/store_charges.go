@@ -309,7 +309,9 @@ func (s *Store) insertChargeTx(ctx context.Context, tx *sql.Tx, c *RequestCharge
 
 // deductChargeTx deducts the charge c from the plan and wallet, and records what each paid on its row.
 func (s *Store) deductChargeTx(ctx context.Context, tx *sql.Tx, c *RequestCharge, now time.Time) (err error) {
-	if c.SubDeductedMicro, c.WalletDeductedMicro, c.SubscriptionID, err = s.deductTx(ctx, tx, c.UserID, c.ModelID, c.RetailChargeMicro, c.SpendDay, now); err != nil {
+	// Per-call prices and estimates are flat rates: a plan pays them at face value.
+	d := deduction{userID: c.UserID, requestModel: c.ModelID, retail: c.RetailChargeMicro, day: c.SpendDay}
+	if c.SubDeductedMicro, c.WalletDeductedMicro, c.SubscriptionID, err = s.deductTx(ctx, tx, d, now); err != nil {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, s.rebind(`

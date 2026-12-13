@@ -209,6 +209,13 @@ type UserSubscription struct {
 	PeriodUsedMicro   int64     `json:"period_used_micro"`
 	CreatedAt         time.Time `json:"created_at"`
 	UpdatedAt         time.Time `json:"updated_at"`
+
+	// Plan terms kept from the purchase, with the quotas and whitelist above: later plan edits do not reach them.
+	PriceMicro        int64 `json:"price_micro"`        // price the plan was bought at
+	PaidMicro         int64 `json:"paid_micro"`         // paid in all: the purchase and its renewals
+	PeriodDays        int   `json:"period_days"`        // days one purchase lasts
+	PeriodQuotaMicro  int64 `json:"period_quota_micro"` // quota for the whole subscription; monthly_quota_micro restates it
+	SellMultiplierPPM int64 `json:"-"`                  // sell multiplier ×1e6 the plan spends quota at; 0: the current one
 }
 
 // Order represents a recharge or plan-purchase payment order.
@@ -281,6 +288,7 @@ type UsageSettlement struct {
 	BalanceAfterMicro   int64     `json:"-"`                     // wallet balance after this settlement debited it; not stored
 	RequestModel        string    `json:"-"`                     // model the user requested (after API key mapping): plan whitelists check it; not stored
 	SpendDay            string    `json:"-"`                     // quota-time-zone day the charge counts toward daily spend caps on; "": not counted
+	RetailMultiplierPPM int64     `json:"-"`                     // sell multiplier ×1e6 RetailChargeMicro applies to the upstream cost; 0: a flat rate
 	CreatedAt           time.Time `json:"created_at"`
 }
 
