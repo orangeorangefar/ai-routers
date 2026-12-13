@@ -1,4 +1,4 @@
-// 职责: 实现按 IP 限流的公开自助注册：创建用户与个人项目，初始化钱包赠金与邀请关系，并签发 JWT。
+// 职责: 实现按 IP 限流的公开自助注册：按注册模式与邮箱验证码放行，创建用户与个人项目，初始化钱包赠金与邀请关系，并签发 JWT。
 // 关联文件:
 //   internal/commercial/handlers_register.go
 //   internal/commercial/store_wallet.go
@@ -76,7 +76,8 @@ func (s *Service) RegisterUser(ctx context.Context, input RegisterInput) (*Regis
 	if err != nil {
 		return nil, err
 	}
-	if !rs.AllowSelfRegistration {
+	mode := s.registrationMode(rs)
+	if mode == RegistrationClosed {
 		return nil, ErrRegistrationDisabled
 	}
 
@@ -87,11 +88,6 @@ func (s *Service) RegisterUser(ctx context.Context, input RegisterInput) (*Regis
 		return nil, err
 	}
 	email := normalizeEmail(input.Email)
-	if rs.EmailVerificationRequired {
-		if err := s.store.ConsumeEmailCode(ctx, email, EmailPurposeRegister, strings.TrimSpace(input.EmailCode), emailCodeMaxAttempts); err != nil {
-			return nil, err
-		}
-	}
 	firstName := strings.TrimSpace(input.FirstName)
 	lastName := strings.TrimSpace(input.LastName)
 	if lastName == "" {
@@ -103,9 +99,29 @@ func (s *Service) RegisterUser(ctx context.Context, input RegisterInput) (*Regis
 	}
 
 	var invitedBy *int
-	if code := strings.TrimSpace(input.InviteCode); code != "" {
-		if inviterID, err := s.store.FindUserIDByInviteCode(ctx, code); err == nil && inviterID > 0 {
+	inviteCode := strings.TrimSpace(input.InviteCode)
+	if mode == RegistrationInviteOnly && inviteCode == "" {
+		return nil, ErrInviteCodeRequired
+	}
+	if inviteCode != "" {
+		inviterID, err := s.store.FindUserIDByInviteCode(ctx, inviteCode)
+		switch {
+		case err == nil && inviterID > 0:
 			invitedBy = &inviterID
+		case mode != RegistrationInviteOnly:
+			// Open sign-up ignores an unknown invite code, as before.
+		case err == nil || errors.Is(err, ErrNotFound):
+			return nil, ErrInvalidInviteCode
+		default:
+			return nil, err
+		}
+	}
+
+	// Spend the code last among the checks so a bad invite code does not cost a new email, and before the
+	// existence check so the answer for a taken email cannot be told apart without the mailbox.
+	if rs.EmailVerificationRequired {
+		if err := s.store.ConsumeEmailCode(ctx, email, EmailPurposeRegister, strings.TrimSpace(input.EmailCode), emailCodeMaxAttempts); err != nil {
+			return nil, err
 		}
 	}
 
@@ -157,7 +173,7 @@ func (s *Service) RegisterUser(ctx context.Context, input RegisterInput) (*Regis
 		projName := fmt.Sprintf("Personal-%d", u.ID)
 		if _, err := s.projectService.CreateProject(projCtx, ent.CreateProjectInput{
 			Name:        projName,
-			Description: lo.ToPtr("Personal workspace for " + email),
+			Description: lo.ToPtr("Personal workspace"), // project descriptions show up in shared views; keep the email out
 		}); err != nil {
 			return fmt.Errorf("create personal project: %w", err)
 		}

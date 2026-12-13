@@ -29,6 +29,10 @@ import (
 )
 
 const (
+	RegistrationOpen       = "open"
+	RegistrationInviteOnly = "invite_only"
+	RegistrationClosed     = "closed"
+
 	EmailPurposeRegister      = "register"
 	EmailPurposeResetPassword = "reset_password"
 
@@ -41,6 +45,8 @@ const (
 
 var (
 	ErrCommercialDisabled        = errors.New("commercial features are disabled")
+	ErrInviteCodeRequired        = errors.New("an invite code is required to sign up")
+	ErrInvalidInviteCode         = errors.New("invalid invite code")
 	ErrInvalidEmailCode          = errors.New("invalid or expired email verification code")
 	ErrEmailVerificationDisabled = errors.New("email verification is not enabled")
 )
@@ -48,6 +54,18 @@ var (
 // accountsState is the account work stream's per-Service runtime state.
 type accountsState struct {
 	deliveries sync.WaitGroup // background email deliveries
+}
+
+// registrationMode is the effective sign-up policy: commercial.enabled=false and
+// allow_self_registration=false each close sign-up, whatever registration_mode says.
+func (s *Service) registrationMode(rs *RuntimeSettings) string {
+	switch {
+	case !s.cfg.Enabled || !rs.AllowSelfRegistration || rs.RegistrationMode == RegistrationClosed:
+		return RegistrationClosed
+	case rs.RegistrationMode == RegistrationInviteOnly:
+		return RegistrationInviteOnly
+	}
+	return RegistrationOpen
 }
 
 // RateLimitError reports an exhausted request budget; RetryAfter feeds the Retry-After header.
@@ -120,7 +138,7 @@ func (s *Service) RequestEmailCode(ctx context.Context, req EmailCodeRequest, cl
 	}
 	email := normalizeEmail(req.Email)
 	if req.Purpose == EmailPurposeRegister {
-		if !rs.AllowSelfRegistration {
+		if s.registrationMode(rs) == RegistrationClosed {
 			return ErrRegistrationDisabled
 		}
 		if !rs.EmailVerificationRequired {
@@ -257,7 +275,7 @@ func (s *Service) ResetPassword(ctx context.Context, in ResetPasswordInput) erro
 
 // AuthConfig is returned by GET /commercial/public/auth-config for the sign-up, sign-in and password reset pages.
 type AuthConfig struct {
-	RegistrationMode          string `json:"registration_mode"` // open | closed
+	RegistrationMode          string `json:"registration_mode"` // open | invite_only | closed
 	EmailVerificationRequired bool   `json:"email_verification_required"`
 	PasswordResetEnabled      bool   `json:"password_reset_enabled"`
 	TurnstileEnabled          bool   `json:"turnstile_enabled"`
@@ -266,20 +284,17 @@ type AuthConfig struct {
 
 func (s *Service) GetAuthConfig(ctx context.Context) (*AuthConfig, error) {
 	if !s.cfg.Enabled {
-		return &AuthConfig{RegistrationMode: "closed"}, nil
+		return &AuthConfig{RegistrationMode: RegistrationClosed}, nil
 	}
 	rs, err := s.GetSettings(ctx)
 	if err != nil {
 		return nil, err
 	}
 	out := &AuthConfig{
-		RegistrationMode:          "closed",
+		RegistrationMode:          s.registrationMode(rs),
 		EmailVerificationRequired: rs.EmailVerificationRequired,
 		PasswordResetEnabled:      smtpConfigured(rs),
 		TurnstileEnabled:          captchaEnabled(rs),
-	}
-	if rs.AllowSelfRegistration {
-		out.RegistrationMode = "open"
 	}
 	if out.TurnstileEnabled {
 		out.TurnstileSiteKey = rs.TurnstileSiteKey

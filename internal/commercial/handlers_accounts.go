@@ -61,6 +61,8 @@ var accountErrors = []struct {
 	{ErrInvalidInput, http.StatusBadRequest, "invalid_input", ""},
 	{ErrCommercialDisabled, http.StatusForbidden, "commercial_disabled", ""},
 	{ErrRegistrationDisabled, http.StatusForbidden, "registration_closed", ""},
+	{ErrInviteCodeRequired, http.StatusBadRequest, "invite_code_required", ""},
+	{ErrInvalidInviteCode, http.StatusBadRequest, "invalid_invite_code", ""},
 	{ErrEmailVerificationDisabled, http.StatusBadRequest, "email_verification_disabled", ""},
 	{ErrInvalidEmailCode, http.StatusBadRequest, "invalid_email_code", ""},
 	{ErrCaptchaFailed, http.StatusBadRequest, "captcha_failed", ""},

@@ -274,6 +274,11 @@ func (s *Service) UpdateSettings(ctx context.Context, incoming RuntimeSettings) 
 	if err := normalizeCaptchaSettings(&incoming); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidInput, err)
 	}
+	switch incoming.RegistrationMode = strings.TrimSpace(incoming.RegistrationMode); incoming.RegistrationMode {
+	case "", RegistrationOpen, RegistrationInviteOnly, RegistrationClosed:
+	default:
+		return nil, fmt.Errorf("%w: registration_mode must be open, invite_only or closed", ErrInvalidInput)
+	}
 
 	if err := s.store.SaveRuntimeSettings(ctx, &incoming); err != nil {
 		return nil, err

@@ -114,6 +114,9 @@ type RuntimeSettings struct {
 	// Cloudflare Turnstile: setting both keys turns the check on.
 	TurnstileSiteKey   string `json:"turnstile_site_key"`
 	TurnstileSecretKey string `json:"turnstile_secret_key,omitempty"`
+	// RegistrationMode is open, invite_only or closed; "" means open. allow_self_registration=false
+	// and commercial.enabled=false close sign-up whatever this says.
+	RegistrationMode string `json:"registration_mode"`
 }
 
 // PublicBrandInfo is returned by GET /commercial/public/brand without authentication.
