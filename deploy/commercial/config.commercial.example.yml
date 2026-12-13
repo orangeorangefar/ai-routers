@@ -55,7 +55,7 @@ commercial:
   brand_name_zh: "AI Routers"
   brand_tagline: "Route every AI model on one unified cloud."
   brand_tagline_zh: "统一路由全球大模型，毫秒级生产交付。"
-  support_email: "support@airouters.dev"
+  support_email: "" # a mailbox on a domain you own; public pages leave it out until set
   public_api_base_url: "https://api.example.com"
   allow_self_registration: true
   enforce_billing: true
