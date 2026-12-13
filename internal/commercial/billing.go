@@ -461,6 +461,8 @@ func (s *Service) HandleUsageLogRecorded(ctx context.Context, ul *ent.UsageLog) 
 
 	rs, err := s.GetSettings(ctx)
 	if err != nil {
+		s.alerter.Notify(ctx, "settlement_failed", "settings_unavailable",
+			map[string]any{"usage_log_id": ul.ID, "user_id": userID, "error": err.Error()})
 		return
 	}
 	if !rs.EnforceBilling || (isOwner && !rs.EnforceForOwners) {
@@ -507,6 +509,8 @@ func (s *Service) HandleUsageLogRecorded(ctx context.Context, ul *ent.UsageLog) 
 			log.Int("user_id", userID),
 			log.Cause(err),
 		)
+		s.alerter.Notify(settleCtx, "settlement_failed", "settle_usage",
+			map[string]any{"usage_log_id": ul.ID, "user_id": userID, "retail_charge_micro": retailMicro, "error": err.Error()})
 	}
 
 	if state != nil && state.keepUntilClose && state.cancel != nil {

@@ -136,8 +136,9 @@ func (s *Store) inMigrationTx(ctx context.Context, conn *sql.Conn, fn func(tx *s
 }
 
 // addColumnIfNotExists runs ALTER TABLE table ADD COLUMN column <ddl> unless the column exists.
-// ddlByDialect maps a dialect to the column definition; the anyDialect key covers the rest, e.g.
-// map[dialect]string{anyDialect: "TEXT NOT NULL DEFAULT ''", "mysql": "VARCHAR(64) NOT NULL DEFAULT ''"}.
+// ddlByDialect maps a dialect to the column definition; the anyDialect key covers the rest:
+//
+//	map[dialect]string{anyDialect: "TEXT NOT NULL DEFAULT ''", "mysql": "VARCHAR(64) NOT NULL DEFAULT ''"}
 func addColumnIfNotExists(ctx context.Context, tx *sql.Tx, d dialect, table, column string, ddlByDialect map[dialect]string) error {
 	ddl, ok := ddlByDialect[d]
 	if !ok {

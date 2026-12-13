@@ -34,6 +34,7 @@ type Service struct {
 	systemService  *biz.SystemService
 	publicURL      string
 	secrets        *SecretBox
+	alerter        *Alerter
 
 	settingsMu     sync.RWMutex
 	cachedSettings *RuntimeSettings
@@ -56,7 +57,7 @@ func NewService(
 	if reservations == nil {
 		reservations = NewMemoryReservationStore()
 	}
-	return &Service{
+	s := &Service{
 		cfg:            cfg,
 		store:          store,
 		reservations:   reservations,
@@ -69,6 +70,8 @@ func NewService(
 		secrets:        NewSecretBox(cfg.SecretKey),
 		ownerCache:     make(map[int]cachedOwner),
 	}
+	s.alerter = NewAlerter(s.GetSettings)
+	return s
 }
 
 func (s *Service) Store() *Store { return s.store }
@@ -79,6 +82,9 @@ func (s *Service) StartupConfig() Config { return s.cfg }
 
 // Secrets encrypts and decrypts secrets stored in commercial_* tables.
 func (s *Service) Secrets() *SecretBox { return s.secrets }
+
+// Alerter sends operational alerts to the log and the configured alert webhook.
+func (s *Service) Alerter() *Alerter { return s.alerter }
 
 // SetRateLimiter replaces the default in-memory rate limiter (e.g., with RedisRateLimiter).
 func (s *Service) SetRateLimiter(rl RateLimiter) {

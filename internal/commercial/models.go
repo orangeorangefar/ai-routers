@@ -91,6 +91,8 @@ type RuntimeSettings struct {
 	InviteRebateMode      string                  `json:"invite_rebate_mode"` // "percent" | "fixed"
 	InviteRebatePercent   float64                 `json:"invite_rebate_percent"`
 	InviteRebateFixed     int64                   `json:"invite_rebate_fixed_micro_usd"`
+	AlertWebhookURL       string                  `json:"alert_webhook_url"`
+	AlertWebhookSecret    string                  `json:"alert_webhook_secret,omitempty"`
 	Payment               PaymentProviderSettings `json:"payment"`
 }
 

@@ -6,7 +6,7 @@
 //   internal/commercial/handlers_settings.go
 //   internal/commercial/service_audit.go
 // 注意事项:
-//   管理端读取设置时会脱敏支付密钥，更新设置时遇到 "***" 会自动保留原密钥。
+//   secretFields 列出的密钥在管理端读取时脱敏为 "***"，更新时遇到 "***" 自动保留原值；新增密钥设置必须加入该列表。
 //   DB 中存在设置后整体以 DB 为准，配置文件只在首次保存前提供默认值。
 
 package commercial
@@ -24,6 +24,17 @@ import (
 )
 
 const secretMaskPlaceholder = "***"
+
+// secretFields lists every secret in RuntimeSettings: masked as "***" for the Admin UI and kept when "***"
+// is saved back. Add new secret settings here.
+func (rs *RuntimeSettings) secretFields() []*string {
+	p := &rs.Payment
+	return []*string{
+		&p.EasyPayKey, &p.AlipayPrivateKey, &p.AlipayPublicKey, &p.WechatAPIv3Key,
+		&p.WechatPrivateKey, &p.WechatPlatformPub, &p.StripeSecretKey, &p.StripeWebhookSecret,
+		&rs.AlertWebhookSecret,
+	}
+}
 
 func (s *Service) defaultRuntimeSettings() *RuntimeSettings {
 	return &RuntimeSettings{
@@ -110,20 +121,13 @@ func (s *Service) GetMaskedSettings(ctx context.Context) (*RuntimeSettings, erro
 		return nil, err
 	}
 	masked := *rs
-	maskSecret := func(v string) string {
-		if strings.TrimSpace(v) != "" {
-			return secretMaskPlaceholder
+	for _, f := range masked.secretFields() {
+		if strings.TrimSpace(*f) != "" {
+			*f = secretMaskPlaceholder
+		} else {
+			*f = ""
 		}
-		return ""
 	}
-	masked.Payment.EasyPayKey = maskSecret(masked.Payment.EasyPayKey)
-	masked.Payment.AlipayPrivateKey = maskSecret(masked.Payment.AlipayPrivateKey)
-	masked.Payment.AlipayPublicKey = maskSecret(masked.Payment.AlipayPublicKey)
-	masked.Payment.WechatAPIv3Key = maskSecret(masked.Payment.WechatAPIv3Key)
-	masked.Payment.WechatPrivateKey = maskSecret(masked.Payment.WechatPrivateKey)
-	masked.Payment.WechatPlatformPub = maskSecret(masked.Payment.WechatPlatformPub)
-	masked.Payment.StripeSecretKey = maskSecret(masked.Payment.StripeSecretKey)
-	masked.Payment.StripeWebhookSecret = maskSecret(masked.Payment.StripeWebhookSecret)
 	return &masked, nil
 }
 
@@ -142,14 +146,10 @@ func (s *Service) UpdateSettings(ctx context.Context, incoming RuntimeSettings) 
 		return trimmed
 	}
 
-	incoming.Payment.EasyPayKey = preserveSecret(incoming.Payment.EasyPayKey, current.Payment.EasyPayKey)
-	incoming.Payment.AlipayPrivateKey = preserveSecret(incoming.Payment.AlipayPrivateKey, current.Payment.AlipayPrivateKey)
-	incoming.Payment.AlipayPublicKey = preserveSecret(incoming.Payment.AlipayPublicKey, current.Payment.AlipayPublicKey)
-	incoming.Payment.WechatAPIv3Key = preserveSecret(incoming.Payment.WechatAPIv3Key, current.Payment.WechatAPIv3Key)
-	incoming.Payment.WechatPrivateKey = preserveSecret(incoming.Payment.WechatPrivateKey, current.Payment.WechatPrivateKey)
-	incoming.Payment.WechatPlatformPub = preserveSecret(incoming.Payment.WechatPlatformPub, current.Payment.WechatPlatformPub)
-	incoming.Payment.StripeSecretKey = preserveSecret(incoming.Payment.StripeSecretKey, current.Payment.StripeSecretKey)
-	incoming.Payment.StripeWebhookSecret = preserveSecret(incoming.Payment.StripeWebhookSecret, current.Payment.StripeWebhookSecret)
+	in, cur := incoming.secretFields(), current.secretFields()
+	for i := range in {
+		*in[i] = preserveSecret(*in[i], *cur[i])
+	}
 
 	if math.IsNaN(incoming.CNYPerUSD) || math.IsInf(incoming.CNYPerUSD, 0) || incoming.CNYPerUSD <= 0 {
 		incoming.CNYPerUSD = 7.2
@@ -192,6 +192,10 @@ func (s *Service) UpdateSettings(ctx context.Context, incoming RuntimeSettings) 
 	}
 	if err := validateOptionalHTTPURL(incoming.PublicWebBaseURL, false); err != nil {
 		return nil, fmt.Errorf("%w: invalid public_web_base_url: %w", ErrInvalidInput, err)
+	}
+	incoming.AlertWebhookURL = strings.TrimSpace(incoming.AlertWebhookURL)
+	if err := validateOptionalHTTPURL(incoming.AlertWebhookURL, false); err != nil {
+		return nil, fmt.Errorf("%w: invalid alert_webhook_url: %w", ErrInvalidInput, err)
 	}
 
 	if err := s.store.SaveRuntimeSettings(ctx, &incoming); err != nil {
