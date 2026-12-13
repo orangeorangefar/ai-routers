@@ -42,6 +42,7 @@ import (
 	"github.com/looplj/axonhub/internal/server/backup"
 	"github.com/looplj/axonhub/internal/server/biz"
 	"github.com/looplj/axonhub/internal/server/gc"
+	"github.com/looplj/axonhub/internal/server/gql/costmask"
 	"github.com/looplj/axonhub/internal/server/orchestrator"
 	"github.com/looplj/axonhub/internal/server/plugin"
 	"github.com/looplj/axonhub/internal/server/realtime"
@@ -85,7 +86,17 @@ type Dependencies struct {
 	CatalogService                 *biz.CatalogService
 	PluginManager                  *plugin.Manager
 	RealtimeConfig                 realtime.Config `optional:"true"`
+	// HideUpstreamCost is provided by the commercial module only when it is enabled; see costmask.
+	HideUpstreamCost func(context.Context) bool `name:"hide_upstream_cost" optional:"true"`
+	// GraphqlIntrospection is server.graphql_introspection.
+	GraphqlIntrospection bool `name:"graphql_introspection" optional:"true"`
 }
+
+// adminGraphqlComplexityLimit caps one admin operation at 500 field selections. The heaviest frontend
+// document, the full QueryChannels node selection, scores 178 (2026-12, measured with
+// complexity.Calculate over every operation under frontend/src), so the cap leaves 2.8x headroom
+// while bounding alias fan-out.
+const adminGraphqlComplexityLimit = 500
 
 type GraphqlHandler struct {
 	Graphql       http.Handler
@@ -131,7 +142,10 @@ func NewGraphqlHandlers(deps Dependencies) *GraphqlHandler {
 
 	gqlSrv.SetQueryCache(lru.New[*ast.QueryDocument](1024))
 
-	gqlSrv.Use(extension.Introspection{})
+	if deps.GraphqlIntrospection {
+		gqlSrv.Use(extension.Introspection{})
+	}
+	gqlSrv.Use(extension.FixedComplexityLimit(adminGraphqlComplexityLimit))
 	gqlSrv.Use(extension.AutomaticPersistedQuery{
 		Cache: lru.New[string](1024),
 	})
@@ -140,14 +154,17 @@ func NewGraphqlHandlers(deps Dependencies) *GraphqlHandler {
 	gqlSrv.AroundResponses(endpointProtocolErrorStatus)
 	gqlSrv.Use(graphqlTransactions(deps.Ent))
 	gqlSrv.SetErrorPresenter(presentGraphqlError)
+	if deps.HideUpstreamCost != nil {
+		gqlSrv.AroundFields(costmask.Middleware(deps.HideUpstreamCost))
+	}
 
 	if deps.PluginManager != nil {
-		deps.PluginManager.SetGraphQLExecutor(newTaskGraphQLExecutor(schema, deps.Ent))
+		deps.PluginManager.SetGraphQLExecutor(newTaskGraphQLExecutor(schema, deps.Ent, deps.HideUpstreamCost))
 	}
 
 	return &GraphqlHandler{
 		Graphql:       withEndpointHTTPStatus(gqlSrv),
-		PluginGraphql: newPluginGraphqlHandler(schema, deps.Ent, deps.PluginManager),
+		PluginGraphql: newPluginGraphqlHandler(schema, deps.Ent, deps.PluginManager, deps.HideUpstreamCost),
 		PluginFetch:   newPluginFetchHandler(deps.PluginManager),
 		executable:    schema,
 	}
@@ -275,12 +292,12 @@ func rejectPluginGraphqlOperation(ctx context.Context, next graphql.OperationHan
 	return next(ctx)
 }
 
-func newPluginGraphqlHandler(schema graphql.ExecutableSchema, client *ent.Client, manager *plugin.Manager) http.Handler {
+func newPluginGraphqlHandler(schema graphql.ExecutableSchema, client *ent.Client, manager *plugin.Manager, hideCost func(context.Context) bool) http.Handler {
 	srv := handler.New(schema)
 	srv.AddTransport(transport.POST{})
 	srv.SetQueryCache(lru.New[*ast.QueryDocument](1024))
 	srv.AroundResponses(endpointProtocolErrorStatus)
-	configurePluginGraphQL(srv, client)
+	configurePluginGraphQL(srv, client, hideCost)
 	return &pluginGraphqlHTTPHandler{
 		handler: withEndpointHTTPStatus(srv),
 		manager: manager,
@@ -290,14 +307,18 @@ func newPluginGraphqlHandler(schema graphql.ExecutableSchema, client *ent.Client
 func configurePluginGraphQL(srv interface {
 	Use(graphql.HandlerExtension)
 	AroundOperations(graphql.OperationMiddleware)
+	AroundFields(graphql.FieldMiddleware)
 	SetErrorPresenter(graphql.ErrorPresenterFunc)
-}, client *ent.Client,
+}, client *ent.Client, hideCost func(context.Context) bool,
 ) {
 	srv.Use(extension.FixedComplexityLimit(pluginGraphqlComplexityLimit))
 	srv.Use(&loggingTracer{})
 	srv.AroundOperations(rejectPluginGraphqlOperation)
 	srv.Use(graphqlTransactions(client))
 	srv.SetErrorPresenter(presentGraphqlError)
+	if hideCost != nil {
+		srv.AroundFields(costmask.Middleware(hideCost))
+	}
 }
 
 // apiKeyReadOnly keeps service-account API keys read-only on the admin GraphQL

@@ -900,6 +900,14 @@ func (r *queryResolver) AllChannelSummarys(ctx context.Context, includeArchived 
 				Order(ent.Desc(channel.FieldOrderingWeight)).
 				All(ctx)
 		})
+		// Project members pick channels for key profiles. Proxy credentials, header and body
+		// overrides and operator notes stay with channel readers.
+		for _, ch := range channels {
+			ch.Remark, ch.ErrorMessage = nil, nil
+			if ch.Settings != nil {
+				ch.Settings = &objects.ChannelSettings{Realtime: ch.Settings.Realtime, QuotaRoutingMode: ch.Settings.QuotaRoutingMode}
+			}
+		}
 	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to query project channels: %w", err)

@@ -71,6 +71,7 @@ func (h *Handlers) RegisterAdminRoutes(adminGroup *gin.RouterGroup) {
 	h.registerRefundRoutes(m)
 
 	// security
+	h.registerMFARoutes(u, m)
 
 	// accounts
 }

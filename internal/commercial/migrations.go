@@ -56,6 +56,7 @@ var migrations = []migration{
 	{ID: "20261213_payments_0006_webhook_events", Up: migrateWebhookEvents},
 
 	// security: 20261213_security_*
+	{ID: "20261213_security_0001_user_mfa", Up: migrateUserMFA},
 
 	// accounts: 20261213_accounts_*
 }

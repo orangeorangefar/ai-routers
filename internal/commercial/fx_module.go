@@ -140,6 +140,9 @@ var Module = fx.Module("commercial",
 	fx.Invoke(registerOrderJobs),
 
 	// security
+	fx.Provide(fx.Annotate(provideCostVisibility, fx.ResultTags(`name:"hide_upstream_cost"`))),
+	fx.Provide(fx.Annotate(provideSignInSecondFactor, fx.ResultTags(`name:"signin_second_factor"`))),
+	fx.Invoke(startChannelSecretSync),
 
 	// accounts
 )

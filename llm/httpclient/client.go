@@ -38,6 +38,17 @@ type ClientOption func(*clientOptions)
 type clientOptions struct {
 	insecureSkipVerify   bool
 	rejectHTTPSDowngrade bool
+	outboundGuard        bool
+	allowPrivateNetworks bool
+}
+
+// WithOutboundGuard refuses cloud metadata, link-local, unspecified and multicast destinations,
+// plus every other non-public one unless allowPrivateNetworks. It survives WithProxy; see ssrf.go.
+func WithOutboundGuard(allowPrivateNetworks bool) ClientOption {
+	return func(o *clientOptions) {
+		o.outboundGuard = true
+		o.allowPrivateNetworks = allowPrivateNetworks
+	}
 }
 
 // WithInsecureSkipVerify disables TLS certificate verification.
@@ -82,6 +93,9 @@ func NewHttpClientWithProxy(proxyConfig *ProxyConfig, opts ...ClientOption) *Htt
 		transport.TLSClientConfig = &tls.Config{
 			InsecureSkipVerify: true, //nolint:gosec // User-configured option for self-signed certificates
 		}
+	}
+	if options.outboundGuard {
+		guardTransport(transport, options.allowPrivateNetworks)
 	}
 
 	client := &http.Client{Transport: transport}
@@ -224,7 +238,7 @@ func NewHttpClient(opts ...ClientOption) *HttpClient {
 
 	client := &http.Client{}
 
-	if options.insecureSkipVerify {
+	if options.insecureSkipVerify || options.outboundGuard {
 		var transport *http.Transport
 		if defaultTransport, ok := http.DefaultTransport.(*http.Transport); ok {
 			transport = defaultTransport.Clone()
@@ -244,13 +258,18 @@ func NewHttpClient(opts ...ClientOption) *HttpClient {
 			})
 		}
 
-		if transport.TLSClientConfig == nil {
-			transport.TLSClientConfig = &tls.Config{}
-		} else {
-			transport.TLSClientConfig = transport.TLSClientConfig.Clone()
-		}
+		if options.insecureSkipVerify {
+			if transport.TLSClientConfig == nil {
+				transport.TLSClientConfig = &tls.Config{}
+			} else {
+				transport.TLSClientConfig = transport.TLSClientConfig.Clone()
+			}
 
-		transport.TLSClientConfig.InsecureSkipVerify = true //nolint:gosec // User-configured option for self-signed certificates
+			transport.TLSClientConfig.InsecureSkipVerify = true //nolint:gosec // User-configured option for self-signed certificates
+		}
+		if options.outboundGuard {
+			guardTransport(transport, options.allowPrivateNetworks)
+		}
 		client.Transport = transport
 	}
 

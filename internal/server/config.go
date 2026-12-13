@@ -126,6 +126,18 @@ type Config struct {
 	// This is important for backup restore which uploads large backup files.
 	// Default: 32 MB. Increase this if you have large backup files.
 	MaxMultipartMemory MemorySize `conf:"max_multipart_memory" yaml:"max_multipart_memory" json:"max_multipart_memory"`
+
+	// OutboundAllowPrivateNetworks lets admin-configured URLs (channels, model fetching, webhooks)
+	// reach loopback and private networks. Cloud metadata and link-local addresses are always refused.
+	OutboundAllowPrivateNetworks bool `conf:"outbound_allow_private_networks" yaml:"outbound_allow_private_networks" json:"outbound_allow_private_networks"`
+
+	// GraphqlIntrospection serves __schema and __type on the admin and OpenAPI GraphQL endpoints.
+	// The frontend does not need it; the playgrounds need it for their schema explorer.
+	GraphqlIntrospection bool `conf:"graphql_introspection" yaml:"graphql_introspection" json:"graphql_introspection"`
+
+	// InitToken must accompany POST /admin/system/initialize. When empty the server generates one per
+	// process and logs it at WARN; replicas behind one load balancer need the same configured value.
+	InitToken string `conf:"init_token" yaml:"-" json:"-"`
 }
 
 type SSEKeepAlive struct {

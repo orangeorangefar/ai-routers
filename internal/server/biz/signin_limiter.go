@@ -1,0 +1,250 @@
+// 职责: 登录防爆破：按邮箱和客户端 IP 统计失败的登录，超过阈值后在一段时间内拒绝该邮箱或 IP 登录。
+// 关联文件:
+//   internal/server/api/auth.go
+//   internal/server/biz/auth.go
+//   internal/pkg/xredis/client.go
+// 遵循的 Rules:
+//   .agents/rules/go-general.md
+//   .agents/rules/biz-services.md
+// 注意事项:
+//   校验密码前先占一次计数，并发猜测不会越过阈值；成功清空邮箱计数并退还 IP 计数，与密码无关的错误两边都退还。
+//   是否锁定只看计数，不查用户，邮箱存不存在得到的响应一样。
+//   cache.mode 为 redis 或 two-level 且配置了 Redis 时多副本共享计数；Redis 出错时退回进程内计数。
+//   客户端 IP 来自 gin ClientIP：部署在反向代理后必须配置 server.trusted_proxies，否则所有人共用代理 IP 的计数。
+
+package biz
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"maps"
+	"net/netip"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/redis/go-redis/v9"
+	"go.uber.org/fx"
+
+	"github.com/looplj/axonhub/internal/log"
+	"github.com/looplj/axonhub/internal/pkg/xcache"
+	"github.com/looplj/axonhub/internal/pkg/xredis"
+)
+
+const (
+	signInEmailLimit = 5
+	signInIPLimit    = 20
+	// signInWindow is both the counting window, from the first failure, and the lock duration, from
+	// the failure that reaches the limit.
+	signInWindow    = 15 * time.Minute
+	signInKeyPrefix = "axonhub:signin:"
+)
+
+// signInReserveScript returns 0 after counting an attempt, or the lock's remaining milliseconds.
+var signInReserveScript = redis.NewScript(`
+local limit, window = tonumber(ARGV[1]), tonumber(ARGV[2])
+if tonumber(redis.call('GET', KEYS[1]) or '0') >= limit then
+  local ttl = redis.call('PTTL', KEYS[1])
+  if ttl > 0 then return ttl end
+  redis.call('PEXPIRE', KEYS[1], window)
+  return window
+end
+local n = redis.call('INCR', KEYS[1])
+if n == limit or redis.call('PTTL', KEYS[1]) < 0 then
+  redis.call('PEXPIRE', KEYS[1], window)
+end
+return 0
+`)
+
+// signInReleaseScript returns one counted attempt; an expired counter stays gone.
+var signInReleaseScript = redis.NewScript(`
+if redis.call('EXISTS', KEYS[1]) == 1 and redis.call('DECR', KEYS[1]) <= 0 then
+  redis.call('DEL', KEYS[1])
+end
+return 0
+`)
+
+type SignInLimiterParams struct {
+	fx.In
+
+	Lifecycle   fx.Lifecycle `optional:"true"`
+	CacheConfig xcache.Config
+}
+
+// SignInLimiter locks an email after 5 failed sign-ins and a client IP after 20 within 15 minutes.
+type SignInLimiter struct {
+	redis redis.UniversalClient
+	mem   *memorySignInCounters
+	now   func() time.Time
+}
+
+func NewSignInLimiter(params SignInLimiterParams) (*SignInLimiter, error) {
+	l := &SignInLimiter{mem: &memorySignInCounters{entries: map[string]memorySignInCounter{}}, now: time.Now}
+	cfg := params.CacheConfig
+	if (cfg.Mode == xcache.ModeRedis || cfg.Mode == xcache.ModeTwoLevel) && (cfg.Redis.URL != "" || cfg.Redis.Addr != "" || len(cfg.Redis.Addrs) > 0) {
+		client, err := xredis.NewClient(cfg.Redis)
+		if err != nil {
+			return nil, fmt.Errorf("sign-in limiter redis: %w", err)
+		}
+		l.redis = client
+		if params.Lifecycle != nil {
+			params.Lifecycle.Append(fx.StopHook(client.Close))
+		}
+	}
+	return l, nil
+}
+
+// SignInAttempt is an attempt counted by Begin. It stays counted as a failure unless Succeeded or
+// Cancel is called.
+type SignInAttempt struct {
+	limiter  *SignInLimiter
+	ipKey    string
+	emailKey string
+}
+
+// Begin counts an attempt against the client IP and email before the password is checked. A
+// positive duration means one of them is locked for that long, and the attempt is nil. A nil
+// limiter allows everything.
+func (l *SignInLimiter) Begin(ctx context.Context, clientIP, email string) (*SignInAttempt, time.Duration) {
+	if l == nil {
+		return nil, 0
+	}
+	ipKey, emailKey := signInIPKey(clientIP), signInEmailKey(email)
+	if wait := l.reserve(ctx, ipKey, signInIPLimit); wait > 0 {
+		return nil, wait
+	}
+	if wait := l.reserve(ctx, emailKey, signInEmailLimit); wait > 0 {
+		l.release(ctx, ipKey)
+		return nil, wait
+	}
+	return &SignInAttempt{limiter: l, ipKey: ipKey, emailKey: emailKey}, 0
+}
+
+// Succeeded clears the email's failures and returns the IP's count.
+func (a *SignInAttempt) Succeeded(ctx context.Context) {
+	if a == nil {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	a.limiter.reset(ctx, a.emailKey)
+	a.limiter.release(ctx, a.ipKey)
+}
+
+// Cancel returns the attempt to both counters, for outcomes that say nothing about the password.
+func (a *SignInAttempt) Cancel(ctx context.Context) {
+	if a == nil {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	a.limiter.release(ctx, a.emailKey)
+	a.limiter.release(ctx, a.ipKey)
+}
+
+func (l *SignInLimiter) reserve(ctx context.Context, key string, limit int) time.Duration {
+	if l.redis != nil {
+		wait, err := signInReserveScript.Run(ctx, l.redis, []string{key}, limit, signInWindow.Milliseconds()).Int64()
+		if err == nil {
+			return time.Duration(wait) * time.Millisecond
+		}
+		log.Warn(ctx, "sign-in limiter: redis failed, counting in process memory", log.Cause(err))
+	}
+	return l.mem.reserve(key, limit, l.now())
+}
+
+func (l *SignInLimiter) release(ctx context.Context, key string) {
+	if l.redis != nil {
+		err := signInReleaseScript.Run(ctx, l.redis, []string{key}).Err()
+		if err == nil {
+			return
+		}
+		log.Warn(ctx, "sign-in limiter: redis failed, counting in process memory", log.Cause(err))
+	}
+	l.mem.release(key, l.now())
+}
+
+func (l *SignInLimiter) reset(ctx context.Context, key string) {
+	if l.redis != nil {
+		err := l.redis.Del(ctx, key).Err()
+		if err == nil {
+			return
+		}
+		log.Warn(ctx, "sign-in limiter: redis failed, counting in process memory", log.Cause(err))
+	}
+	l.mem.reset(key)
+}
+
+// signInEmailKey hashes the email, so Redis holds no addresses, and folds case, so variants of one
+// address share a counter.
+func signInEmailKey(email string) string {
+	sum := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(email))))
+	return signInKeyPrefix + "email:" + hex.EncodeToString(sum[:])
+}
+
+// signInIPKey counts IPv6 clients per /64, the block a single subscriber usually holds.
+func signInIPKey(clientIP string) string {
+	key := clientIP
+	if addr, err := netip.ParseAddr(clientIP); err == nil {
+		addr = addr.Unmap()
+		key = addr.String()
+		if addr.Is6() {
+			prefix, _ := addr.Prefix(64)
+			key = prefix.String()
+		}
+	}
+	return signInKeyPrefix + "ip:" + key
+}
+
+type memorySignInCounters struct {
+	mu        sync.Mutex
+	entries   map[string]memorySignInCounter
+	nextSweep time.Time
+}
+
+type memorySignInCounter struct {
+	count   int
+	expires time.Time
+}
+
+func (m *memorySignInCounters) reserve(key string, limit int, now time.Time) time.Duration {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if now.After(m.nextSweep) {
+		maps.DeleteFunc(m.entries, func(_ string, c memorySignInCounter) bool { return !now.Before(c.expires) })
+		m.nextSweep = now.Add(time.Minute)
+	}
+	c, ok := m.entries[key]
+	if !ok || !now.Before(c.expires) {
+		c = memorySignInCounter{expires: now.Add(signInWindow)}
+	}
+	if c.count >= limit {
+		return c.expires.Sub(now)
+	}
+	c.count++
+	if c.count == limit {
+		c.expires = now.Add(signInWindow)
+	}
+	m.entries[key] = c
+	return 0
+}
+
+func (m *memorySignInCounters) release(key string, now time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	c, ok := m.entries[key]
+	switch {
+	case !ok:
+	case c.count <= 1 || !now.Before(c.expires):
+		delete(m.entries, key)
+	default:
+		c.count--
+		m.entries[key] = c
+	}
+}
+
+func (m *memorySignInCounters) reset(key string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.entries, key)
+}

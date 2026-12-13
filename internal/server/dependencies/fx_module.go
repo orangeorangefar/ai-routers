@@ -14,11 +14,17 @@ import (
 type NewHttpClientParams struct {
 	fx.In
 
-	DisableSSLVerify bool `name:"disable_ssl_verify"`
+	DisableSSLVerify     bool `name:"disable_ssl_verify"`
+	AllowPrivateNetworks bool `name:"outbound_allow_private_networks"`
 }
 
+// NewHttpClient builds the shared client behind channels, model fetching, quota checks and
+// webhooks, so every admin-configured URL passes the outbound guard.
 func NewHttpClient(params NewHttpClientParams) *httpclient.HttpClient {
-	return httpclient.NewHttpClient(httpclient.WithInsecureSkipVerify(params.DisableSSLVerify))
+	return httpclient.NewHttpClient(
+		httpclient.WithInsecureSkipVerify(params.DisableSSLVerify),
+		httpclient.WithOutboundGuard(params.AllowPrivateNetworks),
+	)
 }
 
 var Module = fx.Module("dependencies",

@@ -69,15 +69,7 @@ func HasScope(ctx context.Context, requiredScope scopes.ScopeSlug) bool {
 		if p.UserID == nil {
 			return identity.PluginInstallationGranted(ctx, string(requiredScope))
 		}
-		user, ok := contexts.GetUser(ctx)
-		if !ok || user == nil {
-			return false
-		}
-		if scopes.EffectiveSystemScope(ctx, user, requiredScope) {
-			return true
-		}
-		projectID, ok := contexts.GetProjectID(ctx)
-		return ok && scopes.EffectiveProjectScope(ctx, user, projectID, requiredScope)
+		return userHasScope(ctx, requiredScope)
 	case PrincipalTypeUser:
 		return userHasScope(ctx, requiredScope)
 	case PrincipalTypeAPIKey:
@@ -106,71 +98,19 @@ func RequireScope(ctx context.Context, requiredScope scopes.ScopeSlug) error {
 	return nil
 }
 
+// userHasScope grants system scopes from system grants only (Owner, direct scopes, system roles).
+// Inside a project, membership adds project-level scopes alone: every self-registered user owns a
+// personal project, so a membership that granted system scopes would hand them the whole gateway.
 func userHasScope(ctx context.Context, requiredScope scopes.ScopeSlug) bool {
 	user, ok := contexts.GetUser(ctx)
 	if !ok || user == nil {
 		return false
 	}
-
-	if user.IsOwner {
+	if scopes.EffectiveSystemScope(ctx, user, requiredScope) {
 		return true
 	}
-
-	// Check user's direct scopes
-	if slices.Contains(user.Scopes, string(requiredScope)) {
-		return true
-	}
-
-	// Check system-level role scopes
-	for _, role := range user.Edges.Roles {
-		if !role.IsSystemRole() {
-			continue
-		}
-
-		if slices.Contains(role.Scopes, string(requiredScope)) {
-			return true
-		}
-	}
-
-	// Check project-level scopes when a project ID is in context.
-	// This mirrors scopes.userHasProjectScope and ensures that users with
-	// project-level roles or project membership scopes are recognized.
-	projectID, hasProjectID := contexts.GetProjectID(ctx)
-	if !hasProjectID {
-		return false
-	}
-
-	// Check project membership scopes
-	hasProjectMembership := false
-	for _, up := range user.Edges.ProjectUsers {
-		if up.ProjectID != projectID {
-			continue
-		}
-
-		hasProjectMembership = true
-		if up.IsOwner || slices.Contains(up.Scopes, string(requiredScope)) {
-			return true
-		}
-
-		break
-	}
-
-	if !hasProjectMembership {
-		return false
-	}
-
-	// Check project-level role scopes
-	for _, role := range user.Edges.Roles {
-		if role.IsSystemRole() {
-			continue
-		}
-
-		if role.ProjectID != nil && *role.ProjectID == projectID && slices.Contains(role.Scopes, string(requiredScope)) {
-			return true
-		}
-	}
-
-	return false
+	projectID, ok := contexts.GetProjectID(ctx)
+	return ok && scopes.EffectiveProjectScope(ctx, user, projectID, requiredScope)
 }
 
 func apiKeyHasScope(ctx context.Context, requiredScope scopes.ScopeSlug) bool {

@@ -45,6 +45,16 @@ server:
     opencode_trace_enabled: true # Enable extracting trace IDs from OpenCode session headers (env: AXONHUB_SERVER_TRACE_OPENCODE_TRACE_ENABLED)
   debug: false                  # Enable debug mode (env: AXONHUB_SERVER_DEBUG)
   disable_ssl_verify: false     # Disable SSL certificate verification for self-signed certificates (env: AXONHUB_SERVER_DISABLE_SSL_VERIFY)
+  # Let admin-configured URLs (channels, model fetching, webhooks) reach loopback and private networks.
+  # Cloud metadata and link-local addresses are always refused. (env: AXONHUB_SERVER_OUTBOUND_ALLOW_PRIVATE_NETWORKS)
+  outbound_allow_private_networks: true
+  # Serve GraphQL introspection (__schema/__type) on /admin/graphql and /openapi/v1/graphql.
+  # The web UI does not need it; the playgrounds need it for their schema explorer. (env: AXONHUB_SERVER_GRAPHQL_INTROSPECTION)
+  graphql_introspection: false
+  # Token POST /admin/system/initialize requires (X-Init-Token header or "init_token" body field) until the
+  # system is initialized. Empty: a random token per process, logged at WARN. Replicas need one shared value.
+  # (env: AXONHUB_SERVER_INIT_TOKEN)
+  # init_token: ""
   # Max multipart form memory for large uploads (e.g. backup restore).
   # Accepts plain bytes or K/M/G suffixes: "32M", "512MB", "1G", "536870912".
   # Default: "32M" (env: AXONHUB_SERVER_MAX_MULTIPART_MEMORY)

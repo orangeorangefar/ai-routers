@@ -3,10 +3,12 @@
 //   internal/commercial/service.go
 //   internal/commercial/service_settings.go
 //   internal/commercial/billing.go
+//   llm/httpclient/ssrf.go
 // 注意事项:
 //   同一 (kind, key) 10 分钟内只推送一次：key 要用稳定的类别（如 "settle_usage"），带上请求或用户 ID 会让去重失效、告警刷屏。
 //   settings 由 Service.alertSettings 提供：读库失败时回落到最近一次读到的设置，数据库故障本身的告警仍能发出。
 //   Webhook URL 常带访问令牌（钉钉、企业微信、飞书、Slack），日志和返回的错误里都不能出现完整 URL。
+//   投递走出站守卫：拒绝云元数据和链路本地地址（含重定向），内网地址放行。
 
 package commercial
 
@@ -27,6 +29,7 @@ import (
 	"time"
 
 	"github.com/looplj/axonhub/internal/log"
+	"github.com/looplj/axonhub/llm/httpclient"
 )
 
 const (
@@ -48,7 +51,7 @@ type Alerter struct {
 func NewAlerter(settings func(context.Context) (*RuntimeSettings, error)) *Alerter {
 	return &Alerter{
 		settings:   settings,
-		client:     &http.Client{Timeout: 5 * time.Second},
+		client:     &http.Client{Timeout: 5 * time.Second, Transport: httpclient.NewHttpClient(httpclient.WithOutboundGuard(true)).GetNativeClient().Transport},
 		retryDelay: time.Second,
 		lastSent:   map[string]time.Time{},
 	}

@@ -68,6 +68,10 @@ type Config struct {
 	// payments
 
 	// security
+	// EncryptChannelCredentials seals channel API keys, OAuth tokens and service-account JSON at rest
+	// with SecretKey, and does nothing without one. false stores them in plaintext and decrypts the
+	// rows already sealed: the way to roll back, or to upgrade replicas one at a time before enabling it.
+	EncryptChannelCredentials bool `conf:"encrypt_channel_credentials" yaml:"encrypt_channel_credentials" json:"encrypt_channel_credentials"`
 
 	// accounts
 }
@@ -110,6 +114,7 @@ func DefaultConfig() Config {
 		// payments
 
 		// security
+		EncryptChannelCredentials: true,
 
 		// accounts
 	}

@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,23 +17,33 @@ import (
 type AuthHandlersParams struct {
 	fx.In
 
-	AuthService *biz.AuthService
+	AuthService   *biz.AuthService
+	SignInLimiter *biz.SignInLimiter
+	// SecondFactor is provided by the commercial module; nil keeps sign-in password-only.
+	SecondFactor biz.SignInSecondFactor `name:"signin_second_factor" optional:"true"`
 }
 
 func NewAuthHandlers(params AuthHandlersParams) *AuthHandlers {
 	return &AuthHandlers{
-		AuthService: params.AuthService,
+		AuthService:   params.AuthService,
+		SignInLimiter: params.SignInLimiter,
+		SecondFactor:  params.SecondFactor,
 	}
 }
 
 type AuthHandlers struct {
-	AuthService *biz.AuthService
+	AuthService   *biz.AuthService
+	SignInLimiter *biz.SignInLimiter
+	SecondFactor  biz.SignInSecondFactor
 }
 
 // SignInRequest 登录请求.
 type SignInRequest struct {
 	Email    string `json:"email"    binding:"required,email"`
 	Password string `json:"password" binding:"required"`
+	// TOTPCode or RecoveryCode answers the second factor when the account has one.
+	TOTPCode     string `json:"totp_code,omitempty"`
+	RecoveryCode string `json:"recovery_code,omitempty"`
 }
 
 // SignInResponse 登录响应.
@@ -58,18 +69,47 @@ func (h *AuthHandlers) SignIn(c *gin.Context) {
 		return
 	}
 
+	attempt, wait := h.SignInLimiter.Begin(ctx, c.ClientIP(), req.Email)
+	if wait > 0 {
+		c.Header("Retry-After", strconv.FormatInt(int64((wait+time.Second-1)/time.Second), 10))
+		JSONError(c, http.StatusTooManyRequests, errors.New("Too many sign-in attempts, please try again later"))
+		return
+	}
+
 	// Authenticate user
 	user, err := h.AuthService.AuthenticateUser(ctx, req.Email, req.Password)
 	if err != nil {
-		if errors.Is(err, biz.ErrInvalidPassword) {
+		// An OIDC-only account answers like a wrong password, so the status does not reveal it exists.
+		if errors.Is(err, biz.ErrInvalidPassword) || errors.Is(err, biz.ErrOIDCLoginRequired) {
 			JSONError(c, http.StatusUnauthorized, errors.New("Invalid email or password"))
 			return
 		}
 
+		attempt.Cancel(ctx)
 		JSONError(c, http.StatusInternalServerError, errors.New("Internal server error"))
 
 		return
 	}
+
+	if h.SecondFactor != nil {
+		switch err := h.SecondFactor(ctx, user, req.TOTPCode, req.RecoveryCode); {
+		case err == nil:
+		case errors.Is(err, biz.ErrSecondFactorRequired):
+			// The first step of a two-step sign-in: the attempt stays out of the failure count, while
+			// the failures before it stay counted.
+			attempt.Cancel(ctx)
+			jsonErrorCode(c, http.StatusUnauthorized, "mfa_required", errors.New("Two-factor authentication code required"))
+			return
+		case errors.Is(err, biz.ErrSecondFactorInvalid):
+			jsonErrorCode(c, http.StatusUnauthorized, "mfa_invalid", errors.New("Invalid two-factor authentication code"))
+			return
+		default:
+			attempt.Cancel(ctx)
+			JSONError(c, http.StatusInternalServerError, errors.New("Internal server error"))
+			return
+		}
+	}
+	attempt.Succeeded(ctx)
 
 	// Generate JWT token
 	token, err := h.AuthService.GenerateJWTToken(ctx, user)
@@ -109,4 +149,10 @@ func (h *AuthHandlers) Refresh(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, RefreshResponse{Token: refreshed})
+}
+
+// jsonErrorCode is JSONError with a machine-readable code next to the message.
+func jsonErrorCode(c *gin.Context, status int, code string, err error) {
+	_ = c.Error(err)
+	c.JSON(status, objects.ErrorResponse{Error: objects.Error{Type: http.StatusText(status), Code: code, Message: err.Error()}})
 }

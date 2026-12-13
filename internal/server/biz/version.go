@@ -52,7 +52,7 @@ func (s *SystemService) CheckForUpdate(ctx context.Context, includeBeta bool) (*
 	}
 
 	hasUpdate := s.isNewerVersion(currentVersion, latestVersion)
-	releaseURL := fmt.Sprintf("https://github.com/looplj/axonhub/releases/tag/%s", latestVersion)
+	releaseURL := fmt.Sprintf("https://github.com/%s/releases/tag/%s", releaseRepo, latestVersion)
 
 	return &VersionCheckResult{
 		CurrentVersion: currentVersion,
@@ -72,6 +72,13 @@ func (s *SystemService) isNewerVersion(current, latest string) bool {
 	return IsNewerVersion(current, latest)
 }
 
+// releaseRepo is the GitHub repository the update check reads releases from and links to. AI Routers
+// ships its own releases, so upstream axonhub versions must not be offered as updates.
+const releaseRepo = "orangeorangefar/ai-routers"
+
+// releaseCheckTransport is nil, meaning http.DefaultTransport, outside tests.
+var releaseCheckTransport http.RoundTripper
+
 // GitHubRelease represents a GitHub release.
 type GitHubRelease struct {
 	TagName     string    `json:"tag_name"`
@@ -84,12 +91,12 @@ type GitHubRelease struct {
 // This accounts for build and upload time.
 const releaseCooldownDuration = 30 * time.Minute
 
-// FetchLatestGitHubRelease fetches the latest eligible release tag from GitHub for the axonhub service.
+// FetchLatestGitHubRelease fetches the latest eligible release tag of releaseRepo from GitHub.
 // Beta versions are included when includeBeta is true; other prereleases are always skipped.
 // It waits for a cooldown period after release.
 // In monorepo mode, it only considers tags matching "vX.Y.Z" (no service prefix).
 func FetchLatestGitHubRelease(ctx context.Context, includeBeta bool) (string, error) {
-	baseURL := "https://api.github.com/repos/looplj/axonhub/releases"
+	baseURL := "https://api.github.com/repos/" + releaseRepo + "/releases"
 
 	u, err := url.Parse(baseURL)
 	if err != nil {
@@ -113,7 +120,7 @@ func FetchLatestGitHubRelease(ctx context.Context, includeBeta bool) (string, er
 	// Short timeout: this call runs on the admin request path and the GitHub
 	// API is unreachable from restricted networks. Failing fast keeps the
 	// About page responsive instead of hanging until a long deadline.
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{Timeout: 5 * time.Second, Transport: releaseCheckTransport}
 
 	resp, err := client.Do(req)
 	if err != nil {
