@@ -8,6 +8,7 @@
 // 注意事项:
 //   secretFields 列出的密钥在管理端读取时脱敏为 "***"，更新时遇到 "***" 自动保留原值；新增密钥设置必须加入该列表。
 //   secretFields 只在落库时加密（saveSettings），loadSettings 读出后立即解密，内存和缓存里都是明文。
+//   saveSettings 加密的是浅拷贝，secretFields 只能指向 RuntimeSettings 的值字段（不能经过指针或 map），否则缓存里的明文会被改成密文。
 //   解密失败时 loadSettings 报错并告警，整份设置不可用（计费随之失败关闭），绝不把密钥当成空值继续运行。
 //   以 "enc:v1:" 开头的密钥输入会被拒绝：Encrypt 会把它当成密文原样落库，之后整份设置都读不出来。
 //   DB 中存在设置后整体以 DB 为准，配置文件只在首次保存前提供默认值；applyServerLocks 锁定的字段例外，
