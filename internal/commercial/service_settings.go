@@ -44,6 +44,7 @@ func (rs *RuntimeSettings) secretFields() []*string {
 		// security
 
 		// accounts
+		&rs.SMTPPassword,
 	}
 }
 
@@ -263,6 +264,9 @@ func (s *Service) UpdateSettings(ctx context.Context, incoming RuntimeSettings) 
 	// security
 
 	// accounts
+	if err := normalizeSMTPSettings(&incoming); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidInput, err)
+	}
 
 	if err := s.store.SaveRuntimeSettings(ctx, &incoming); err != nil {
 		return nil, err

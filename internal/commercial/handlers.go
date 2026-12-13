@@ -71,6 +71,7 @@ func (h *Handlers) RegisterAdminRoutes(adminGroup *gin.RouterGroup) {
 	// security
 
 	// accounts
+	h.registerAccountRoutes(u, m)
 }
 
 func (h *Handlers) requireOwner() gin.HandlerFunc {

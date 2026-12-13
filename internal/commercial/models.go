@@ -103,6 +103,12 @@ type RuntimeSettings struct {
 	// security
 
 	// accounts
+	SMTPHost     string `json:"smtp_host"`
+	SMTPPort     int    `json:"smtp_port"`
+	SMTPUsername string `json:"smtp_username"`
+	SMTPPassword string `json:"smtp_password,omitempty"`
+	SMTPFrom     string `json:"smtp_from"`
+	SMTPTLSMode  string `json:"smtp_tls_mode"` // starttls | tls | none
 }
 
 // PublicBrandInfo is returned by GET /commercial/public/brand without authentication.
