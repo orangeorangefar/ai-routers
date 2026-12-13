@@ -277,8 +277,8 @@ func SubscriptionRemainingMicro(sub *UserSubscription) int64 {
 	return sub.remainingAt(time.Now().UTC())
 }
 
-// SubscribeFromWallet atomically debits wallet balance and activates a subscription plan. rs gives the sell
-// multiplier the plan keeps; nil keeps none.
+// SubscribeFromWallet atomically debits wallet balance and starts or renews a subscription to the plan (see
+// subscribeTx). rs gives the sell multiplier and quota time zone a new subscription keeps; nil keeps the defaults.
 func (s *Store) SubscribeFromWallet(ctx context.Context, userID int, planID int64, rs *RuntimeSettings) (*UserSubscription, *Wallet, error) {
 	if _, err := s.EnsureWallet(ctx, userID, 0, nil); err != nil {
 		return nil, nil, err
@@ -318,9 +318,13 @@ func (s *Store) SubscribeFromWallet(ctx context.Context, userID int, planID int6
 		return nil, nil, err
 	}
 
-	sub, err := s.activateSubscriptionTx(ctx, tx, userID, plan, plan.PriceMicro, rs, now)
+	sub, err := s.subscribeTx(ctx, tx, userID, plan, plan.PriceMicro, rs, now)
 	if err != nil {
 		return nil, nil, err
+	}
+	note := fmt.Sprintf("Subscribed to plan %s (%dd)", plan.Slug, plan.DurationDays)
+	if sub.Renewed {
+		note = fmt.Sprintf("Renewed plan %s (+%dd, until %s)", plan.Slug, plan.DurationDays, sub.ExpiresAt.Format(time.DateOnly))
 	}
 
 	if err := s.insertLedgerTx(ctx, tx, LedgerEntry{
@@ -331,7 +335,7 @@ func (s *Store) SubscribeFromWallet(ctx context.Context, userID int, planID int6
 		RetailChargeMicro: plan.PriceMicro,
 		Currency:          "USD",
 		RefID:             fmt.Sprintf("sub:%d", sub.ID),
-		Note:              fmt.Sprintf("Subscribed to plan %s (%dd)", plan.Slug, plan.DurationDays),
+		Note:              note,
 		CreatedAt:         now,
 	}); err != nil {
 		return nil, nil, err
@@ -341,63 +345,4 @@ func (s *Store) SubscribeFromWallet(ctx context.Context, userID int, planID int6
 		return nil, nil, err
 	}
 	return sub, wallet, nil
-}
-
-// activateSubscriptionTx starts a subscription to plan for userID, paid paid, keeping the plan's terms and the
-// sell multiplier of rs (none when nil) as they are now. Its daily quota resets at midnight in the quota time zone.
-func (s *Store) activateSubscriptionTx(ctx context.Context, tx *sql.Tx, userID int, plan *Plan, paid int64, rs *RuntimeSettings, now time.Time) (*UserSubscription, error) {
-	// Mark existing active subscriptions superseded.
-	if _, err := tx.ExecContext(ctx, s.rebind(`
-		UPDATE commercial_user_subscriptions SET status = ?, updated_at = ?
-		WHERE user_id = ? AND status = ?
-	`), SubStatusExpired, now, userID, SubStatusActive); err != nil {
-		return nil, err
-	}
-
-	duration := plan.DurationDays
-	if duration <= 0 {
-		duration = 30
-	}
-	sub := UserSubscription{
-		UserID:            userID,
-		PlanID:            plan.ID,
-		PlanSlug:          plan.Slug,
-		PlanNameZh:        plan.NameZh,
-		PlanNameEn:        plan.NameEn,
-		DailyQuotaMicro:   plan.DailyQuotaMicro,
-		MonthlyQuotaMicro: plan.MonthlyQuotaMicro,
-		AllowedModels:     plan.AllowedModels,
-		Status:            SubStatusActive,
-		StartedAt:         now,
-		ExpiresAt:         now.Add(time.Duration(duration) * 24 * time.Hour),
-		DailyResetAt:      nextQuotaReset(quotaLocation(rs), now),
-		CreatedAt:         now,
-		UpdatedAt:         now,
-		PriceMicro:        plan.PriceMicro,
-		PaidMicro:         paid,
-		PeriodDays:        duration,
-		PeriodQuotaMicro:  plan.MonthlyQuotaMicro,
-		SellMultiplierPPM: multiplierPPM(rs),
-	}
-	if sub.AllowedModels == nil {
-		sub.AllowedModels = []string{}
-	}
-	allowedJSON, err := json.Marshal(sub.AllowedModels)
-	if err != nil {
-		return nil, err
-	}
-	multiple := sql.NullInt64{Int64: sub.SellMultiplierPPM, Valid: sub.SellMultiplierPPM > 0}
-	sub.ID, err = s.insertReturningID(ctx, tx, `
-		INSERT INTO commercial_user_subscriptions
-		(user_id, plan_id, status, started_at, expires_at, daily_used_micro, daily_reset_at, period_used_micro, created_at, updated_at,
-		 plan_slug, plan_name_zh, plan_name_en, price_micro, paid_micro, duration_days,
-		 daily_quota_micro, period_quota_micro, allowed_models_json, sell_multiplier_ppm)
-		VALUES (?, ?, ?, ?, ?, 0, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		sub.UserID, sub.PlanID, sub.Status, sub.StartedAt, sub.ExpiresAt, sub.DailyResetAt, now, now,
-		sub.PlanSlug, sub.PlanNameZh, sub.PlanNameEn, sub.PriceMicro, sub.PaidMicro, sub.PeriodDays,
-		sub.DailyQuotaMicro, sub.PeriodQuotaMicro, string(allowedJSON), multiple)
-	if err != nil {
-		return nil, err
-	}
-	return &sub, nil
 }

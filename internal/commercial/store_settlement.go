@@ -178,12 +178,9 @@ func (s *Store) deductTx(ctx context.Context, tx *sql.Tx, d deduction, now time.
 	if d.retail <= 0 {
 		return 0, 0, 0, nil
 	}
-	// Lock the wallet before the subscription, in the order SubscribeFromWallet takes them.
-	if s.dialect != "sqlite3" {
-		var balance int64
-		if err := tx.QueryRowContext(ctx, s.rebind(`SELECT balance_micro FROM commercial_wallets WHERE user_id = ? FOR UPDATE`), d.userID).Scan(&balance); err != nil {
-			return 0, 0, 0, err
-		}
+	// Lock the wallet before the subscription, in the order subscribeTx takes them.
+	if err := s.lockWalletTx(ctx, tx, d.userID); err != nil {
+		return 0, 0, 0, err
 	}
 	remainingToCharge := d.retail
 

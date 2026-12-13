@@ -14,6 +14,19 @@ import (
 	"github.com/google/uuid"
 )
 
+// CheckPlanSwitch refuses with *PlanSwitchBlockedError an order for planID while userID holds another active plan:
+// paying for it could not switch plans. Fulfillment checks again; this only stops the order up front.
+func (s *Service) CheckPlanSwitch(ctx context.Context, userID int, planID int64) error {
+	sub, err := s.store.GetActiveSubscription(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if sub != nil && sub.PlanID != planID {
+		return &PlanSwitchBlockedError{Current: sub}
+	}
+	return nil
+}
+
 // SubscribePlanFromWallet atomically reserves the plan price against active in-flight API calls
 // before debiting the wallet in SQL, preventing concurrent in-flight + subscription double-spend.
 func (s *Service) SubscribePlanFromWallet(ctx context.Context, userID int, planID int64) (*UserSubscription, *Wallet, error) {

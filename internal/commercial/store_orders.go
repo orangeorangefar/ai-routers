@@ -216,37 +216,7 @@ func (s *Store) CompleteOrderPaid(ctx context.Context, orderNo, providerTradeNo 
 	}
 
 	if order.OrderType == OrderTypePlan && order.PlanID != nil {
-		// Query plan through tx (not s.db) to avoid SQLite MaxOpenConns(1) pool deadlock.
-		plan, err := s.getPlanQuery(ctx, tx, *order.PlanID)
-		if err != nil {
-			return nil, false, err
-		}
-		sub, err := s.activateSubscriptionTx(ctx, tx, order.UserID, plan, order.AmountMicro, rs, now)
-		if err != nil {
-			return nil, false, err
-		}
-		// Record topup total for revenue tracking without adding extra spendable wallet balance.
-		if _, err := tx.ExecContext(ctx, s.rebind(`
-			UPDATE commercial_wallets SET total_recharged_micro = total_recharged_micro + ?, updated_at = ?
-			WHERE user_id = ?
-		`), order.AmountMicro, now, order.UserID); err != nil {
-			return nil, false, err
-		}
-		w, err := s.getWalletTx(ctx, tx, order.UserID)
-		if err != nil {
-			return nil, false, err
-		}
-		if err := s.insertLedgerTx(ctx, tx, LedgerEntry{
-			UserID:            order.UserID,
-			EntryType:         LedgerTypePlanPurchase,
-			DeltaMicro:        0,
-			BalanceAfterMicro: w.BalanceMicro,
-			RetailChargeMicro: order.AmountMicro,
-			Currency:          order.Currency,
-			RefID:             order.OrderNo,
-			Note:              fmt.Sprintf("Paid order %s activated plan %s (sub #%d)", order.OrderNo, plan.Slug, sub.ID),
-			CreatedAt:         now,
-		}); err != nil {
+		if err := s.fulfillPlanOrderTx(ctx, tx, order, rs, now); err != nil {
 			return nil, false, err
 		}
 	} else {

@@ -154,6 +154,9 @@ func (s *Service) CreateOrder(ctx context.Context, userID int, input CreateOrder
 		if err != nil || !plan.Enabled {
 			return nil, ErrPlanUnavailable
 		}
+		if err := s.CheckPlanSwitch(ctx, userID, plan.ID); err != nil {
+			return nil, err
+		}
 		amountMicro = plan.PriceMicro
 		planID = &plan.ID
 		subject = fmt.Sprintf("%s - %s", rs.BrandName, plan.NameEn)

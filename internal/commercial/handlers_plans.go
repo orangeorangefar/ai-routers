@@ -1,17 +1,23 @@
-// 职责: 处理在售套餐列表与钱包订阅接口，以及管理员套餐增删改查与参数校验。
+// 职责: 处理在售套餐列表与钱包订阅（含续费、换套餐 409）接口，管理员套餐增删改查与参数校验，以及管理员查看、取消用户订阅。
 // 关联文件:
 //   internal/commercial/service_plans.go
 //   internal/commercial/store_plans.go
+//   internal/commercial/store_subscriptions.go
 //   internal/commercial/handlers.go
+// 注意事项:
+//   持有其他有效套餐时购买返回 409 plan_switch_blocked，不再静默作废旧套餐；下单接口复用同一响应。
+//   取消订阅默认不退款；prorated_refund 只按剩余整天数折算已付金额，不看已用额度。
 
 package commercial
 
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/samber/lo"
@@ -24,6 +30,8 @@ func (h *Handlers) registerPlanRoutes(u, m *gin.RouterGroup) {
 	m.POST("/plans", h.AdminCreatePlan)
 	m.PUT("/plans/:id", h.AdminUpdatePlan)
 	m.DELETE("/plans/:id", h.AdminDeletePlan)
+	m.GET("/wallets/:userId/subscription", h.AdminGetSubscription)
+	m.POST("/wallets/:userId/subscription/cancel", h.AdminCancelSubscription)
 }
 
 const (
@@ -64,6 +72,25 @@ func validatePlanInput(p *Plan) error {
 	return nil
 }
 
+// writePlanSwitchBlocked answers 409 plan_switch_blocked, with the plan held and when it ends, when err refuses a
+// plan purchase for another active plan; it reports whether it did.
+func writePlanSwitchBlocked(c *gin.Context, err error) bool {
+	var blocked *PlanSwitchBlockedError
+	if !errors.As(err, &blocked) {
+		return false
+	}
+	cur := blocked.Current
+	c.JSON(http.StatusConflict, gin.H{
+		"error": err.Error(),
+		"code":  "plan_switch_blocked",
+		"current_plan": gin.H{
+			"plan_id": cur.PlanID, "slug": cur.PlanSlug, "name_zh": cur.PlanNameZh, "name_en": cur.PlanNameEn,
+		},
+		"expires_at": cur.ExpiresAt,
+	})
+	return true
+}
+
 func writePlanSaveError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, ErrNotFound):
@@ -99,6 +126,9 @@ func (h *Handlers) SubscribePlanFromWallet(c *gin.Context) {
 		return
 	}
 	sub, wallet, err := h.svc.SubscribePlanFromWallet(c.Request.Context(), u.ID, planID)
+	if writePlanSwitchBlocked(c, err) {
+		return
+	}
 	if err != nil {
 		if errors.Is(err, ErrInsufficientBalance) {
 			c.JSON(http.StatusPaymentRequired, gin.H{"error": err.Error()})
@@ -202,4 +232,54 @@ func (h *Handlers) AdminDeletePlan(c *gin.Context) {
 	}
 	h.svc.Audit(c.Request.Context(), "plan.delete", "plan", strconv.FormatInt(id, 10), detail)
 	c.JSON(http.StatusOK, gin.H{"deleted": true})
+}
+
+// AdminGetSubscription shows a user's active subscription (null without one) and what cancelling it with a
+// pro-rata refund would pay back.
+func (h *Handlers) AdminGetSubscription(c *gin.Context) {
+	userID, ok := h.targetUser(c)
+	if !ok {
+		return
+	}
+	sub, err := h.svc.Store().GetActiveSubscription(c.Request.Context(), userID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	var refund int64
+	if sub != nil {
+		refund = sub.proratedRefund(time.Now().UTC())
+	}
+	c.JSON(http.StatusOK, gin.H{"subscription": sub, "prorated_refund_micro": refund})
+}
+
+// AdminCancelSubscription ends a user's active subscription now. prorated_refund pays the wallet back for the
+// whole days left; without it nothing is refunded.
+func (h *Handlers) AdminCancelSubscription(c *gin.Context) {
+	userID, ok := h.targetUser(c)
+	if !ok {
+		return
+	}
+	var req struct {
+		ProratedRefund bool `json:"prorated_refund"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	ctx := c.Request.Context()
+	sub, refund, wallet, err := h.svc.Store().CancelSubscription(ctx, userID, req.ProratedRefund)
+	if errors.Is(err, ErrNotFound) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "the user has no active subscription"})
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	h.svc.Audit(ctx, "subscription.cancel", "user", strconv.Itoa(userID), gin.H{
+		"subscription_id": sub.ID, "plan_slug": sub.PlanSlug, "expires_at": sub.ExpiresAt,
+		"prorated_refund": req.ProratedRefund, "refund_micro": refund,
+	})
+	c.JSON(http.StatusOK, gin.H{"subscription": sub, "refund_micro": refund, "wallet": wallet})
 }

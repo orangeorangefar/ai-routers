@@ -69,6 +69,9 @@ func (h *Handlers) CreateOrder(c *gin.Context) {
 		return
 	}
 	ord, err := h.svc.CreateOrder(c.Request.Context(), u.ID, req, requestOrigin(c), c.ClientIP())
+	if writePlanSwitchBlocked(c, err) {
+		return
+	}
 	if err != nil {
 		status := http.StatusBadRequest
 		if errors.Is(err, ErrProviderDisabled) {

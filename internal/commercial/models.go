@@ -20,6 +20,7 @@ const (
 	LedgerTypePlanPurchase = "plan_purchase"
 	LedgerTypeAdminAdjust  = "admin_adjust"
 	LedgerTypeRefund       = "refund"
+	LedgerTypePlanRefund   = "plan_refund" // pro-rata refund of a cancelled plan to the wallet
 
 	OrderTypeTopup = "topup"
 	OrderTypePlan  = "plan"
@@ -216,6 +217,8 @@ type UserSubscription struct {
 	PeriodDays        int   `json:"period_days"`        // days one purchase lasts
 	PeriodQuotaMicro  int64 `json:"period_quota_micro"` // quota for the whole subscription; monthly_quota_micro restates it
 	SellMultiplierPPM int64 `json:"-"`                  // sell multiplier ×1e6 the plan spends quota at; 0: the current one
+
+	Renewed bool `json:"renewed,omitempty"` // set on the purchase that renewed this subscription; not stored
 }
 
 // Order represents a recharge or plan-purchase payment order.

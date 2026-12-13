@@ -129,8 +129,8 @@ func (h *Handlers) AdminDeleteCallPrice(c *gin.Context) {
 // maxDailySpendCapMicro bounds a user's own daily spend cap: 1,000,000 USD, the wallet adjustment limit.
 const maxDailySpendCapMicro = 1_000_000_000_000
 
-// dailySpendCapUser is the existing user a daily spend cap route names; otherwise it writes the error response.
-func (h *Handlers) dailySpendCapUser(c *gin.Context) (int, bool) {
+// targetUser is the existing user a /wallets/:userId route names; otherwise it writes the error response.
+func (h *Handlers) targetUser(c *gin.Context) (int, bool) {
 	userID, err := strconv.Atoi(c.Param("userId"))
 	if err != nil || userID <= 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid userId"})
@@ -158,14 +158,14 @@ func (h *Handlers) writeDailySpendCap(c *gin.Context, userID int) {
 }
 
 func (h *Handlers) AdminGetDailySpendCap(c *gin.Context) {
-	if userID, ok := h.dailySpendCapUser(c); ok {
+	if userID, ok := h.targetUser(c); ok {
 		h.writeDailySpendCap(c, userID)
 	}
 }
 
 // AdminSetDailySpendCap sets the user's own cap; 0 lifts the default cap for them.
 func (h *Handlers) AdminSetDailySpendCap(c *gin.Context) {
-	userID, ok := h.dailySpendCapUser(c)
+	userID, ok := h.targetUser(c)
 	if !ok {
 		return
 	}
@@ -185,7 +185,7 @@ func (h *Handlers) AdminSetDailySpendCap(c *gin.Context) {
 
 // AdminClearDailySpendCap removes the user's own cap, so the default applies.
 func (h *Handlers) AdminClearDailySpendCap(c *gin.Context) {
-	if userID, ok := h.dailySpendCapUser(c); ok {
+	if userID, ok := h.targetUser(c); ok {
 		h.setDailySpendCap(c, userID, nil, "wallet.clear_daily_spend_cap")
 	}
 }
