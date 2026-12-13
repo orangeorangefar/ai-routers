@@ -26,6 +26,8 @@ func provideCostVisibility(cfg Config) func(context.Context) bool {
 
 // HideUpstreamCost reports whether the caller must not see upstream cost. Channel prices and
 // dashboards already show it to holders of read_channels or read_dashboard, so only they keep it.
+// The same callers are also refused where filters that test cost or reach other projects' records
+// through shared channels and data storages (costmask.ErrHiddenFilter).
 func HideUpstreamCost(ctx context.Context) bool {
 	return !authz.HasScope(ctx, scopes.ScopeReadChannels) && !authz.HasScope(ctx, scopes.ScopeReadDashboard)
 }
