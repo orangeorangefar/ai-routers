@@ -1,24 +1,21 @@
 // 职责: 实现网关 API (含 Playground/Realtime/Codex) 前置余额准入、套餐模型白名单检查、在途原子预扣中间件，以及 UsageLog 落库后的精准实扣与毛利结算钩子。
 // 关联文件:
+//   internal/commercial/billing_reserve.go
+//   internal/commercial/pricing.go
 //   internal/commercial/reservation.go
 //   internal/commercial/store_settlement.go
-//   internal/commercial/alert.go
-//   internal/server/routes.go
 //   internal/server/biz/usage_log.go
 // 注意事项:
 //   GET /models 与只读元数据接口不拦截计费；Realtime 与 WebSocket 升级请求始终计费且在连接关闭时释放预扣槽位。
+//   预扣额按模型价格估算（billing_reserve.go），同一用户的在途请求数受 max_inflight_per_user 限制，超限返回 429。
 //   无论请求正常完成、上游失败还是流式中断，defer 与结算钩子通过 atomic.Bool 并发安全、幂等地释放预扣槽位。
 
 package commercial
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -103,67 +100,6 @@ func computeReserveMicro(baseReserve int64, r *http.Request) int64 {
 		mult = 5
 	}
 	return baseReserve * mult
-}
-
-type restoredReadCloser struct {
-	io.Reader
-	io.Closer
-}
-
-var modelFieldPattern = regexp.MustCompile(`"model"\s*:\s*"([^"]+)"`)
-
-// peekRequestedModel extracts the target model ID without consuming the HTTP request body.
-// Called ONLY when the user has an active subscription with a non-empty AllowedModels whitelist.
-func peekRequestedModel(c *gin.Context) string {
-	if c == nil || c.Request == nil {
-		return ""
-	}
-	// 1. Realtime / query-param model (?model=gpt-4o-realtime-preview).
-	if m := strings.TrimSpace(c.Query("model")); m != "" {
-		return m
-	}
-	// 2. Gemini path format: /gemini/v1beta/models/<model>:<action> or /v1beta/models/<model>:<action>.
-	p := c.Request.URL.Path
-	if idx := strings.Index(p, "/models/"); idx >= 0 {
-		rest := p[idx+len("/models/"):]
-		if colon := strings.IndexByte(rest, ':'); colon > 0 {
-			return strings.TrimSpace(rest[:colon])
-		}
-		if slash := strings.IndexByte(rest, '/'); slash > 0 {
-			return strings.TrimSpace(rest[:slash])
-		}
-		if rest != "" {
-			return strings.TrimSpace(rest)
-		}
-	}
-	// 3. JSON body prefix peek (max 64KB buffered, seamlessly stitched back with io.MultiReader).
-	ct := strings.ToLower(c.GetHeader("Content-Type"))
-	if c.Request.Body == nil || (!strings.Contains(ct, "application/json") && ct != "") {
-		return ""
-	}
-	const maxPeek = 128 * 1024
-	origBody := c.Request.Body
-	prefix, err := io.ReadAll(io.LimitReader(origBody, maxPeek))
-	if len(prefix) > 0 {
-		c.Request.Body = &restoredReadCloser{
-			Reader: io.MultiReader(bytes.NewReader(prefix), origBody),
-			Closer: origBody,
-		}
-	}
-	if err != nil || len(prefix) == 0 {
-		return ""
-	}
-	var payload struct {
-		Model string `json:"model"`
-	}
-	if json.Unmarshal(prefix, &payload) == nil && strings.TrimSpace(payload.Model) != "" {
-		return strings.TrimSpace(payload.Model)
-	}
-	// Fallback regex if request body was larger than 64KB and prefix JSON was truncated.
-	if match := modelFieldPattern.FindSubmatch(prefix); len(match) == 2 {
-		return strings.TrimSpace(string(match[1]))
-	}
-	return ""
 }
 
 // PlaygroundChannelGuardMiddleware restricts Playground channel overrides (channel_id / X-Channel-ID)
@@ -332,6 +268,12 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 			return
 		}
 
+		breq, err := inspectBillingRequest(c)
+		if err != nil {
+			abortBilling(c, http.StatusBadRequest, "invalid_request_error", "invalid_request_body", "Failed to read the request body.")
+			return
+		}
+
 		// Check active subscription quota & model whitelist (fail-closed when AllowedModels is set and model cannot be parsed).
 		sub, err := svc.Store().GetActiveSubscription(ctx, userID)
 		if err != nil {
@@ -339,14 +281,19 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 		}
 		subRemain := SubscriptionRemainingMicro(sub)
 		if subRemain > 0 && sub != nil && len(sub.AllowedModels) > 0 {
-			reqModel := peekRequestedModel(c)
-			if reqModel == "" || !PlanAllowsModel(sub.AllowedModels, reqModel) {
+			if breq.model == "" || !PlanAllowsModel(sub.AllowedModels, breq.model) {
 				subRemain = 0
 			}
 		}
 		effectiveAvailable := wallet.BalanceMicro + subRemain
 
-		reserveMicro := computeReserveMicro(rs.MinReserveMicroUSD, c.Request)
+		quote, err := svc.quoteReserveMicro(ctx, breq, currency, rs)
+		if err != nil {
+			log.Error(ctx, "commercial billing price the request failed; failing closed", log.Cause(err))
+			abortBillingUnavailable(c)
+			return
+		}
+		reserveMicro := max(quote, computeReserveMicro(rs.MinReserveMicroUSD, c.Request))
 		ttl := svc.cfg.InflightTTL
 		if ttl <= 0 {
 			ttl = 5 * time.Minute
@@ -357,7 +304,13 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 		}
 
 		reqID := uuid.NewString()
-		allowed, activeInflight, err := svc.Reservations().Reserve(ctx, userID, reqID, reserveMicro, effectiveAvailable, ttl)
+		allowed, activeInflight, err := svc.Reservations().ReserveCapped(ctx, userID, reqID, reserveMicro, effectiveAvailable, rs.maxInflightOrDefault(), ttl)
+		if errors.Is(err, ErrTooManyInflight) {
+			c.Header("Retry-After", "1")
+			abortBilling(c, http.StatusTooManyRequests, "rate_limit_error", "too_many_inflight",
+				"Too many concurrent requests for this account. Retry after a running request finishes.")
+			return
+		}
 		if err != nil {
 			// Fail-open with warning if Redis has a transient hiccup, but still check raw balance.
 			log.Warn(ctx, "commercial inflight reserve error, falling back to direct balance check", log.Cause(err))
@@ -374,6 +327,7 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 				log.Int64("balance_micro", wallet.BalanceMicro),
 				log.Int64("sub_remain_micro", subRemain),
 				log.Int64("inflight_micro", activeInflight),
+				log.Int64("reserve_micro", reserveMicro),
 			)
 			abortInsufficientBalance(c)
 			return
@@ -498,11 +452,8 @@ func (s *Service) HandleUsageLogRecorded(ctx context.Context, ul *ent.UsageLog) 
 	}
 
 	retailMicro := ApplyMultiplier(upstreamMicro, sellMultiplier(rs))
-	if retailMicro == 0 && ul.TotalTokens > 0 && rs.FallbackPer1KMicroUSD > 0 {
-		retailMicro = (ul.TotalTokens * rs.FallbackPer1KMicroUSD) / 1000
-		if retailMicro < 1 {
-			retailMicro = 1
-		}
+	if retailMicro == 0 {
+		retailMicro = fallbackRetailMicro(ul.TotalTokens, rs.FallbackPer1KMicroUSD)
 	}
 
 	settlement := UsageSettlement{

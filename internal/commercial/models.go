@@ -97,6 +97,8 @@ type RuntimeSettings struct {
 
 	// Work-stream regions: each stream appends only under its own heading.
 	// billing
+	DefaultMaxOutputTokens int64 `json:"default_max_output_tokens"` // output cap the reserve assumes when a request sets none; 0: 4096
+	MaxInflightPerUser     int   `json:"max_inflight_per_user"`     // concurrent metered requests per user; 0: 8
 
 	// payments
 

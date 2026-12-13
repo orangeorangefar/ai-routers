@@ -257,6 +257,8 @@ func (s *Service) UpdateSettings(ctx context.Context, incoming RuntimeSettings) 
 
 	// Work-stream regions: each stream appends only under its own heading.
 	// billing
+	incoming.DefaultMaxOutputTokens = max(incoming.DefaultMaxOutputTokens, 0)
+	incoming.MaxInflightPerUser = max(incoming.MaxInflightPerUser, 0)
 
 	// payments
 

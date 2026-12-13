@@ -138,6 +138,15 @@ func (s *Service) usageCostMicro(ctx context.Context, ul *ent.UsageLog, cnyPerUS
 	return micro, err == nil, err
 }
 
+// fallbackRetailMicro is the retail charge for tokens of usage that has no price: per1K micro-USD per 1K tokens,
+// at least 1 micro-USD.
+func fallbackRetailMicro(tokens, per1K int64) int64 {
+	if tokens <= 0 || per1K <= 0 {
+		return 0
+	}
+	return max(tokens*per1K/1000, 1)
+}
+
 // sellMultiplier is the retail multiplier applied to upstream cost.
 func sellMultiplier(rs *RuntimeSettings) float64 {
 	if rs.SellPriceMultiplier > 0 {
