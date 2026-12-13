@@ -9,6 +9,7 @@
 //   upstream_cost_unknown=true 的行按兜底费率收费，upstream_cost_micro 记 0 但含义是“未知”，统计成本和毛利时要区分。
 //   钱包扣款没有下限：用量已经发生，余额可以变负，由准入拦住后续请求。
 //   PostgreSQL 用 FOR UPDATE OF s、MySQL 用 FOR UPDATE 锁订阅行；SQLite 依赖商业连接池单连接串行化。
+//   套餐白名单按 RequestModel（用户请求的模型，经 API Key 映射后）判断，不用渠道映射后的 ModelID，与准入同口径。
 
 package commercial
 
@@ -59,7 +60,7 @@ func (s *Store) SettleUsage(ctx context.Context, st UsageSettlement) (*UsageSett
 	var subDeducted, walletDeducted int64
 	remainingToCharge := st.RetailChargeMicro
 
-	// 1. Deduct from active subscription quota first (only when model matches plan's AllowedModels).
+	// 1. Deduct from active subscription quota first, when its whitelist covers the requested model.
 	if remainingToCharge > 0 {
 		var (
 			subID            int64
@@ -87,7 +88,7 @@ func (s *Store) SettleUsage(ctx context.Context, st UsageSettlement) (*UsageSett
 		if err == nil {
 			var allowedModels []string
 			_ = json.Unmarshal([]byte(allowedModelsRaw), &allowedModels)
-			if PlanAllowsModel(allowedModels, st.ModelID) {
+			if PlanAllowsModel(allowedModels, st.RequestModel) {
 				wasReset := false
 				if !dailyResetAt.After(now) {
 					dailyUsed = 0

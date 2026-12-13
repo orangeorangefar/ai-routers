@@ -268,6 +268,7 @@ type UsageSettlement struct {
 	ProfitMicro         int64     `json:"profit_micro"`
 	UpstreamCostUnknown bool      `json:"upstream_cost_unknown"` // no price: charged the fallback rate, upstream cost not 0 but unknown
 	BalanceAfterMicro   int64     `json:"-"`                     // wallet balance after this settlement debited it; not stored
+	RequestModel        string    `json:"-"`                     // model the user requested (after API key mapping): plan whitelists check it; not stored
 	CreatedAt           time.Time `json:"created_at"`
 }
 
@@ -340,17 +341,15 @@ type ProfitOverview struct {
 	TopModels           []ModelProfitSummary `json:"top_models"`
 }
 
-// PlanAllowsModel returns true if the plan's allowed_models whitelist permits modelID.
-// An empty list (or containing "*") allows all models. Prefix wildcards like "deepseek-*" are supported.
+// PlanAllowsModel returns true if the plan's allowed_models whitelist permits modelID, the model the user
+// requested after their API key's model mapping; admission and settlement both check that name.
+// An empty list (or containing "*") allows all models, an unknown ("") one included; a whitelist does not
+// cover an unknown model. Prefix wildcards like "deepseek-*" are supported.
 func PlanAllowsModel(allowed []string, modelID string) bool {
 	if len(allowed) == 0 {
 		return true
 	}
 	target := strings.ToLower(strings.TrimSpace(modelID))
-	if target == "" {
-		// Cannot determine target model upfront; allow admission and enforce exact model at settlement.
-		return true
-	}
 	for _, pat := range allowed {
 		p := strings.ToLower(strings.TrimSpace(pat))
 		if p == "" {

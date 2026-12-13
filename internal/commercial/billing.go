@@ -10,6 +10,7 @@
 //   预扣额按模型价格估算（billing_reserve.go），同一用户的在途请求数受 max_inflight_per_user 限制，超限返回 429。
 //   无论请求正常完成、上游失败还是流式中断，defer 与结算钩子通过 atomic.Bool 并发安全、幂等地释放预扣槽位。
 //   准入依赖（设置、计费用户、钱包、取价、预扣存储）出错一律 503，不放行未计量的请求；结算时查不到付款人只告警，不猜。
+//   取价与套餐白名单都按用户请求的模型经 API Key 映射后的名字（即路由用的模型），结算沿用同一个名字，不用渠道映射后的 ModelID。
 
 package commercial
 
@@ -30,7 +31,9 @@ import (
 	"github.com/looplj/axonhub/internal/contexts"
 	"github.com/looplj/axonhub/internal/ent"
 	"github.com/looplj/axonhub/internal/ent/apikey"
+	"github.com/looplj/axonhub/internal/ent/request"
 	"github.com/looplj/axonhub/internal/log"
+	"github.com/looplj/axonhub/internal/server/orchestrator"
 )
 
 type billingCtxKey struct{}
@@ -39,6 +42,7 @@ type inflightBillingState struct {
 	userID         int
 	isOwner        bool
 	requestID      string
+	model          string // requested model after the API key's model mapping; "" when unknown
 	keepUntilClose bool
 	cancel         context.CancelFunc
 	released       atomic.Bool
@@ -220,7 +224,8 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 			userID  int
 			isOwner bool
 		)
-		if apiKey, ok := contexts.GetAPIKey(ctx); ok && apiKey != nil {
+		apiKey, _ := contexts.GetAPIKey(ctx)
+		if apiKey != nil {
 			if apiKey.Type == apikey.TypeNoauth {
 				c.Next()
 				return
@@ -278,17 +283,19 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 			abortBilling(c, http.StatusBadRequest, "invalid_request_error", "invalid_request_body", "Failed to read the request body.")
 			return
 		}
+		if breq.model != "" {
+			// Price and check the plan whitelist against what the gateway routes: the API key's model mapping applied.
+			breq.model = orchestrator.NewModelMapper().MapModel(ctx, apiKey, breq.model)
+		}
 
-		// Check active subscription quota & model whitelist (fail-closed when AllowedModels is set and model cannot be parsed).
+		// A plan pays only for models its whitelist covers; a whitelist does not cover an unknown model.
 		sub, err := svc.Store().GetActiveSubscription(ctx, userID)
 		if err != nil {
 			log.Warn(ctx, "commercial billing load subscription failed", log.Cause(err))
 		}
 		subRemain := SubscriptionRemainingMicro(sub)
-		if subRemain > 0 && sub != nil && len(sub.AllowedModels) > 0 {
-			if breq.model == "" || !PlanAllowsModel(sub.AllowedModels, breq.model) {
-				subRemain = 0
-			}
+		if sub != nil && !PlanAllowsModel(sub.AllowedModels, breq.model) {
+			subRemain = 0
 		}
 		effectiveAvailable := wallet.BalanceMicro + subRemain
 
@@ -350,6 +357,7 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 			userID:         userID,
 			isOwner:        isOwner,
 			requestID:      reqID,
+			model:          breq.model,
 			keepUntilClose: keepUntilClose,
 			cancel:         wsCancel,
 		}
@@ -456,6 +464,13 @@ func (s *Service) HandleUsageLogRecorded(ctx context.Context, ul *ent.UsageLog) 
 		return
 	}
 
+	requestModel, err := s.requestModel(ctx, state, ul)
+	if err != nil {
+		s.alerter.Notify(ctx, "settlement_failed", "request_model",
+			map[string]any{"usage_log_id": ul.ID, "user_id": userID, "error": err.Error()})
+		return
+	}
+
 	upstreamMicro, priced, err := s.usageCostMicro(ctx, ul, rs.CNYPerUSD)
 	if err != nil {
 		payload := map[string]any{"usage_log_id": ul.ID, "user_id": userID, "error": err.Error()}
@@ -485,6 +500,7 @@ func (s *Service) HandleUsageLogRecorded(ctx context.Context, ul *ent.UsageLog) 
 		CachedTokens:      ul.PromptCachedTokens,
 		UpstreamCostMicro: upstreamMicro,
 		RetailChargeMicro: retailMicro,
+		RequestModel:      requestModel,
 	}
 	settlement.UpstreamCostUnknown = !priced
 
@@ -516,7 +532,7 @@ func (s *Service) HandleUsageLogRecorded(ctx context.Context, ul *ent.UsageLog) 
 		if w, wErr := s.store.GetWallet(settleCtx, userID); wErr == nil && w != nil {
 			sub, _ := s.store.GetActiveSubscription(settleCtx, userID)
 			subRemain := SubscriptionRemainingMicro(sub)
-			if subRemain > 0 && sub != nil && len(sub.AllowedModels) > 0 && !PlanAllowsModel(sub.AllowedModels, ul.ModelID) {
+			if sub != nil && !PlanAllowsModel(sub.AllowedModels, requestModel) {
 				subRemain = 0
 			}
 			if w.BalanceMicro+subRemain <= 0 {
@@ -533,4 +549,26 @@ func (s *Service) HandleUsageLogRecorded(ctx context.Context, ul *ent.UsageLog) 
 	if state != nil && !state.keepUntilClose && state.released.CompareAndSwap(false, true) {
 		_ = s.reservations.Release(settleCtx, state.userID, state.requestID)
 	}
+}
+
+// requestModel is the model the user requested, after their API key's model mapping: what plan whitelists are
+// checked against at admission, rather than the model a channel mapped it to (ul.ModelID). It comes from the
+// admission state, else from the request record; "" when neither knows it.
+func (s *Service) requestModel(ctx context.Context, state *inflightBillingState, ul *ent.UsageLog) (string, error) {
+	if state != nil && state.model != "" {
+		return state.model, nil
+	}
+	if ul.RequestID <= 0 || s.entClient == nil {
+		return "", nil
+	}
+	req, err := authz.RunWithSystemBypass(ctx, "commercial-request-model", func(bctx context.Context) (*ent.Request, error) {
+		return s.entClient.Request.Query().Where(request.ID(ul.RequestID)).Select(request.FieldModelID).Only(bctx)
+	})
+	if ent.IsNotFound(err) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return req.ModelID, nil
 }

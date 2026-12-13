@@ -617,6 +617,7 @@ func TestAdversarial_PlanAllowedModelsWhitelist(t *testing.T) {
 		UsageLogID:        40101,
 		UserID:            401,
 		ModelID:           "claude-opus-4",
+		RequestModel:      "claude-opus-4",
 		UpstreamCostMicro: 200_000,
 		RetailChargeMicro: 300_000,
 	})
@@ -628,6 +629,7 @@ func TestAdversarial_PlanAllowedModelsWhitelist(t *testing.T) {
 		UsageLogID:        40102,
 		UserID:            401,
 		ModelID:           "deepseek-reasoner",
+		RequestModel:      "deepseek-reasoner",
 		UpstreamCostMicro: 100_000,
 		RetailChargeMicro: 150_000,
 	})
