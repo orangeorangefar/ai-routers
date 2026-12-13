@@ -9,7 +9,7 @@
 //   commercial_request_charges.charge_key 唯一，一个请求最多一行：有 AxonHub 请求 ID 时用 req:<id>，没有时用中间件的关联 ID corr:<uuid>。
 //   扣费沿用 deductTx（先套餐后钱包，钱包无下限）；账变 entry_type 仍是 usage，ref_id 为 <kind>:<charge_key>。
 //   加锁顺序是 request_charges 行 → 钱包 → 订阅，与结算一致：先插入或锁住扣费行，再调用 deductTx，避免 MySQL 间隙锁死锁。
-//   估算行 pending → charged | void；被真实 usage 结算取代后 usage_log_id 记那条 usage_log，pending 的估算额计入准入时的在途占用。
+//   估算行 pending → charged | void；被真实 usage 结算取代后 usage_log_id 记那条 usage_log，pending 的估算额计入准入时的在途占用（dailyUsage）。
 //   按次价格 price_micro 就是零售价（不再乘零售倍率），model 按网关路由用的模型名（经 API Key 映射后）精确匹配。
 //   这张表里的收入不在 commercial_usage_settlements 里，统计收入和毛利时两张表要一起算（usage_log_id > 0 的估算行已被结算取代，不计）。
 
@@ -69,6 +69,7 @@ type RequestCharge struct {
 	SubscriptionID      int64 // the subscription SubDeductedMicro came from
 	UsageLogID          int   // the usage log whose settlement replaced this estimate
 	BalanceAfterMicro   int64
+	SpendDay            string // quota-time-zone day the charge counts toward daily spend caps on; "": not counted
 }
 
 func migrateModelCallPrices(ctx context.Context, tx *sql.Tx, d dialect) error {
@@ -308,7 +309,7 @@ func (s *Store) insertChargeTx(ctx context.Context, tx *sql.Tx, c *RequestCharge
 
 // deductChargeTx deducts the charge c from the plan and wallet, and records what each paid on its row.
 func (s *Store) deductChargeTx(ctx context.Context, tx *sql.Tx, c *RequestCharge, now time.Time) (err error) {
-	if c.SubDeductedMicro, c.WalletDeductedMicro, c.SubscriptionID, err = s.deductTx(ctx, tx, c.UserID, c.ModelID, c.RetailChargeMicro, now); err != nil {
+	if c.SubDeductedMicro, c.WalletDeductedMicro, c.SubscriptionID, err = s.deductTx(ctx, tx, c.UserID, c.ModelID, c.RetailChargeMicro, c.SpendDay, now); err != nil {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, s.rebind(`
@@ -405,18 +406,9 @@ func (s *Store) InsertPendingEstimate(ctx context.Context, c RequestCharge, dueA
 	return id, true, tx.Commit()
 }
 
-// PendingEstimateMicro is the total of userID's estimates waiting for their grace period: admission holds it like
-// an in-flight reservation.
-func (s *Store) PendingEstimateMicro(ctx context.Context, userID int) (int64, error) {
-	var sum int64
-	err := s.db.QueryRowContext(ctx, s.rebind(`SELECT COALESCE(SUM(retail_charge_micro), 0) FROM commercial_request_charges WHERE user_id = ? AND status = ?`),
-		userID, chargeStatusPending).Scan(&sum)
-	return sum, err
-}
-
-// ChargeDueEstimate charges the pending estimate id, or voids it when its request's usage settled after all.
-// charged is false when it was not pending any more or got voided.
-func (s *Store) ChargeDueEstimate(ctx context.Context, id int64) (res *RequestCharge, charged bool, err error) {
+// ChargeDueEstimate charges the pending estimate id toward the spend of day, or voids it when its request's usage
+// settled after all. charged is false when it was not pending any more or got voided.
+func (s *Store) ChargeDueEstimate(ctx context.Context, id int64, day string) (res *RequestCharge, charged bool, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, false, err
@@ -445,6 +437,7 @@ func (s *Store) ChargeDueEstimate(ctx context.Context, id int64) (res *RequestCh
 		}
 	}
 
+	c.SpendDay = day
 	if err := s.deductChargeTx(ctx, tx, c, now); err != nil {
 		return nil, false, err
 	}
@@ -459,8 +452,9 @@ func (s *Store) ChargeDueEstimate(ctx context.Context, id int64) (res *RequestCh
 }
 
 // supersedeEstimateTx lets the settlement of usage log usageLogID replace estimate c of the same request: a pending
-// estimate is voided, a charged one refunded to where it was paid from, so the settlement charges the actual cost.
-func (s *Store) supersedeEstimateTx(ctx context.Context, tx *sql.Tx, c *RequestCharge, usageLogID int, now time.Time) error {
+// estimate is voided, a charged one refunded to where it was paid from and taken off the spend of day, so the
+// settlement charges the actual cost.
+func (s *Store) supersedeEstimateTx(ctx context.Context, tx *sql.Tx, c *RequestCharge, usageLogID int, day string, now time.Time) error {
 	status := c.Status
 	if status == chargeStatusPending {
 		status = chargeStatusVoid
@@ -492,7 +486,7 @@ func (s *Store) supersedeEstimateTx(ctx context.Context, tx *sql.Tx, c *RequestC
 			return err
 		}
 	}
-	return nil
+	return s.addDailySpendTx(ctx, tx, c.UserID, day, -(c.SubDeductedMicro + c.WalletDeductedMicro), now)
 }
 
 // microUSD formats micro-USD for ledger notes.

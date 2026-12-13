@@ -259,6 +259,14 @@ func (s *Service) UpdateSettings(ctx context.Context, incoming RuntimeSettings) 
 	// billing
 	incoming.DefaultMaxOutputTokens = max(incoming.DefaultMaxOutputTokens, 0)
 	incoming.MaxInflightPerUser = max(incoming.MaxInflightPerUser, 0)
+	if incoming.QuotaTimezone = strings.TrimSpace(incoming.QuotaTimezone); incoming.QuotaTimezone != "" { // "": Asia/Shanghai
+		if _, err := time.LoadLocation(incoming.QuotaTimezone); err != nil || strings.EqualFold(incoming.QuotaTimezone, "Local") {
+			return nil, fmt.Errorf("%w: quota_timezone must be an IANA time zone such as Asia/Shanghai", ErrInvalidInput)
+		}
+	}
+	if incoming.DefaultDailySpendCapMicro < 0 || incoming.DefaultRPMPerUser < 0 {
+		return nil, fmt.Errorf("%w: default_daily_spend_cap_micro and default_rpm_per_user must not be negative", ErrInvalidInput)
+	}
 
 	// payments
 

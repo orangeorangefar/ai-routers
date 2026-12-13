@@ -100,6 +100,12 @@ type RuntimeSettings struct {
 	DefaultMaxOutputTokens int64 `json:"default_max_output_tokens"` // output cap the reserve assumes when a request sets none; 0: 4096
 	MaxInflightPerUser     int   `json:"max_inflight_per_user"`     // concurrent metered requests per user; 0: 8
 	AllowUnpricedModels    bool  `json:"allow_unpriced_models"`     // admit models some route has no price for, charged the fallback rate
+	// QuotaTimezone is the IANA time zone daily limits count days in; "": Asia/Shanghai.
+	QuotaTimezone string `json:"quota_timezone"`
+	// DefaultDailySpendCapMicro caps what a user is charged per day unless their wallet sets its own cap; 0: no cap.
+	DefaultDailySpendCapMicro int64 `json:"default_daily_spend_cap_micro"`
+	// DefaultRPMPerUser limits each user's metered requests per minute; 0: no limit.
+	DefaultRPMPerUser int `json:"default_rpm_per_user"`
 
 	// payments
 
@@ -269,6 +275,7 @@ type UsageSettlement struct {
 	UpstreamCostUnknown bool      `json:"upstream_cost_unknown"` // no price: charged the fallback rate, upstream cost not 0 but unknown
 	BalanceAfterMicro   int64     `json:"-"`                     // wallet balance after this settlement debited it; not stored
 	RequestModel        string    `json:"-"`                     // model the user requested (after API key mapping): plan whitelists check it; not stored
+	SpendDay            string    `json:"-"`                     // quota-time-zone day the charge counts toward daily spend caps on; "": not counted
 	CreatedAt           time.Time `json:"created_at"`
 }
 

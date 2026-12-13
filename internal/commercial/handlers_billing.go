@@ -1,6 +1,7 @@
-// 职责: 计费线的 Owner 管理接口：按次价格的增删改查。
+// 职责: 计费线的 Owner 管理接口：按次价格的增删改查，以及设置或清除单个用户的每日消费上限。
 // 关联文件:
 //   internal/commercial/store_charges.go
+//   internal/commercial/billing_limits.go
 //   internal/commercial/handlers.go
 //   internal/commercial/service_audit.go
 
@@ -20,6 +21,9 @@ func (h *Handlers) registerBillingRoutes(_, m *gin.RouterGroup) {
 	m.POST("/call-prices", h.AdminCreateCallPrice)
 	m.PUT("/call-prices/:id", h.AdminUpdateCallPrice)
 	m.DELETE("/call-prices/:id", h.AdminDeleteCallPrice)
+	m.GET("/wallets/:userId/daily-spend-cap", h.AdminGetDailySpendCap)
+	m.PUT("/wallets/:userId/daily-spend-cap", h.AdminSetDailySpendCap)
+	m.DELETE("/wallets/:userId/daily-spend-cap", h.AdminClearDailySpendCap)
 }
 
 // callPriceInput is the body of create and update; enabled left out means true on create and unchanged on update.
@@ -120,4 +124,83 @@ func (h *Handlers) AdminDeleteCallPrice(c *gin.Context) {
 	h.svc.Audit(c.Request.Context(), "call_price.delete", "call_price", strconv.FormatInt(id, 10),
 		gin.H{"model": before.Model, "price_micro": before.PriceMicro})
 	c.JSON(http.StatusOK, gin.H{"deleted": true})
+}
+
+// maxDailySpendCapMicro bounds a user's own daily spend cap: 1,000,000 USD, the wallet adjustment limit.
+const maxDailySpendCapMicro = 1_000_000_000_000
+
+// dailySpendCapUser is the existing user a daily spend cap route names; otherwise it writes the error response.
+func (h *Handlers) dailySpendCapUser(c *gin.Context) (int, bool) {
+	userID, err := strconv.Atoi(c.Param("userId"))
+	if err != nil || userID <= 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid userId"})
+		return 0, false
+	}
+	exists, err := h.svc.UserExists(c.Request.Context(), userID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return 0, false
+	}
+	if !exists {
+		c.JSON(http.StatusNotFound, gin.H{"error": "target user not found"})
+		return 0, false
+	}
+	return userID, true
+}
+
+func (h *Handlers) writeDailySpendCap(c *gin.Context, userID int) {
+	dc, err := h.svc.DailySpendCap(c.Request.Context(), userID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, dc)
+}
+
+func (h *Handlers) AdminGetDailySpendCap(c *gin.Context) {
+	if userID, ok := h.dailySpendCapUser(c); ok {
+		h.writeDailySpendCap(c, userID)
+	}
+}
+
+// AdminSetDailySpendCap sets the user's own cap; 0 lifts the default cap for them.
+func (h *Handlers) AdminSetDailySpendCap(c *gin.Context) {
+	userID, ok := h.dailySpendCapUser(c)
+	if !ok {
+		return
+	}
+	var in struct {
+		DailySpendCapMicro *int64 `json:"daily_spend_cap_micro"`
+	}
+	if err := c.ShouldBindJSON(&in); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if in.DailySpendCapMicro == nil || *in.DailySpendCapMicro < 0 || *in.DailySpendCapMicro > maxDailySpendCapMicro {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "daily_spend_cap_micro must be between 0 (no cap) and 1000000000000"})
+		return
+	}
+	h.setDailySpendCap(c, userID, in.DailySpendCapMicro, "wallet.set_daily_spend_cap")
+}
+
+// AdminClearDailySpendCap removes the user's own cap, so the default applies.
+func (h *Handlers) AdminClearDailySpendCap(c *gin.Context) {
+	if userID, ok := h.dailySpendCapUser(c); ok {
+		h.setDailySpendCap(c, userID, nil, "wallet.clear_daily_spend_cap")
+	}
+}
+
+func (h *Handlers) setDailySpendCap(c *gin.Context, userID int, capMicro *int64, action string) {
+	ctx := c.Request.Context()
+	before, err := h.svc.Store().dailyUsage(ctx, userID, "")
+	if err == nil {
+		err = h.svc.Store().SetDailySpendCap(ctx, userID, capMicro)
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	h.svc.Audit(ctx, action, "user", strconv.Itoa(userID),
+		gin.H{"daily_spend_cap_micro": capMicro, "previous_daily_spend_cap_micro": before.capOverride})
+	h.writeDailySpendCap(c, userID)
 }

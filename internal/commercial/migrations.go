@@ -40,6 +40,8 @@ var migrations = []migration{
 	{ID: "20261213_billing_0003_request_charges", Up: migrateRequestCharges},
 	{ID: "20261213_billing_0004_settlement_request_index", Up: migrateSettlementRequestIndex},
 	{ID: "20261213_billing_0005_job_state", Up: migrateJobState},
+	{ID: "20261213_billing_0006_daily_spend", Up: migrateDailySpend},
+	{ID: "20261213_billing_0007_wallet_daily_spend_cap", Up: migrateWalletDailySpendCap},
 
 	// payments: 20261213_payments_*
 

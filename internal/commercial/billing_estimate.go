@@ -8,7 +8,7 @@
 // 注意事项:
 //   估算输入 = 请求体字节 / 3，输出 = 已写给客户端的字节 / 4（含 SSE 与 JSON 包装，偏高），输出不超过准入预扣用的输出上限，
 //   按准入时同一模型的最高价路由计价；估算为 0 不记。
-//   等待期间估算额以 pending 行计入准入占用（PendingEstimateMicro），不占在途请求数；进程重启丢失的定时器由对账任务补扣。
+//   等待期间估算额以 pending 行计入准入占用与当日消费（dailyUsage），不占在途请求数；进程重启丢失的定时器由对账任务补扣。
 //   按次计费的请求、WebSocket 与 Realtime 长连接不做估算；只有 2xx 且已写出响应的请求才估算。
 
 package commercial
@@ -81,7 +81,12 @@ func (s *Service) settlementGrace() time.Duration {
 func (s *Service) chargeDueEstimate(ctx context.Context, id int64) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	res, charged, err := s.store.ChargeDueEstimate(ctx, id)
+	rs, err := s.GetSettings(ctx)
+	if err != nil {
+		s.alerter.Notify(ctx, "settlement_failed", "estimate_charge", map[string]any{"charge_id": id, "error": err.Error()})
+		return
+	}
+	res, charged, err := s.store.ChargeDueEstimate(ctx, id, quotaDay(rs, time.Now()))
 	if err != nil {
 		log.Error(ctx, "commercial estimated charge failed", log.Int64("charge_id", id), log.Cause(err))
 		s.alerter.Notify(ctx, "settlement_failed", "estimate_charge", map[string]any{"charge_id": id, "error": err.Error()})

@@ -77,6 +77,10 @@ func (s *Service) chargePerCall(c *gin.Context, state *inflightBillingState) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 5*time.Second)
 	defer cancel()
 
+	day := ""
+	if rs, err := s.GetSettings(ctx); err == nil {
+		day = quotaDay(rs, time.Now())
+	}
 	charge := RequestCharge{
 		Key:               state.chargeKey(),
 		Kind:              chargeKindPerCall,
@@ -87,6 +91,7 @@ func (s *Service) chargePerCall(c *gin.Context, state *inflightBillingState) {
 		Units:             state.perCall.units,
 		RetailChargeMicro: state.perCall.retailMicro(),
 		Note:              fmt.Sprintf("Per-call %s x%d", state.model, state.perCall.units),
+		SpendDay:          day,
 	}
 	res, _, err := s.store.ChargeRequest(ctx, charge)
 	if err != nil {

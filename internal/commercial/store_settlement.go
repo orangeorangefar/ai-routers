@@ -79,7 +79,7 @@ func (s *Store) SettleUsage(ctx context.Context, st UsageSettlement) (*UsageSett
 	case charge.Kind == chargeKindPerCall:
 		st.RetailChargeMicro = 0
 	case charge.Kind == chargeKindEstimate && charge.Status != chargeStatusVoid && charge.UsageLogID == 0:
-		if err := s.supersedeEstimateTx(ctx, tx, charge, st.UsageLogID, now); err != nil {
+		if err := s.supersedeEstimateTx(ctx, tx, charge, st.UsageLogID, st.SpendDay, now); err != nil {
 			return nil, err
 		}
 		if charge.Status == chargeStatusCharged {
@@ -87,7 +87,7 @@ func (s *Store) SettleUsage(ctx context.Context, st UsageSettlement) (*UsageSett
 		}
 	}
 
-	subDeducted, walletDeducted, _, err := s.deductTx(ctx, tx, st.UserID, st.RequestModel, st.RetailChargeMicro, now)
+	subDeducted, walletDeducted, _, err := s.deductTx(ctx, tx, st.UserID, st.RequestModel, st.RetailChargeMicro, st.SpendDay, now)
 	if err != nil {
 		return nil, err
 	}
@@ -160,9 +160,9 @@ func paidFromNote(subDeducted, walletDeducted int64) string {
 }
 
 // deductTx charges retail micro-USD to userID inside tx: the active plan first, when its whitelist covers
-// requestModel, the rest to the wallet. It returns what each paid and the plan's subscription; the caller records
-// the charge.
-func (s *Store) deductTx(ctx context.Context, tx *sql.Tx, userID int, requestModel string, retail int64, now time.Time) (subDeducted, walletDeducted, subID int64, err error) {
+// requestModel, the rest to the wallet, and counts it toward the user's spend on day. It returns what each paid and
+// the plan's subscription; the caller records the charge.
+func (s *Store) deductTx(ctx context.Context, tx *sql.Tx, userID int, requestModel string, retail int64, day string, now time.Time) (subDeducted, walletDeducted, subID int64, err error) {
 	if retail <= 0 {
 		return 0, 0, 0, nil
 	}
@@ -279,6 +279,9 @@ func (s *Store) deductTx(ctx context.Context, tx *sql.Tx, userID int, requestMod
 	}
 	if subDeducted == 0 {
 		subID = 0
+	}
+	if err := s.addDailySpendTx(ctx, tx, userID, day, subDeducted+walletDeducted, now); err != nil {
+		return 0, 0, 0, err
 	}
 	return subDeducted, walletDeducted, subID, nil
 }

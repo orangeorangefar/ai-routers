@@ -11,6 +11,7 @@
 //   图片、音频、视频、审核、搜索端点按次计费（billing_percall.go）：预扣按次价格，响应 2xx 后才扣费，预扣留到扣费之后再释放。
 //   中间件通过 contexts.WithRequestRecordObserver 拿到 orchestrator 持久化的请求 ID，作为请求级扣费的幂等键。
 //   2xx 结束却没有用量结算的请求按估算记待扣（billing_estimate.go），准入时可用额度要减去待扣估算。
+//   准入先按 default_rpm_per_user 限流；每日消费上限（billing_limits.go）的余量和余额一样约束预扣，两者超限都返回 429。
 //   无论请求正常完成、上游失败还是流式中断，defer 与结算钩子通过 atomic.Bool 并发安全、幂等地释放预扣槽位。
 //   准入依赖（设置、计费用户、钱包、取价、预扣存储）出错一律 503，不放行未计量的请求；结算时查不到付款人只告警，不猜。
 //   取价与套餐白名单都按用户请求的模型经 API Key 映射后的名字（即路由用的模型），结算沿用同一个名字，不用渠道映射后的 ModelID。
@@ -18,6 +19,7 @@
 package commercial
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -272,6 +274,22 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 			return
 		}
 
+		if limit := rs.DefaultRPMPerUser; limit > 0 {
+			allowed, retryAfter, err := svc.rateLimiter.Allow(ctx, "rpm:user:"+strconv.Itoa(userID), limit, time.Minute)
+			if err != nil {
+				log.Error(ctx, "commercial billing rate limiter failed; failing closed", log.Cause(err))
+				svc.alerter.Notify(ctx, "rate_limiter_unavailable", "rpm", map[string]any{"user_id": userID, "error": err.Error()})
+				abortBillingUnavailable(c)
+				return
+			}
+			if !allowed {
+				c.Header("Retry-After", strconv.Itoa(max(int(retryAfter.Seconds()+0.999), 1)))
+				abortBilling(c, http.StatusTooManyRequests, "rate_limit_error", "rate_limit_exceeded",
+					"Too many requests per minute for this account. Retry later.")
+				return
+			}
+		}
+
 		// Usage cost is in the system currency; refuse to meter what cannot be converted to USD.
 		currency, err := svc.systemCurrency(ctx)
 		if err != nil {
@@ -313,14 +331,22 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 		if sub != nil && !PlanAllowsModel(sub.AllowedModels, breq.model) {
 			subRemain = 0
 		}
-		// Estimates waiting for their grace period hold their amount like in-flight reservations.
-		pendingMicro, err := svc.Store().PendingEstimateMicro(ctx, userID)
+		// Estimates waiting for their grace period hold their amount like in-flight reservations, and count
+		// toward today's spend with what was charged.
+		now := time.Now()
+		usage, err := svc.Store().dailyUsage(ctx, userID, quotaDay(rs, now))
 		if err != nil {
-			log.Error(ctx, "commercial billing load pending estimates failed; failing closed", log.Cause(err))
+			log.Error(ctx, "commercial billing load daily usage failed; failing closed", log.Cause(err))
 			abortBillingUnavailable(c)
 			return
 		}
-		effectiveAvailable := wallet.BalanceMicro + subRemain - pendingMicro
+		effectiveAvailable := wallet.BalanceMicro + subRemain - usage.pendingMicro
+		// A daily spend cap bounds what in-flight requests may reserve, as the balance does.
+		capLeft := usage.capMicro(rs) - usage.spentMicro - usage.pendingMicro
+		capBinds := usage.capMicro(rs) > 0 && capLeft < effectiveAvailable
+		if capBinds {
+			effectiveAvailable = capLeft
+		}
 
 		// Endpoints without reliable token usage reserve and charge their per-call price; the rest quote by tokens.
 		var (
@@ -372,6 +398,14 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 			log.Error(ctx, "commercial inflight reserve failed; failing closed", log.Cause(err))
 			svc.alerter.Notify(ctx, "billing_unavailable", "reservation_store", map[string]any{"user_id": userID, "error": err.Error()})
 			abortBillingUnavailable(c)
+			return
+		}
+		if !allowed && capBinds {
+			if capLeft <= 0 {
+				c.Header("Retry-After", strconv.Itoa(max(int(untilNextQuotaDay(rs, now).Seconds()), 1)))
+			}
+			abortBilling(c, http.StatusTooManyRequests, "insufficient_quota", "daily_spend_cap_exceeded",
+				"This request would exceed the account's daily spending limit, which resets at midnight.")
 			return
 		}
 		if !allowed {
@@ -588,6 +622,7 @@ func (s *Service) settleUsageLog(ctx context.Context, ul *ent.UsageLog) error {
 		UpstreamCostMicro: upstreamMicro,
 		RetailChargeMicro: retailMicro,
 		RequestModel:      requestModel,
+		SpendDay:          quotaDay(rs, cmp.Or(ul.CreatedAt, time.Now())), // the day the usage happened
 	}
 	settlement.UpstreamCostUnknown = !priced
 
