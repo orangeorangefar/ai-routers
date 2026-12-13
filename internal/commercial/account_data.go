@@ -9,6 +9,7 @@
 //   财务与举证记录（钱包、流水、订单、订阅、结算、返佣、兑换领取、条款同意、审计、审核命中）只按 user_id 关联，本身不存邮箱姓名；
 //   注销时清掉用户行上的个人信息、删掉验证码行（带邮箱和 IP），这些记录就只连到一个匿名账号。保留原因见 DeleteAccount 的注释。
 //   顺序保证可重试：先结清钱包、归档 Key，最后匿名化账号；中途失败时账号仍能登录，用户再提交一次即可。
+//   结清钱包先锁钱包行再取消订阅，与扣费、开通套餐的加锁顺序一致，反过来会在 PostgreSQL/MySQL 上死锁。
 //   上游 API Key 鉴权不检查创建者状态，所以必须归档 Key，只停用账号挡不住 Key 调用。
 //   导出不逐条列 usage 流水（重度用户可达百万行），按月份和模型汇总；SQLite 下商业库只有一个连接，导出期间其他商业查询会排队，所以按用户限流。
 //   按月分桶复用 store_reports.go 的 reportRange.dayBucket，SQL 里只比较 UTC 时刻，不用各方言的日期函数。
@@ -313,16 +314,7 @@ func (s *Store) CloseWallet(ctx context.Context, userID int, allowForfeit bool) 
 	defer func() { _ = tx.Rollback() }()
 	now := time.Now().UTC()
 
-	// Subscriptions before the wallet, the order SettleUsage locks them in.
-	res, err := tx.ExecContext(ctx, s.rebind(`UPDATE commercial_user_subscriptions SET status = ?, updated_at = ?
-		WHERE user_id = ? AND status = ? AND expires_at > ?`), SubStatusCancelled, now, userID, SubStatusActive, now)
-	if err != nil {
-		return 0, err
-	}
-	activeSubs, err := res.RowsAffected()
-	if err != nil {
-		return 0, err
-	}
+	// The wallet before subscriptions, the order usage charges and plan purchases lock them in (lockWalletTx).
 	lock := ""
 	if s.dialect != "sqlite3" {
 		lock = " FOR UPDATE"
@@ -331,6 +323,15 @@ func (s *Store) CloseWallet(ctx context.Context, userID int, allowForfeit bool) 
 	err = tx.QueryRowContext(ctx, s.rebind(`SELECT balance_micro FROM commercial_wallets WHERE user_id = ?`+lock), userID).Scan(&balance)
 	hasWallet := err == nil
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return 0, err
+	}
+	res, err := tx.ExecContext(ctx, s.rebind(`UPDATE commercial_user_subscriptions SET status = ?, updated_at = ?
+		WHERE user_id = ? AND status = ? AND expires_at > ?`), SubStatusCancelled, now, userID, SubStatusActive, now)
+	if err != nil {
+		return 0, err
+	}
+	activeSubs, err := res.RowsAffected()
+	if err != nil {
 		return 0, err
 	}
 	forfeited := max(balance, 0)
