@@ -296,7 +296,11 @@ func (s *Service) UpdateSettings(ctx context.Context, incoming RuntimeSettings) 
 	// billing
 
 	// payments
-	if incoming.Payment != current.Payment { // left alone, values saved before these checks keep working
+	// Unchanged payment settings skip the checks, so values saved before them keep working. The admin page
+	// sends back what GetSettings showed, with server locks applied, so that counts as unchanged too.
+	shown := *current
+	s.applyServerLocks(&shown)
+	if incoming.Payment != current.Payment && incoming.Payment != shown.Payment {
 		if err := validatePaymentSettings(&incoming.Payment); err != nil {
 			return nil, err
 		}

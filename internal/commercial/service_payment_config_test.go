@@ -101,17 +101,19 @@ func TestUpdateSettingsKeepsOlderPaymentSettings(t *testing.T) {
 	ctx := context.Background()
 	store := newTestStore(t)
 	// Saved before the checks existed: Stripe on without its webhook secret, a public key that is no key.
+	// Sandbox was switched on too, which this server's config locks off.
 	legacy := &RuntimeSettings{BrandName: "Legacy", Payment: PaymentProviderSettings{
-		StripeEnabled: true, StripeSecretKey: "sk_live_old", AlipayPublicKey: "garbage",
+		StripeEnabled: true, StripeSecretKey: "sk_live_old", AlipayPublicKey: "garbage", SandboxEnabled: true,
 	}}
 	require.NoError(t, store.SaveRuntimeSettings(ctx, legacy))
 	svc := NewService(DefaultConfig(), store, nil, nil, nil, nil, nil, "")
 
 	masked, err := svc.GetMaskedSettings(ctx)
 	require.NoError(t, err)
+	require.False(t, masked.Payment.SandboxEnabled, "shown as the server lock has it")
 	masked.BrandName = "Renamed"
 	_, err = svc.UpdateSettings(ctx, *masked)
-	require.NoError(t, err, "settings other than payment still save")
+	require.NoError(t, err, "settings other than payment still save, the locked value sent back included")
 
 	masked.Payment.StripeSecretKey = "sk_live_new"
 	_, err = svc.UpdateSettings(ctx, *masked)
