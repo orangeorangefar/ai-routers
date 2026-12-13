@@ -87,6 +87,25 @@ type AuthService struct {
 	UserService   *UserService
 	OIDCService   *OIDCService
 	AllowNoAuth   bool
+
+	// SessionValidator, when set, can reject a signed and unexpired JWT session, for example one revoked
+	// after a password change. authTime is the token's auth_time, zero for tokens that predate the
+	// claim. Return an error wrapping ErrInvalidJWT for a rejected session; other errors are server
+	// failures. Install it before the server starts serving.
+	SessionValidator func(ctx context.Context, userID int, authTime time.Time) error
+}
+
+type sessionAuthTimeKey struct{}
+
+// WithSessionAuthTime records the auth_time of the JWT session that authenticated the request.
+func WithSessionAuthTime(ctx context.Context, authTime time.Time) context.Context {
+	return context.WithValue(ctx, sessionAuthTimeKey{}, authTime)
+}
+
+// SessionAuthTime returns the auth_time recorded by WithSessionAuthTime, if any.
+func SessionAuthTime(ctx context.Context) (time.Time, bool) {
+	authTime, ok := ctx.Value(sessionAuthTimeKey{}).(time.Time)
+	return authTime, ok && !authTime.IsZero()
 }
 
 // GenerateSecretKey generates a random secret key for JWT.
@@ -175,29 +194,42 @@ func (s *AuthService) AuthenticateUser(
 
 // AuthenticateJWTToken validates a JWT token and returns the user.
 func (s *AuthService) AuthenticateJWTToken(ctx context.Context, tokenString string) (*ent.User, error) {
+	u, _, err := s.AuthenticateJWTSession(ctx, tokenString)
+	return u, err
+}
+
+// AuthenticateJWTSession validates a JWT token and returns the user and the session's auth_time, which
+// is zero for tokens that predate the claim.
+func (s *AuthService) AuthenticateJWTSession(ctx context.Context, tokenString string) (*ent.User, time.Time, error) {
 	claims, err := s.parseJWTClaims(ctx, tokenString)
 	if err != nil {
-		return nil, err
+		return nil, time.Time{}, err
 	}
-	if authTime, ok := jwtTimeClaim(claims, "auth_time"); ok && !time.Now().Before(authTime.Add(AdminSessionMaximum)) {
-		return nil, fmt.Errorf("%w: maximum session age exceeded", ErrInvalidJWT)
+	authTime, ok := jwtTimeClaim(claims, "auth_time")
+	if ok && !time.Now().Before(authTime.Add(AdminSessionMaximum)) {
+		return nil, time.Time{}, fmt.Errorf("%w: maximum session age exceeded", ErrInvalidJWT)
 	}
 
 	userID, ok := claims["user_id"].(float64)
 	if !ok {
-		return nil, fmt.Errorf("%w: invalid token claims", ErrInvalidJWT)
+		return nil, time.Time{}, fmt.Errorf("%w: invalid token claims", ErrInvalidJWT)
 	}
 
 	u, err := authz.RunWithSystemBypass(ctx, "auth-lookup", func(bypassCtx context.Context) (*ent.User, error) {
 		return s.UserService.GetUserByID(bypassCtx, int(userID))
 	})
 	if err != nil {
-		return nil, fmt.Errorf("%w: failed to get user: %w", ErrInvalidJWT, err)
+		return nil, time.Time{}, fmt.Errorf("%w: failed to get user: %w", ErrInvalidJWT, err)
 	}
 	if u.Status != user.StatusActivated {
-		return nil, fmt.Errorf("%w: user not activated", ErrInvalidJWT)
+		return nil, time.Time{}, fmt.Errorf("%w: user not activated", ErrInvalidJWT)
 	}
-	return u, nil
+	if s.SessionValidator != nil {
+		if err := s.SessionValidator(ctx, u.ID, authTime); err != nil {
+			return nil, time.Time{}, err
+		}
+	}
+	return u, authTime, nil
 }
 
 func (s *AuthService) parseJWTClaims(ctx context.Context, tokenString string) (jwt.MapClaims, error) {
@@ -260,6 +292,11 @@ func (s *AuthService) RefreshJWTToken(ctx context.Context, tokenString string, n
 	}
 	if authenticatedUser.Status != user.StatusActivated {
 		return "", false, fmt.Errorf("%w: user not activated", ErrInvalidJWT)
+	}
+	if s.SessionValidator != nil {
+		if err := s.SessionValidator(ctx, authenticatedUser.ID, authTime); err != nil {
+			return "", false, err
+		}
 	}
 	refreshed, err := s.GenerateJWTTokenAt(ctx, authenticatedUser, now, authTime)
 	if err != nil {

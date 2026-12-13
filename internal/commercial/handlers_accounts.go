@@ -1,4 +1,4 @@
-// 职责: 挂载账户相关接口（SMTP 测试邮件、登录注册页配置、邮箱验证码、找回密码等），并把账户错误统一映射为 HTTP 状态码与 {"error","code"} 响应。
+// 职责: 挂载账户相关接口（SMTP 测试邮件、登录注册页配置、邮箱验证码、找回密码、会话吊销），并把账户错误统一映射为 HTTP 状态码与 {"error","code"} 响应。
 // 关联文件:
 //   internal/commercial/handlers.go
 //   internal/commercial/mailer.go
@@ -28,8 +28,11 @@ func (h *Handlers) registerAccountPublicRoutes(c *gin.RouterGroup) {
 	c.POST("/auth/reset-password", h.ResetPassword)
 }
 
-func (h *Handlers) registerAccountRoutes(_, m *gin.RouterGroup) {
+func (h *Handlers) registerAccountRoutes(u, m *gin.RouterGroup) {
+	u.POST("/sessions/logout-all", h.LogoutAllSessions)
 	m.POST("/smtp/test", h.AdminSendTestEmail)
+	m.POST("/users/:userId/sessions/revoke", h.AdminRevokeUserSessions)
+	m.POST("/sessions/revoke-all", h.AdminRevokeAllSessions)
 }
 
 // RequestEmailCode emails a verification code. The answer is the same whether or not the email has an account.
@@ -70,6 +73,7 @@ var accountErrors = []struct {
 	// Same answer as any other failed sign-up, so the endpoint does not confirm that an account exists.
 	{ErrEmailAlreadyExists, http.StatusBadRequest, "registration_failed",
 		"registration failed: check your details, or sign in or reset your password if you already have an account"},
+	{ErrNotFound, http.StatusNotFound, "not_found", ""},
 	{ErrEmailNotConfigured, http.StatusServiceUnavailable, "email_not_configured", ""},
 	{ErrEmailSendFailed, http.StatusBadGateway, "email_send_failed", ""},
 }
@@ -142,4 +146,39 @@ func (h *Handlers) GetAuthConfig(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, cfg)
+}
+
+// LogoutAllSessions signs the caller out on every device, this one included.
+func (h *Handlers) LogoutAllSessions(c *gin.Context) {
+	user, ok := currentUser(c)
+	if !ok || user == nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized", "code": "unauthorized"})
+		return
+	}
+	if err := h.svc.LogoutAllSessions(c.Request.Context(), user.ID); err != nil {
+		writeAccountError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true})
+}
+
+func (h *Handlers) AdminRevokeUserSessions(c *gin.Context) {
+	userID, err := strconv.Atoi(c.Param("userId"))
+	if err != nil || userID <= 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid user id", "code": "invalid_input"})
+		return
+	}
+	if err := h.svc.AdminRevokeUserSessions(c.Request.Context(), userID); err != nil {
+		writeAccountError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true})
+}
+
+func (h *Handlers) AdminRevokeAllSessions(c *gin.Context) {
+	if err := h.svc.AdminRevokeAllSessions(c.Request.Context()); err != nil {
+		writeAccountError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true})
 }

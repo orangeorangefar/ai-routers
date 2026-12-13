@@ -134,4 +134,5 @@ var Module = fx.Module("commercial",
 	// security
 
 	// accounts
+	fx.Invoke(installAccountHooks),
 )

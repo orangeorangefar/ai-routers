@@ -36,6 +36,10 @@ type UserService struct {
 	UserCache           xcache.Cache[ent.User]
 	apiKeyService       *APIKeyService
 	permissionValidator *PermissionValidator
+
+	// OnPasswordChanged, when set, runs after a password change through UpdateUser, UpdateOwnProfile or
+	// ResetPassword is committed. ctx still carries the acting user and session, if any.
+	OnPasswordChanged func(ctx context.Context, userID int)
 }
 
 func NewUserService(params UserServiceParams) *UserService {
@@ -190,9 +194,18 @@ func (s *UserService) UpdateUser(ctx context.Context, id int, input ent.UpdateUs
 
 	runAfterCommit(ctx, func(ctx context.Context) {
 		s.invalidateUserCache(ctx, id)
+		if input.Password != nil {
+			s.passwordChanged(ctx, id)
+		}
 	})
 
 	return user, nil
+}
+
+func (s *UserService) passwordChanged(ctx context.Context, id int) {
+	if s.OnPasswordChanged != nil {
+		s.OnPasswordChanged(ctx, id)
+	}
 }
 
 // UpdateOwnProfile updates fields users are allowed to change for their own account.
@@ -238,6 +251,9 @@ func (s *UserService) UpdateOwnProfile(ctx context.Context, input ent.UpdateUser
 
 		// Invalidate cache
 		s.invalidateUserCache(ctx, id)
+		if input.Password != nil {
+			runAfterCommit(ctx, func(ctx context.Context) { s.passwordChanged(ctx, id) })
+		}
 
 		return user, nil
 	})
@@ -258,6 +274,7 @@ func (s *UserService) ResetPassword(ctx context.Context, id int, password string
 
 	runAfterCommit(ctx, func(ctx context.Context) {
 		s.invalidateUserCache(ctx, id)
+		s.passwordChanged(ctx, id)
 	})
 
 	return nil

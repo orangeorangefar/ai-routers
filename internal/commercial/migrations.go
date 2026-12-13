@@ -42,6 +42,7 @@ var migrations = []migration{
 
 	// accounts: 20261213_accounts_*
 	{ID: "20261213_accounts_0001_email_codes", Up: migrateEmailCodes},
+	{ID: "20261213_accounts_0002_session_revocations", Up: migrateSessionRevocations},
 }
 
 const (

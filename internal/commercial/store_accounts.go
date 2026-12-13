@@ -1,7 +1,8 @@
-// 职责: 定义账户线的建表迁移，以及邮箱验证码的签发与一次性校验。
+// 职责: 定义账户线的建表迁移，以及邮箱验证码的签发与一次性校验、会话吊销记录的读写。
 // 关联文件:
 //   internal/commercial/migrations.go
 //   internal/commercial/service_accounts.go
+//   internal/commercial/sessions.go
 // 注意事项:
 //   只有 (email, purpose) 下最新的一条验证码有效，重新发送即作废旧码。
 //   校验先用条件 UPDATE 占用一次 attempts 再比对，并发猜码也不会超过上限；库里只存 SHA-256(purpose:email:code)。
@@ -114,4 +115,58 @@ func (s *Store) ConsumeEmailCode(ctx context.Context, email, purpose, code strin
 		return ErrInvalidEmailCode
 	}
 	return nil
+}
+
+func migrateSessionRevocations(ctx context.Context, tx *sql.Tx, d dialect) error {
+	// user_id 0 is the row for everyone. kept_auth_time is the unix auth_time of the one session that
+	// survives the revocation (the one that changed the password), 0 for none.
+	if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS commercial_session_revocations (
+			user_id BIGINT NOT NULL PRIMARY KEY,
+			updated_at TIMESTAMP NOT NULL,
+			revoked_before TIMESTAMP NOT NULL,
+			kept_auth_time BIGINT NOT NULL DEFAULT 0
+		)`); err != nil {
+		return err
+	}
+	return createIndexIfNotExists(ctx, tx, d, "idx_commercial_session_revocations_before", "commercial_session_revocations", "revoked_before", false)
+}
+
+type sessionRevocationRow struct {
+	UserID        int
+	RevokedBefore time.Time
+	KeptAuthTime  int64
+}
+
+// RevokeSessions records that userID's sessions (userID 0: everyone's) that signed in before `before`
+// are revoked, except the session whose auth_time is keptAuthTime. It replaces the previous record.
+func (s *Store) RevokeSessions(ctx context.Context, userID int, before time.Time, keptAuthTime int64) error {
+	const insert = `INSERT INTO commercial_session_revocations (user_id, updated_at, revoked_before, kept_auth_time) VALUES (?, ?, ?, ?)`
+	query := s.rebind(insert + ` ON CONFLICT(user_id) DO UPDATE SET updated_at = excluded.updated_at,
+		revoked_before = excluded.revoked_before, kept_auth_time = excluded.kept_auth_time`)
+	if s.dialect == "mysql" {
+		query = insert + ` ON DUPLICATE KEY UPDATE updated_at = VALUES(updated_at),
+		revoked_before = VALUES(revoked_before), kept_auth_time = VALUES(kept_auth_time)`
+	}
+	_, err := s.db.ExecContext(ctx, query, userID, time.Now().UTC(), before.UTC(), keptAuthTime)
+	return err
+}
+
+// ListSessionRevocations returns the revocations newer than since.
+func (s *Store) ListSessionRevocations(ctx context.Context, since time.Time) ([]sessionRevocationRow, error) {
+	rows, err := s.db.QueryContext(ctx, s.rebind(`
+		SELECT user_id, revoked_before, kept_auth_time FROM commercial_session_revocations WHERE revoked_before > ?
+	`), since.UTC())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []sessionRevocationRow
+	for rows.Next() {
+		var r sessionRevocationRow
+		if err := rows.Scan(&r.UserID, &r.RevokedBefore, &r.KeptAuthTime); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }

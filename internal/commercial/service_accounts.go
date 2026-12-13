@@ -1,10 +1,12 @@
-// 职责: 实现邮箱验证码的申请（限流后异步发信）、凭验证码重置密码，并提供按邮箱查找账号、密码规则等账户线共用逻辑。
+// 职责: 实现邮箱验证码的申请（限流后异步发信）、凭验证码重置密码、生效注册模式与登录注册页配置，并提供按邮箱查找账号、密码规则等账户线共用逻辑。
 // 关联文件:
 //   internal/commercial/store_accounts.go
 //   internal/commercial/mailer.go
+//   internal/commercial/captcha.go
 //   internal/commercial/service_register.go
 //   internal/commercial/handlers_accounts.go
 // 注意事项:
+//   allow_self_registration=false 或 commercial.enabled=false 时，不论 registration_mode 是什么都视为关闭注册。
 //   申请接口的响应不能随账号是否存在而变化：查账号、写验证码、发信都在后台 goroutine 里做，失败只记日志并告警。
 //   已注册邮箱申请注册验证码时改发「你已有账号」邮件，不发验证码；找回密码时未注册或已停用的邮箱什么都不发。
 //   限流走 Service.rateLimiter（多副本需配 Redis 才全局生效）；限流器出错时拒绝发信，避免被用来轰炸邮箱。
@@ -53,7 +55,8 @@ var (
 
 // accountsState is the account work stream's per-Service runtime state.
 type accountsState struct {
-	deliveries sync.WaitGroup // background email deliveries
+	deliveries  sync.WaitGroup // background email deliveries
+	revocations revocationCache
 }
 
 // registrationMode is the effective sign-up policy: commercial.enabled=false and

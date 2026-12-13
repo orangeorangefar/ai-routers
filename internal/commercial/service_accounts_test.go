@@ -30,7 +30,7 @@ import (
 )
 
 // newAccountsService returns a Service on an in-memory Ent database with the biz services that
-// registration, password reset and JWT checks use.
+// registration, password reset and JWT checks use, and the account hooks installed as in production.
 func newAccountsService(t *testing.T, cfg Config) (*Service, *ent.Client) {
 	t.Helper()
 	client := enttest.NewEntClient(t, "sqlite3", fmt.Sprintf("file:%s-ent?mode=memory&_fk=1", t.Name()))
@@ -43,7 +43,9 @@ func newAccountsService(t *testing.T, cfg Config) (*Service, *ent.Client) {
 	users := biz.NewUserService(biz.UserServiceParams{CacheConfig: cacheCfg, Ent: client})
 	auth := biz.NewAuthService(biz.AuthServiceParams{SystemService: system, UserService: users, Ent: client})
 	projects := biz.NewProjectService(biz.ProjectServiceParams{CacheConfig: cacheCfg, Ent: client})
-	return NewService(cfg, newTestStore(t), nil, client, auth, projects, system, ""), client
+	svc := NewService(cfg, newTestStore(t), nil, client, auth, projects, system, "")
+	installAccountHooks(cfg, svc, auth)
+	return svc, client
 }
 
 // saveSettings applies changes to the current settings through UpdateSettings.
