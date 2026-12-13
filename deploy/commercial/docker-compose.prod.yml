@@ -1,9 +1,31 @@
+# AI Routers production stack. First deploy, upgrades, rollback, backups and
+# restore: docs/commercial/DEPLOYMENT.md.
+#
+# Upgrade:  docker compose -f docker-compose.prod.yml exec backup sh /usr/local/bin/backup.sh now
+#           set GATEWAY_TAG in .env to the new release, then
+#           docker compose -f docker-compose.prod.yml pull gateway && docker compose -f docker-compose.prod.yml up -d gateway
+# Rollback: set GATEWAY_TAG back and run the same pull/up. If the new version had
+#           already changed the database schema, restore the pre-upgrade dump too
+#           (steps in backup.sh).
+#
+# Only nginx publishes ports; PostgreSQL and Redis are reachable on the compose
+# network only.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   gateway:
+    # Release images are published to GHCR on every version tag. To run a build
+    # of this checkout instead, set GATEWAY_IMAGE=ai-routers-gateway and any
+    # GATEWAY_TAG, then: docker compose -f docker-compose.prod.yml build gateway
+    image: ${GATEWAY_IMAGE:-ghcr.io/orangeorangefar/ai-routers}:${GATEWAY_TAG:?set GATEWAY_TAG to the release to run, e.g. v1.2.3}
     build:
       context: ../..
       dockerfile: Dockerfile
-    image: ai-routers-gateway:latest
     container_name: ai-routers-gateway
     restart: unless-stopped
     depends_on:
@@ -16,10 +38,11 @@ services:
     environment:
       - TZ=Asia/Shanghai
       - AXONHUB_DB_DIALECT=postgres
-      - AXONHUB_DB_DSN=postgres://${POSTGRES_USER:-airouters}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-airouters}?sslmode=disable
+      # Keyword/value DSN; keep POSTGRES_PASSWORD free of ' and \ (hex is safest).
+      - AXONHUB_DB_DSN=host=postgres port=5432 user=${POSTGRES_USER:-airouters} password='${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}' dbname=${POSTGRES_DB:-airouters} sslmode=disable
       - AXONHUB_CACHE_MODE=two-level
       - AXONHUB_CACHE_REDIS_ADDRS=["redis:6379"]
-      - AXONHUB_CACHE_REDIS_PASSWORD=${REDIS_PASSWORD:-}
+      - AXONHUB_CACHE_REDIS_PASSWORD=${REDIS_PASSWORD:?set REDIS_PASSWORD}
       - AXONHUB_SERVER_PUBLIC_URL=${PUBLIC_URL:-https://api.example.com}
       - AXONHUB_COMMERCIAL_ENABLED=true
       - AXONHUB_COMMERCIAL_BRAND_NAME=${BRAND_NAME:-AI Routers}
@@ -37,7 +60,6 @@ services:
         read_only: true
         bind:
           create_host_path: false
-      - gateway_logs:/app/logs
     expose:
       - "8090"
     healthcheck:
@@ -45,11 +67,22 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
+      start_period: 60s
+    # The gateway drains in-flight requests for up to 30s on SIGTERM.
+    stop_grace_period: 40s
+    deploy:
+      resources:
+        limits:
+          memory: ${GATEWAY_MEM_LIMIT:-2g}
+    logging: *logging
 
   postgres:
+    # Minor updates arrive with `pull`; a major upgrade needs dump and restore.
     image: postgres:16-alpine
     container_name: ai-routers-postgres
     restart: unless-stopped
+    # The gateway opens two pools of up to db.max_open_conns (50) each.
+    command: ["postgres", "-c", "max_connections=200"]
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-airouters}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
@@ -57,34 +90,44 @@ services:
       TZ: Asia/Shanghai
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    shm_size: 256m
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-airouters} -d ${POSTGRES_DB:-airouters}"]
       interval: 10s
       timeout: 5s
       retries: 5
+    # Room for the shutdown checkpoint, so the next start needs no crash recovery.
+    stop_grace_period: 60s
+    deploy:
+      resources:
+        limits:
+          memory: ${POSTGRES_MEM_LIMIT:-1g}
+    logging: *logging
 
   redis:
     image: redis:7-alpine
     container_name: ai-routers-redis
     restart: unless-stopped
-    command: >
-      sh -c 'if [ -n "$$REDIS_PASSWORD" ]; then
-        redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD";
-      else
-        redis-server --appendonly yes;
-      fi'
+    # Balance reservations and rate-limit counters live here, so keep the default
+    # noeviction policy: at maxmemory writes fail instead of dropping keys.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "384mb", "--requirepass", "${REDIS_PASSWORD:?set REDIS_PASSWORD}"]
     environment:
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?set REDIS_PASSWORD}
     volumes:
       - redis_data:/data
     healthcheck:
-      test: ["CMD-SHELL", "if [ -n \"$$REDIS_PASSWORD\" ]; then redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping; else redis-cli ping; fi"]
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
       interval: 10s
       timeout: 5s
       retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+    logging: *logging
 
   nginx:
-    image: nginx:1.27-alpine
+    image: nginx:1.30-alpine
     container_name: ai-routers-nginx
     restart: unless-stopped
     depends_on:
@@ -99,20 +142,72 @@ services:
       - ./certbot/www:/var/www/certbot:ro
     # Reload every 6 hours so certificates renewed by the certbot service are served.
     command: ["/bin/sh", "-c", "while :; do sleep 6h & wait $${!}; nginx -s reload; done & exec nginx -g 'daemon off;'"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1/nginx-health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+    logging: *logging
 
   # Renews the Let's Encrypt certificate over the webroot that nginx serves on
-  # port 80 (certbot only acts within 30 days of expiry). The first certificate
-  # comes from ./init-letsencrypt.sh <domain> <email>.
+  # port 80 (certbot renew only acts on certificates that are due). The first
+  # certificate comes from ./init-letsencrypt.sh <domain> <email>.
   certbot:
-    image: certbot/certbot:v3.0.1
+    image: certbot/certbot:v5.11.0
     container_name: ai-routers-certbot
     restart: unless-stopped
     entrypoint: ["/bin/sh", "-c", "trap exit TERM; while :; do certbot renew --quiet; sleep 12h & wait $${!}; done"]
     volumes:
       - ./certbot/conf:/etc/letsencrypt
       - ./certbot/www:/var/www/certbot
+    # Unhealthy when the certificate expires within 7 days, i.e. renewal keeps failing.
+    healthcheck:
+      test: ["CMD", "openssl", "x509", "-checkend", "604800", "-noout", "-in", "/etc/letsencrypt/live/ai-routers/fullchain.pem"]
+      interval: 1h
+      timeout: 10s
+      retries: 1
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+    logging: *logging
+
+  # pg_dump every BACKUP_INTERVAL_HOURS into BACKUP_DIR on the host, keeping the
+  # newest BACKUP_KEEP dumps. Copy that directory off this server as well.
+  backup:
+    image: postgres:16-alpine # same major version as the postgres service
+    container_name: ai-routers-backup
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "/usr/local/bin/backup.sh"]
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-airouters}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB:-airouters}
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
+    volumes:
+      - ./backup.sh:/usr/local/bin/backup.sh:ro
+      - ${BACKUP_DIR:-./backups}:/backups
+    healthcheck:
+      test: ["CMD", "/bin/sh", "/usr/local/bin/backup.sh", "check"]
+      interval: 10m
+      timeout: 10s
+      start_period: 1h
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 512m
+    logging: *logging
 
 volumes:
   postgres_data:
   redis_data:
-  gateway_logs:
