@@ -1,4 +1,4 @@
-// 职责: 处理公开自助注册接口，超出 IP 限流时返回 429 与 Retry-After。
+// 职责: 处理公开自助注册接口，超出 IP 限流时返回 429 与 Retry-After，限流器不可用时返回 503。
 // 关联文件:
 //   internal/commercial/service_register.go
 //   internal/commercial/handlers.go
@@ -16,7 +16,11 @@ import (
 
 func (h *Handlers) Register(c *gin.Context) {
 	allowed, retryAfter, rlErr := h.svc.CheckRegisterRateLimit(c.Request.Context(), c.ClientIP())
-	if rlErr == nil && !allowed {
+	if rlErr != nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": ErrRateLimiterUnavailable.Error()})
+		return
+	}
+	if !allowed {
 		secs := int(math.Ceil(retryAfter.Seconds()))
 		if secs < 1 {
 			secs = 60

@@ -49,6 +49,17 @@ func asUser(userID int) gin.HandlerFunc {
 	}
 }
 
+// updateSettings saves the runtime settings as an Owner would, after mutate edits them.
+func updateSettings(t *testing.T, svc *Service, mutate func(*RuntimeSettings)) {
+	t.Helper()
+	ctx := contexts.WithUser(context.Background(), &ent.User{ID: 1, IsOwner: true})
+	rs, err := svc.GetSettings(ctx)
+	require.NoError(t, err)
+	mutate(rs)
+	_, err = svc.UpdateSettings(ctx, *rs)
+	require.NoError(t, err)
+}
+
 func fund(t *testing.T, store *Store, userID int, micro int64) {
 	t.Helper()
 	_, err := store.AdjustWallet(context.Background(), userID, micro, LedgerTypeTopup, "fund", "test", true, false)
@@ -240,12 +251,7 @@ func runConcurrentAdmission(t *testing.T, reservations ReservationStore, balance
 	useSystemCurrency(svc, "USD")
 	svc.pricing.pricer = fixedRoutes(channelRoute("0", "250")) // reserve $0.30 per request
 	if settings != nil {
-		ownerCtx := contexts.WithUser(context.Background(), &ent.User{ID: 1, IsOwner: true})
-		rs, err := svc.GetSettings(ownerCtx)
-		require.NoError(t, err)
-		settings(rs)
-		_, err = svc.UpdateSettings(ownerCtx, *rs)
-		require.NoError(t, err)
+		updateSettings(t, svc, settings)
 	}
 	fund(t, store, 42, balance)
 

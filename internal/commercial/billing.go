@@ -9,6 +9,7 @@
 //   GET /models 与只读元数据接口不拦截计费；Realtime 与 WebSocket 升级请求始终计费且在连接关闭时释放预扣槽位。
 //   预扣额按模型价格估算（billing_reserve.go），同一用户的在途请求数受 max_inflight_per_user 限制，超限返回 429。
 //   无论请求正常完成、上游失败还是流式中断，defer 与结算钩子通过 atomic.Bool 并发安全、幂等地释放预扣槽位。
+//   准入依赖（设置、计费用户、钱包、取价、预扣存储）出错一律 503，不放行未计量的请求；结算时查不到付款人只告警，不猜。
 
 package commercial
 
@@ -176,7 +177,11 @@ func InvitationRegisterGuardMiddleware(svc *Service) gin.HandlerFunc {
 			return
 		}
 		allowed, retryAfter, err := svc.CheckRegisterRateLimit(c.Request.Context(), c.ClientIP())
-		if err == nil && !allowed {
+		if err != nil {
+			c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"error": ErrRateLimiterUnavailable.Error()})
+			return
+		}
+		if !allowed {
 			secs := int(retryAfter.Seconds())
 			if secs < 1 {
 				secs = 60
@@ -318,13 +323,10 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 			return
 		}
 		if err != nil {
-			// Fail-open with warning if Redis has a transient hiccup, but still check raw balance.
-			log.Warn(ctx, "commercial inflight reserve error, falling back to direct balance check", log.Cause(err))
-			if effectiveAvailable < reserveMicro {
-				abortInsufficientBalance(c)
-				return
-			}
-			c.Next()
+			// Without the reservation store nothing bounds concurrent spending: fail closed.
+			log.Error(ctx, "commercial inflight reserve failed; failing closed", log.Cause(err))
+			svc.alerter.Notify(ctx, "billing_unavailable", "reservation_store", map[string]any{"user_id": userID, "error": err.Error()})
+			abortBillingUnavailable(c)
 			return
 		}
 		if !allowed {
@@ -420,11 +422,19 @@ func (s *Service) HandleUsageLogRecorded(ctx context.Context, ul *ent.UsageLog) 
 			k, err := authz.RunWithSystemBypass(ctx, "commercial-usage-apikey", func(bctx context.Context) (*ent.APIKey, error) {
 				return s.entClient.APIKey.Get(bctx, ul.APIKeyID)
 			})
-			if err == nil {
-				keyEntity = k
+			if err != nil && !ent.IsNotFound(err) {
+				s.alerter.Notify(ctx, "settlement_failed", "resolve_user", map[string]any{"usage_log_id": ul.ID, "error": err.Error()})
+				return
 			}
+			keyEntity = k
 		}
-		userID, isOwner, _ = s.ResolveAPIKeyOwner(ctx, keyEntity, ul.ProjectID)
+		var err error
+		userID, isOwner, err = s.ResolveAPIKeyOwner(ctx, keyEntity, ul.ProjectID)
+		if err != nil {
+			// Never guess the payer: billing the project owner could exempt the usage.
+			s.alerter.Notify(ctx, "settlement_failed", "resolve_user", map[string]any{"usage_log_id": ul.ID, "error": err.Error()})
+			return
+		}
 		if userID <= 0 {
 			if u, ok := contexts.GetUser(ctx); ok && u != nil {
 				userID = u.ID

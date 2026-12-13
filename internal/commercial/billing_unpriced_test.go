@@ -21,17 +21,10 @@ import (
 	"github.com/looplj/axonhub/internal/ent"
 )
 
-// setUnpricedPolicy saves allow_unpriced_models and an alert webhook through the settings API.
+// setUnpricedPolicy saves allow_unpriced_models and an alert webhook.
 func setUnpricedPolicy(t *testing.T, svc *Service, allow bool, webhookURL string) {
 	t.Helper()
-	ctx := contexts.WithUser(context.Background(), &ent.User{ID: 1, IsOwner: true})
-	rs, err := svc.GetSettings(ctx)
-	require.NoError(t, err)
-	in := *rs
-	in.AllowUnpricedModels = allow
-	in.AlertWebhookURL = webhookURL
-	_, err = svc.UpdateSettings(ctx, in)
-	require.NoError(t, err)
+	updateSettings(t, svc, func(rs *RuntimeSettings) { rs.AllowUnpricedModels, rs.AlertWebhookURL = allow, webhookURL })
 }
 
 func settlementCostUnknown(t *testing.T, store *Store, usageLogID int) bool {

@@ -4,12 +4,14 @@
 //   internal/commercial/service_wallet.go
 //   internal/commercial/service_orders.go
 // 注意事项:
-//   ResolveAPIKeyOwner 按 APIKey ID 缓存 60 秒，满 10000 条时整表清空；查不到 Key 创建者时回落到项目 Owner。
+//   ResolveAPIKeyOwner 按 APIKey ID 缓存 60 秒，满 10000 条时整表清空；Key 创建者不存在时回落到项目 Owner。
+//   查询出错时返回错误、不回落也不缓存：回落到属于系统 Owner 的项目会让请求被豁免计费。
 
 package commercial
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/samber/lo"
@@ -69,6 +71,7 @@ func (s *Service) EnrichRebates(ctx context.Context, records []RebateRecord) []R
 
 // ResolveAPIKeyOwner resolves the billing user ID and owner flag for an API key or project,
 // using a short-lived bounded in-memory cache keyed by APIKey ID to keep the gateway hot path fast.
+// A key whose creator no longer exists bills the project owner; a failed lookup returns an error.
 func (s *Service) ResolveAPIKeyOwner(ctx context.Context, apiKey *ent.APIKey, projectID int) (userID int, isOwner bool, err error) {
 	if s.entClient == nil {
 		if apiKey != nil {
@@ -106,8 +109,11 @@ func (s *Service) ResolveAPIKeyOwner(ctx context.Context, apiKey *ent.APIKey, pr
 		u, err := authz.RunWithSystemBypass(ctx, "commercial-resolve-key-user", func(bctx context.Context) (*ent.User, error) {
 			return s.entClient.User.Query().Where(user.IDEQ(apiKey.UserID)).Only(bctx)
 		})
-		if err == nil && u != nil {
+		if err == nil {
 			return cacheResult(u.ID, u.IsOwner)
+		}
+		if !ent.IsNotFound(err) {
+			return 0, false, fmt.Errorf("resolve api key user %d: %w", apiKey.UserID, err)
 		}
 	}
 
@@ -125,8 +131,11 @@ func (s *Service) ResolveAPIKeyOwner(ctx context.Context, apiKey *ent.APIKey, pr
 			WithUser().
 			First(bctx)
 	})
-	if err != nil {
+	if ent.IsNotFound(err) {
 		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, fmt.Errorf("resolve project %d owner: %w", pid, err)
 	}
 	if up.Edges.User != nil {
 		return cacheResult(up.Edges.User.ID, up.Edges.User.IsOwner)
