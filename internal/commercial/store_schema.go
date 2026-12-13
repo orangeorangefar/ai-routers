@@ -6,6 +6,7 @@
 // 注意事项:
 //   baseline 必须保持幂等且不再修改：老库升级时会对已有表再执行一次；改表一律追加新迁移。
 //   MySQL 的 TEXT 列不能带 DEFAULT，带默认值的字符串列用 d.varchar(n)。
+//   baseline 在 MySQL 上建索引失败只告警不中断，与旧版忽略索引错误一致；新迁移不要这样做。
 
 package commercial
 
@@ -14,6 +15,8 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+
+	"github.com/looplj/axonhub/internal/log"
 )
 
 // dialect is the normalized SQL dialect name: "sqlite3" | "postgres" | "mysql".
@@ -238,6 +241,12 @@ func migrateBaseline(ctx context.Context, tx *sql.Tx, d dialect) error {
 	}
 	for _, idx := range indexes {
 		if err := createIndexIfNotExists(ctx, tx, d, idx[0], idx[1], idx[2], false); err != nil {
+			if d == "mysql" {
+				// Pre-migration startups ignored MySQL index errors (e.g. key too long on 767-byte InnoDB
+				// prefixes), so databases they created may lack an index; keep adopting them.
+				log.Warn(ctx, "commercial baseline index not created", log.String("index", idx[0]), log.Cause(err))
+				continue
+			}
 			return fmt.Errorf("create index %s: %w", idx[0], err)
 		}
 	}
