@@ -1,0 +1,185 @@
+// 职责: 按 ID 字典序执行 commercial_* 表的版本化迁移并记录到 commercial_schema_migrations，并提供幂等加列与建索引辅助。
+// 关联文件:
+//   internal/commercial/store_schema.go
+//   internal/commercial/store.go
+//   internal/commercial/fx_module.go
+// 注意事项:
+//   迁移 ID 形如 20261213_<领域>_<序号>_<描述>；已发布的迁移不能改名或改内容，只能追加新迁移。
+//   每个迁移独立事务执行并记录版本；PostgreSQL 用 pg_advisory_xact_lock、MySQL 用 GET_LOCK 防多副本并发，SQLite 依赖单连接。
+//   MySQL 的 DDL 会隐式提交，失败的迁移可能留下部分变更，所以 Up 必须可重入（IF NOT EXISTS / addColumnIfNotExists）。
+
+package commercial
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+)
+
+type migration struct {
+	ID string
+	Up func(ctx context.Context, tx *sql.Tx, d dialect) error
+}
+
+// migrations run in ID order, so slice order does not matter. Each work stream appends under its own
+// region below; keeping regions apart lets parallel branches merge without touching the same lines.
+var migrations = []migration{
+	{ID: "20261213_base_0001_baseline", Up: migrateBaseline},
+
+	// billing: 20261213_billing_*
+
+	// payments: 20261213_payments_*
+
+	// security: 20261213_security_*
+
+	// accounts: 20261213_accounts_*
+}
+
+const (
+	migrationPGLockKey     int64 = 0x4149_524f_5554 // "AIROUT": app-wide advisory lock id for commercial migrations
+	migrationMySQLLockName       = "axonhub_commercial_migrations"
+	migrationMySQLLockWait       = 30 // seconds; startup itself is bounded by a 30s context
+)
+
+// anyDialect is the ddlByDialect key used for dialects without their own entry.
+const anyDialect dialect = "*"
+
+// Migrate applies all pending commercial schema migrations.
+func (s *Store) Migrate(ctx context.Context) error {
+	return s.migrate(ctx, migrations)
+}
+
+func (s *Store) migrate(ctx context.Context, list []migration) error {
+	list = slices.Clone(list)
+	slices.SortFunc(list, func(a, b migration) int { return strings.Compare(a.ID, b.ID) })
+	for i := 1; i < len(list); i++ {
+		if list[i].ID == list[i-1].ID {
+			return fmt.Errorf("duplicate commercial migration id %s", list[i].ID)
+		}
+	}
+
+	// Pin one connection: MySQL GET_LOCK is session-scoped, and every migration tx must run under it.
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+
+	if s.dialect == "mysql" {
+		var got sql.NullInt64
+		if err := conn.QueryRowContext(ctx, "SELECT GET_LOCK(?, ?)", migrationMySQLLockName, migrationMySQLLockWait).Scan(&got); err != nil {
+			return fmt.Errorf("acquire commercial migration lock: %w", err)
+		}
+		if got.Int64 != 1 {
+			return errors.New("acquire commercial migration lock: timed out waiting for another instance")
+		}
+		defer func() {
+			var released sql.NullInt64
+			_ = conn.QueryRowContext(context.WithoutCancel(ctx), "SELECT RELEASE_LOCK(?)", migrationMySQLLockName).Scan(&released)
+		}()
+	}
+
+	if err := s.inMigrationTx(ctx, conn, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, fmt.Sprintf(`CREATE TABLE IF NOT EXISTS commercial_schema_migrations (
+			version %s PRIMARY KEY,
+			applied_at TIMESTAMP NOT NULL
+		)`, s.dialect.varchar(128)))
+		return err
+	}); err != nil {
+		return fmt.Errorf("create commercial_schema_migrations: %w", err)
+	}
+
+	for _, m := range list {
+		if err := s.inMigrationTx(ctx, conn, func(tx *sql.Tx) error {
+			var applied int
+			if err := tx.QueryRowContext(ctx, s.rebind(`SELECT COUNT(*) FROM commercial_schema_migrations WHERE version = ?`), m.ID).Scan(&applied); err != nil {
+				return err
+			}
+			if applied > 0 {
+				return nil
+			}
+			if err := m.Up(ctx, tx, s.dialect); err != nil {
+				return err
+			}
+			_, err := tx.ExecContext(ctx, s.rebind(`INSERT INTO commercial_schema_migrations (version, applied_at) VALUES (?, ?)`), m.ID, time.Now().UTC())
+			return err
+		}); err != nil {
+			return fmt.Errorf("commercial migration %s: %w", m.ID, err)
+		}
+	}
+	return nil
+}
+
+// inMigrationTx runs fn in one transaction on conn; on PostgreSQL the transaction first takes the
+// migration advisory lock, so concurrent replicas apply each migration exactly once.
+func (s *Store) inMigrationTx(ctx context.Context, conn *sql.Conn, fn func(tx *sql.Tx) error) error {
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if s.dialect == "postgres" {
+		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, migrationPGLockKey); err != nil {
+			return fmt.Errorf("acquire commercial migration lock: %w", err)
+		}
+	}
+	if err := fn(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// addColumnIfNotExists runs ALTER TABLE table ADD COLUMN column <ddl> unless the column exists.
+// ddlByDialect maps a dialect to the column definition; the anyDialect key covers the rest, e.g.
+// map[dialect]string{anyDialect: "TEXT NOT NULL DEFAULT ''", "mysql": "VARCHAR(64) NOT NULL DEFAULT ''"}.
+func addColumnIfNotExists(ctx context.Context, tx *sql.Tx, d dialect, table, column string, ddlByDialect map[dialect]string) error {
+	ddl, ok := ddlByDialect[d]
+	if !ok {
+		ddl, ok = ddlByDialect[anyDialect]
+	}
+	if !ok {
+		return fmt.Errorf("add column %s.%s: no DDL for dialect %s", table, column, d)
+	}
+
+	var q string
+	switch d {
+	case "postgres":
+		q = `SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1 AND column_name = $2`
+	case "mysql":
+		q = `SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?`
+	default:
+		q = `SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?`
+	}
+	var n int
+	if err := tx.QueryRowContext(ctx, q, table, column).Scan(&n); err != nil || n > 0 {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s", table, column, ddl))
+	return err
+}
+
+// createIndexIfNotExists runs CREATE [UNIQUE] INDEX index ON table(columns) unless the index exists.
+// MySQL lacks CREATE INDEX IF NOT EXISTS before 8.0.29, so existence is checked in information_schema.
+func createIndexIfNotExists(ctx context.Context, tx *sql.Tx, d dialect, index, table, columns string, unique bool) error {
+	kind := "INDEX"
+	if unique {
+		kind = "UNIQUE INDEX"
+	}
+	if d != "mysql" {
+		_, err := tx.ExecContext(ctx, fmt.Sprintf("CREATE %s IF NOT EXISTS %s ON %s(%s)", kind, index, table, columns))
+		return err
+	}
+	var n int
+	if err := tx.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = ? AND index_name = ?`,
+		table, index).Scan(&n); err != nil || n > 0 {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, fmt.Sprintf("CREATE %s %s ON %s(%s)", kind, index, table, columns))
+	return err
+}

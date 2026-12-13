@@ -1,19 +1,25 @@
-// 职责: 提供 SQL 方言归一化、PostgreSQL 占位符改写与 commercial_* 表的幂等建表 DDL。
+// 职责: 定义 SQL 方言（归一化、PostgreSQL 占位符改写、列类型）与 commercial_* 表的 baseline 建表迁移。
 // 关联文件:
+//   internal/commercial/migrations.go
 //   internal/commercial/store.go
 //   internal/server/db/ent.go
 // 注意事项:
-//   MySQL < 8.0.29 不支持 CREATE INDEX IF NOT EXISTS，建索引时去掉该子句并忽略重复索引错误。
+//   baseline 必须保持幂等且不再修改：老库升级时会对已有表再执行一次；改表一律追加新迁移。
+//   MySQL 的 TEXT 列不能带 DEFAULT，带默认值的字符串列用 d.varchar(n)。
 
 package commercial
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"strings"
 )
 
-func normalizeDialect(d string) string {
+// dialect is the normalized SQL dialect name: "sqlite3" | "postgres" | "mysql".
+type dialect string
+
+func normalizeDialect(d string) dialect {
 	switch strings.ToLower(strings.TrimSpace(d)) {
 	case "postgres", "postgresql", "pg", "pgx", "postgresdb":
 		return "postgres"
@@ -24,9 +30,11 @@ func normalizeDialect(d string) string {
 	}
 }
 
+func (s *Store) rebind(query string) string { return s.dialect.rebind(query) }
+
 // rebind converts '?' placeholders to '$1, $2, ...' for PostgreSQL.
-func (s *Store) rebind(query string) string {
-	if s.dialect != "postgres" {
+func (d dialect) rebind(query string) string {
+	if d != "postgres" {
 		return query
 	}
 	var b strings.Builder
@@ -43,8 +51,8 @@ func (s *Store) rebind(query string) string {
 	return b.String()
 }
 
-func (s *Store) autoIncPK() string {
-	switch s.dialect {
+func (d dialect) autoIncPK() string {
+	switch d {
 	case "postgres":
 		return "BIGSERIAL PRIMARY KEY"
 	case "mysql":
@@ -54,27 +62,21 @@ func (s *Store) autoIncPK() string {
 	}
 }
 
-func (s *Store) textCol() string {
-	if s.dialect == "mysql" {
-		return "TEXT"
-	}
-	return "TEXT"
-}
-
-func (s *Store) varchar(n int) string {
-	if s.dialect == "mysql" {
+func (d dialect) varchar(n int) string {
+	if d == "mysql" {
 		return fmt.Sprintf("VARCHAR(%d)", n)
 	}
 	return "TEXT"
 }
 
-// Migrate creates all commercial_* tables and indexes idempotently across SQLite, PostgreSQL, and MySQL.
-func (s *Store) Migrate(ctx context.Context) error {
-	pk := s.autoIncPK()
-	vc64 := s.varchar(64)
-	vc128 := s.varchar(128)
-	vc255 := s.varchar(255)
-	txt := s.textCol()
+// migrateBaseline creates the original commercial_* tables and indexes across SQLite, PostgreSQL, and MySQL.
+// Databases created before versioned migrations already have them, so every statement stays IF NOT EXISTS.
+func migrateBaseline(ctx context.Context, tx *sql.Tx, d dialect) error {
+	pk := d.autoIncPK()
+	vc64 := d.varchar(64)
+	vc128 := d.varchar(128)
+	vc255 := d.varchar(255)
+	txt := "TEXT"
 
 	stmts := []string{
 		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS commercial_settings (
@@ -219,30 +221,24 @@ func (s *Store) Migrate(ctx context.Context) error {
 	}
 
 	for _, stmt := range stmts {
-		if _, err := s.db.ExecContext(ctx, stmt); err != nil {
+		if _, err := tx.ExecContext(ctx, stmt); err != nil {
 			return fmt.Errorf("exec ddl: %w", err)
 		}
 	}
 
-	indexes := []string{
-		`CREATE INDEX IF NOT EXISTS idx_commercial_ledger_user_created ON commercial_ledger_entries(user_id, created_at)`,
-		`CREATE INDEX IF NOT EXISTS idx_commercial_subs_user_status ON commercial_user_subscriptions(user_id, status, expires_at)`,
-		`CREATE INDEX IF NOT EXISTS idx_commercial_orders_user_created ON commercial_orders(user_id, created_at)`,
-		`CREATE INDEX IF NOT EXISTS idx_commercial_orders_status ON commercial_orders(status, created_at)`,
-		`CREATE INDEX IF NOT EXISTS idx_commercial_rebates_inviter ON commercial_rebates(inviter_user_id, created_at)`,
-		`CREATE INDEX IF NOT EXISTS idx_commercial_settlements_created ON commercial_usage_settlements(created_at)`,
-		`CREATE INDEX IF NOT EXISTS idx_commercial_settlements_model ON commercial_usage_settlements(model_id)`,
-		`CREATE INDEX IF NOT EXISTS idx_commercial_wallets_inviter ON commercial_wallets(invited_by_user_id)`,
+	indexes := [][3]string{ // name, table, columns
+		{"idx_commercial_ledger_user_created", "commercial_ledger_entries", "user_id, created_at"},
+		{"idx_commercial_subs_user_status", "commercial_user_subscriptions", "user_id, status, expires_at"},
+		{"idx_commercial_orders_user_created", "commercial_orders", "user_id, created_at"},
+		{"idx_commercial_orders_status", "commercial_orders", "status, created_at"},
+		{"idx_commercial_rebates_inviter", "commercial_rebates", "inviter_user_id, created_at"},
+		{"idx_commercial_settlements_created", "commercial_usage_settlements", "created_at"},
+		{"idx_commercial_settlements_model", "commercial_usage_settlements", "model_id"},
+		{"idx_commercial_wallets_inviter", "commercial_wallets", "invited_by_user_id"},
 	}
-	for _, idxStmt := range indexes {
-		if s.dialect == "mysql" {
-			// MySQL < 8.0.29 lacks CREATE INDEX IF NOT EXISTS; ignore duplicate-key errors.
-			stmt := strings.Replace(idxStmt, "IF NOT EXISTS ", "", 1)
-			_, _ = s.db.ExecContext(ctx, stmt)
-			continue
-		}
-		if _, err := s.db.ExecContext(ctx, idxStmt); err != nil {
-			return fmt.Errorf("create index: %w", err)
+	for _, idx := range indexes {
+		if err := createIndexIfNotExists(ctx, tx, d, idx[0], idx[1], idx[2], false); err != nil {
+			return fmt.Errorf("create index %s: %w", idx[0], err)
 		}
 	}
 

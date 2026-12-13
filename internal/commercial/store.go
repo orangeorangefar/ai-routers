@@ -1,5 +1,6 @@
 // 职责: 定义商业化存储 Store 的结构与构造函数（构造时执行建表迁移），以及跨领域共用的错误和查询辅助。
 // 关联文件:
+//   internal/commercial/migrations.go
 //   internal/commercial/store_schema.go
 //   internal/commercial/models.go
 //   internal/commercial/fx_module.go
@@ -27,10 +28,10 @@ var (
 
 type Store struct {
 	db      *sql.DB
-	dialect string // "sqlite3" | "postgres" | "mysql"
+	dialect dialect
 }
 
-// NewStore wraps an existing *sql.DB and runs idempotent DDL migrations for commercial_* tables.
+// NewStore wraps an existing *sql.DB and applies pending commercial_* schema migrations.
 func NewStore(ctx context.Context, db *sql.DB, dialectName string) (*Store, error) {
 	s := &Store{
 		db:      db,
