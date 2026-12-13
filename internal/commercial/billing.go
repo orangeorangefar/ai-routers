@@ -163,8 +163,9 @@ func ChannelAdminGuardMiddleware() gin.HandlerFunc {
 	}
 }
 
-// InvitationCreateGuardMiddleware keeps allow_self_registration=false closed: every self-registered
-// user owns a personal project, so while registration is closed only system user administrators
+// InvitationCreateGuardMiddleware keeps closed registration closed (allow_self_registration=false or
+// registration_mode=closed): every self-registered user owns a personal project, so while registration
+// is closed only system user administrators
 // (write_users from Owner, direct scope or system role) may create invitations. While it is open,
 // project user administrators, project Owners included, may invite to the X-Project-ID project as
 // upstream allows; registration through invitations stays rate limited per IP.
@@ -187,7 +188,7 @@ func InvitationCreateGuardMiddleware(svc *Service) gin.HandlerFunc {
 			c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "failed to load commercial settings"})
 			return
 		}
-		if !rs.AllowSelfRegistration {
+		if svc.registrationMode(rs) == RegistrationClosed {
 			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "self-registration is closed: only system user administrators can create invitations"})
 			return
 		}

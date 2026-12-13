@@ -97,15 +97,24 @@ func TestInvitationCreateGuard(t *testing.T) {
 		require.Equal(t, http.StatusNoContent, serveGuard(guard, users["member"], "/admin/invitations", http.Header{}))
 	})
 
+	closed := map[string]int{
+		"owner": http.StatusNoContent, "direct scope": http.StatusNoContent, "system role": http.StatusNoContent,
+		"project owner": http.StatusForbidden, "project role": http.StatusForbidden,
+		"wildcard scope": http.StatusForbidden, "member": http.StatusForbidden,
+	}
 	t.Run("self-registration closed", func(t *testing.T) {
 		guard := InvitationCreateGuardMiddleware(newSvc(t, true, false))
-		want := map[string]int{
-			"owner": http.StatusNoContent, "direct scope": http.StatusNoContent, "system role": http.StatusNoContent,
-			"project owner": http.StatusForbidden, "project role": http.StatusForbidden,
-			"wildcard scope": http.StatusForbidden, "member": http.StatusForbidden,
-		}
 		for name, u := range users {
-			require.Equal(t, want[name], serveGuard(guard, u, "/admin/invitations", http.Header{}), name)
+			require.Equal(t, closed[name], serveGuard(guard, u, "/admin/invitations", http.Header{}), name)
+		}
+	})
+
+	t.Run("registration mode closed", func(t *testing.T) {
+		svc := newSvc(t, true, true)
+		saveSettings(t, svc, func(rs *RuntimeSettings) { rs.RegistrationMode = RegistrationClosed })
+		guard := InvitationCreateGuardMiddleware(svc)
+		for name, u := range users {
+			require.Equal(t, closed[name], serveGuard(guard, u, "/admin/invitations", http.Header{}), name)
 		}
 	})
 
