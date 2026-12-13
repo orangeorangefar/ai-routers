@@ -1,7 +1,7 @@
 // 职责: 实现易支付 (EasyPay) 聚合支付协议下单、MD5 排序签名与异步回调验签。
 // 关联文件:
 //   internal/commercial/payment/provider.go
-//   internal/commercial/service.go
+//   internal/commercial/service_orders.go
 
 package payment
 

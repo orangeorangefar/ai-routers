@@ -1,7 +1,7 @@
 // 职责: 实现支持 Redis Lua 与线程安全内存回退的滑动窗口限流器，用于防止公开自助注册与赠送额度接口被恶意刷取。
 // 关联文件:
-//   internal/commercial/handlers.go
-//   internal/commercial/service.go
+//   internal/commercial/handlers_register.go
+//   internal/commercial/service_register.go
 //   internal/commercial/fx_module.go
 // 注意事项:
 //   多副本生产部署配置 Redis 时自动切换为跨实例共享的 Redis 限流，单机 SQLite 模式回退至内存滑动窗口。

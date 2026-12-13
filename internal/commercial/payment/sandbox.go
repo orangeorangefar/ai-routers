@@ -1,8 +1,8 @@
 // 职责: 提供用于本地开发与 CI 自动化联调的确定性沙箱支付通道，默认关闭仅在显式开启时可用。
 // 关联文件:
 //   internal/commercial/payment/provider.go
-//   internal/commercial/service.go
-//   internal/commercial/handlers.go
+//   internal/commercial/service_orders.go
+//   internal/commercial/handlers_orders.go
 
 package payment
 

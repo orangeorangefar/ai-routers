@@ -1,7 +1,7 @@
 // 职责: 实现微信支付官方 APIv3 Native 扫码下单、SHA256-RSA 签名与 AEAD_AES_256_GCM 回调解密验签。
 // 关联文件:
 //   internal/commercial/payment/provider.go
-//   internal/commercial/service.go
+//   internal/commercial/service_orders.go
 
 package payment
 

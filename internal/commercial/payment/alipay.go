@@ -1,7 +1,7 @@
 // 职责: 实现支付宝官方开放平台 RSA2 (SHA256WithRSA) 电脑网站下单与异步回调验签。
 // 关联文件:
 //   internal/commercial/payment/provider.go
-//   internal/commercial/service.go
+//   internal/commercial/service_orders.go
 
 package payment
 

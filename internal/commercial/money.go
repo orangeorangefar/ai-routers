@@ -1,8 +1,8 @@
 // 职责: 提供商业化模块精确的 int64 微美元 (microUSD) 资金换算与舍入工具，避免浮点精度漂移。
 // 关联文件:
 //   internal/commercial/billing.go
-//   internal/commercial/service.go
-//   internal/commercial/store.go
+//   internal/commercial/service_orders.go
+//   internal/commercial/store_settlement.go
 
 package commercial
 

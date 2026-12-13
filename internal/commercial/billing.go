@@ -2,7 +2,7 @@
 // 关联文件:
 //   internal/commercial/service.go
 //   internal/commercial/reservation.go
-//   internal/commercial/store.go
+//   internal/commercial/store_settlement.go
 //   internal/server/routes.go
 //   internal/server/codex_routes.go
 //   internal/server/biz/usage_log.go

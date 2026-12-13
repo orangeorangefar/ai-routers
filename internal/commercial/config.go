@@ -2,8 +2,8 @@
 // 关联文件:
 //   conf/conf.go
 //   internal/commercial/fx_module.go
-//   internal/commercial/service.go
-//   internal/commercial/handlers.go
+//   internal/commercial/service_settings.go
+//   internal/commercial/billing.go
 
 package commercial
 

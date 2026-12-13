@@ -1,7 +1,7 @@
 // 职责: 实现 Stripe Checkout Session 下单与 Stripe-Signature HMAC-SHA256 Webhook 验签。
 // 关联文件:
 //   internal/commercial/payment/provider.go
-//   internal/commercial/service.go
+//   internal/commercial/service_orders.go
 
 package payment
 

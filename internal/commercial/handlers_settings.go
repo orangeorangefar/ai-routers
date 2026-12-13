@@ -1,0 +1,45 @@
+// 职责: 处理管理员读取（脱敏）与更新商业运行时设置的接口。
+// 关联文件:
+//   internal/commercial/service_settings.go
+//   internal/commercial/handlers.go
+
+package commercial
+
+import (
+	"errors"
+	"net/http"
+
+	"github.com/gin-gonic/gin"
+)
+
+func (h *Handlers) registerSettingsRoutes(_, m *gin.RouterGroup) {
+	m.GET("/settings", h.AdminGetSettings)
+	m.PUT("/settings", h.AdminUpdateSettings)
+}
+
+func (h *Handlers) AdminGetSettings(c *gin.Context) {
+	rs, err := h.svc.GetMaskedSettings(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, rs)
+}
+
+func (h *Handlers) AdminUpdateSettings(c *gin.Context) {
+	var req RuntimeSettings
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	updated, err := h.svc.UpdateSettings(c.Request.Context(), req)
+	if err != nil {
+		if errors.Is(err, ErrInvalidInput) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, updated)
+}

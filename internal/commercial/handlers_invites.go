@@ -1,0 +1,54 @@
+// 职责: 处理用户邀请码、邀请人数与返佣记录查询接口。
+// 关联文件:
+//   internal/commercial/store_invites.go
+//   internal/commercial/service_users.go
+//   internal/commercial/handlers.go
+
+package commercial
+
+import (
+	"net/http"
+
+	"github.com/gin-gonic/gin"
+)
+
+func (h *Handlers) registerInviteRoutes(u, _ *gin.RouterGroup) {
+	u.GET("/invites", h.GetMyInvites)
+}
+
+func (h *Handlers) GetMyInvites(c *gin.Context) {
+	u, ok := currentUser(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
+	rs, err := h.svc.GetSettings(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	wallet, err := h.svc.Store().EnsureWallet(c.Request.Context(), u.ID, 0, nil)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	invitedCount, totalRebateMicro, records, err := h.svc.Store().GetInviteStats(c.Request.Context(), u.ID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	records = h.svc.EnrichRebates(c.Request.Context(), records)
+	if records == nil {
+		records = []RebateRecord{}
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"invite_code":        wallet.InviteCode,
+		"invited_count":      invitedCount,
+		"total_rebate_micro": totalRebateMicro,
+		"rebate_enabled":     rs.InviteRebateEnabled,
+		"rebate_mode":        rs.InviteRebateMode,
+		"rebate_percent":     rs.InviteRebatePercent,
+		"rebate_fixed_micro": rs.InviteRebateFixed,
+		"records":            records,
+	})
+}
