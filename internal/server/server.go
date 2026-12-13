@@ -121,6 +121,12 @@ func (srv *Server) Shutdown(ctx context.Context) error {
 }
 
 func Run(opts ...fx.Option) {
+	fx.New(AppOptions(opts...)...).Run()
+}
+
+// AppOptions assembles the server's fx application with opts appended, as Run starts it. Tests pass it to
+// fx.ValidateApp to check the whole graph.
+func AppOptions(opts ...fx.Option) []fx.Option {
 	constructors := []any{
 		openapi.NewGraphqlHandlers,
 		gql.NewGraphqlHandlers,
@@ -129,8 +135,8 @@ func Run(opts ...fx.Option) {
 		NewIPAccessControlRuntime,
 	}
 
-	app := fx.New(
-		append([]fx.Option{
+	return append(
+		[]fx.Option{
 			fx.NopLogger,
 			fx.Provide(constructors...),
 			dependencies.Module,
@@ -180,7 +186,5 @@ func Run(opts ...fx.Option) {
 			}),
 			fx.Invoke(SetupRoutes),
 			fx.Invoke(registerPprof),
-		}, opts...)...,
-	)
-	app.Run()
+		}, opts...)
 }

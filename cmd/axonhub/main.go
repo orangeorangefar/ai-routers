@@ -66,9 +66,14 @@ func (l *logger) LogEvent(event fxevent.Event) {
 }
 
 func startServer() {
-	server.Run(
-		fx.StartTimeout(60*time.Second),
-		fx.StopTimeout(30*time.Second),
+	server.Run(serverOptions()...)
+}
+
+// serverOptions are what main adds to the server's fx application.
+func serverOptions() []fx.Option {
+	return []fx.Option{
+		fx.StartTimeout(60 * time.Second),
+		fx.StopTimeout(30 * time.Second),
 		fx.WithLogger(func() fxevent.Logger {
 			return &logger{}
 		}),
@@ -158,7 +163,7 @@ func startServer() {
 		fx.Invoke(func(lc fx.Lifecycle, loader *conf.Loader, ipAccessControl *middleware.IPAccessControlConfig) {
 			registerConfigReload(lc, loader, ipAccessControl)
 		}),
-	)
+	}
 }
 
 func handleReload() {
