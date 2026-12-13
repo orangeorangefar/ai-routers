@@ -1,4 +1,4 @@
-// 职责: 测试支付事件日志：回调的验签失败、金额不符、核销、重复与未付都写事件并按需告警，沙箱付款也记一条，管理端可按订单号查询。
+// 职责: 测试支付事件日志：回调的验签失败、金额不符、核销、重复与未付都写事件并按需告警，伪造回调写入有上限，沙箱付款也记一条，管理端可按订单号查询。
 // 关联文件:
 //   internal/commercial/service_orders.go
 //   internal/commercial/store_payment_events.go
@@ -172,6 +172,20 @@ func TestPaymentEvents_RecordEveryCallbackOutcome(t *testing.T) {
 
 	// Without order_no the endpoint lists every order's events.
 	require.Len(t, listPaymentEvents(t, ownerRouter(svc), ""), 5)
+}
+
+// Anyone can post forged callbacks: they must not grow the event table without bound.
+func TestPaymentEvents_CapUnverifiedCallbacks(t *testing.T) {
+	ctx := context.Background()
+	store := newTestStore(t)
+	svc := newEasyPayService(t, store, "")
+	for range 70 {
+		_, err := svc.HandlePaymentWebhook(ctx, "easypay", easyPayCallback("forged", "ORD-FLOOD", "1.00", "TRADE_SUCCESS"), nil)
+		require.Error(t, err)
+	}
+	_, total, err := store.ListPaymentEvents(ctx, "ORD-FLOOD", 1, 0)
+	require.NoError(t, err)
+	require.EqualValues(t, 60, total)
 }
 
 func TestPaymentEvents_SandboxPayIsRecorded(t *testing.T) {

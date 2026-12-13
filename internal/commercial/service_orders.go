@@ -9,6 +9,7 @@
 //   公开回调一律拒绝 sandbox，沙箱订单只能经登录后的 sandbox-pay 接口核销。
 //   回调核销前校验订单渠道、币种与实付金额，CNY 订单比对下单时快照的 pay_amount_cny_cents。
 //   每次回调（含验签失败）都写一条支付事件；事件和告警在业务提交之后写，不能放进 Store 事务（SQLite 单连接会死锁）。
+//   回调只依赖已保存的验签密钥、不看渠道开关（paymentProvider），渠道关闭前发出的订单仍能入账；只有新下单要求开关打开（checkoutProvider）。
 
 package commercial
 
@@ -78,39 +79,41 @@ func (s *Service) ListEnabledPaymentChannels(ctx context.Context) ([]PaymentChan
 	return channels, nil
 }
 
-func (s *Service) resolvePaymentProvider(rs *RuntimeSettings, providerName string) (payment.Provider, error) {
+// checkoutProvider returns the gateway for a new order, which requires the channel to be switched on.
+func checkoutProvider(rs *RuntimeSettings, providerName string) (payment.Provider, error) {
+	p := rs.Payment
+	name := strings.ToLower(strings.TrimSpace(providerName))
+	enabled := map[string]bool{
+		"easypay": p.EasyPayEnabled, "alipay": p.AlipayEnabled, "wechat": p.WechatEnabled,
+		"stripe": p.StripeEnabled, "sandbox": p.SandboxEnabled,
+	}[name]
+	if !enabled {
+		return nil, ErrProviderDisabled
+	}
+	return paymentProvider(rs, name)
+}
+
+// paymentProvider builds a gateway from its stored credentials whether or not the channel is enabled:
+// callbacks and status queries need only the keys, so orders placed before a channel was switched off
+// still settle. New orders go through checkoutProvider.
+func paymentProvider(rs *RuntimeSettings, providerName string) (payment.Provider, error) {
 	p := rs.Payment
 	switch strings.ToLower(strings.TrimSpace(providerName)) {
 	case "easypay":
-		if !p.EasyPayEnabled {
-			return nil, ErrProviderDisabled
-		}
 		return &payment.EasyPayProvider{BaseURL: p.EasyPayBaseURL, PID: p.EasyPayPID, Key: p.EasyPayKey}, nil
 	case "alipay":
-		if !p.AlipayEnabled {
-			return nil, ErrProviderDisabled
-		}
 		return &payment.AlipayProvider{
 			AppID: p.AlipayAppID, PrivateKey: p.AlipayPrivateKey,
 			PublicKey: p.AlipayPublicKey, GatewayURL: p.AlipayGatewayURL,
 		}, nil
 	case "wechat":
-		if !p.WechatEnabled {
-			return nil, ErrProviderDisabled
-		}
 		return &payment.WechatPayProvider{
 			AppID: p.WechatAppID, MchID: p.WechatMchID, SerialNo: p.WechatSerialNo,
 			APIv3Key: p.WechatAPIv3Key, PrivateKey: p.WechatPrivateKey, PlatformPub: p.WechatPlatformPub,
 		}, nil
 	case "stripe":
-		if !p.StripeEnabled {
-			return nil, ErrProviderDisabled
-		}
 		return &payment.StripeProvider{SecretKey: p.StripeSecretKey, WebhookSecret: p.StripeWebhookSecret}, nil
 	case "sandbox":
-		if !p.SandboxEnabled {
-			return nil, ErrProviderDisabled
-		}
 		return &payment.SandboxProvider{}, nil
 	default:
 		return nil, ErrProviderDisabled
@@ -134,7 +137,7 @@ func (s *Service) CreateOrder(ctx context.Context, userID int, input CreateOrder
 		return nil, err
 	}
 
-	provider, err := s.resolvePaymentProvider(rs, input.Provider)
+	provider, err := checkoutProvider(rs, input.Provider)
 	if err != nil {
 		return nil, err
 	}
@@ -255,16 +258,20 @@ func (s *Service) HandlePaymentWebhook(ctx context.Context, providerName string,
 	if err != nil {
 		return nil, err
 	}
-	provider, err := s.resolvePaymentProvider(rs, normalized)
+	// Only the stored verification keys matter here, not the enabled switch: see paymentProvider.
+	provider, err := paymentProvider(rs, normalized)
 	if err != nil {
 		return nil, err
 	}
 	res, err := provider.VerifyNotify(r, body)
 	if err != nil {
-		claimed := payment.ClaimedOrderNo(r, body)
-		s.recordPaymentEvent(ctx, PaymentEvent{OrderNo: claimed, Provider: normalized, EventType: paymentEventCallback, Result: paymentResultRejected},
-			map[string]any{"error": errText(err)})
-		s.alerter.Notify(ctx, "payment_callback_rejected", normalized, map[string]any{"order_no": claimed, "error": errText(err)})
+		// Anyone can post here, so unverified callbacks get a capped share of the event log and alert log.
+		if ok, _, limitErr := s.rateLimiter.Allow(ctx, "payment_callback_rejected:"+normalized, 60, time.Minute); ok || limitErr != nil {
+			claimed := payment.ClaimedOrderNo(r, body)
+			s.recordPaymentEvent(ctx, PaymentEvent{OrderNo: claimed, Provider: normalized, EventType: paymentEventCallback, Result: paymentResultRejected},
+				map[string]any{"error": errText(err)})
+			s.alerter.Notify(ctx, "payment_callback_rejected", normalized, map[string]any{"order_no": claimed, "error": errText(err)})
+		}
 		return nil, err
 	}
 	if _, err := s.applyPaymentResult(ctx, rs, normalized, paymentEventCallback, res, nil); err != nil {
