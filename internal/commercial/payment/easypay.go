@@ -1,7 +1,9 @@
-// 职责: 实现易支付 (EasyPay) 聚合支付协议下单、MD5 排序签名、异步回调验签与 api.php 查单（协议没有关单接口）。
+// 职责: 实现易支付 (EasyPay) 聚合支付协议下单、MD5 排序签名、异步回调验签、api.php 查单与 act=refund 退款（协议没有关单和退款查询接口）。
 // 关联文件:
 //   internal/commercial/payment/provider.go
 //   internal/commercial/service_orders.go
+// 注意事项:
+//   退款接口没有退款单号，不幂等：结果未知的退款不能自动重发，只能由 Owner 到易支付后台核对后人工处理。
 
 package payment
 
@@ -161,12 +163,8 @@ func (p *EasyPayProvider) QueryOrder(ctx context.Context, orderNo, _ string) (*N
 	if strings.TrimSpace(p.BaseURL) == "" || strings.TrimSpace(p.PID) == "" || strings.TrimSpace(p.Key) == "" {
 		return nil, errors.New("easypay is not configured")
 	}
-	base := strings.TrimRight(strings.TrimSpace(p.BaseURL), "/")
-	if strings.HasSuffix(base, ".php") { // configured as the submit.php URL itself
-		base = base[:strings.LastIndex(base, "/")]
-	}
 	q := url.Values{"act": {"order"}, "pid": {p.PID}, "key": {p.Key}, "out_trade_no": {orderNo}}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/api.php?"+q.Encode(), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.apiURL()+"?"+q.Encode(), nil)
 	if err != nil {
 		return nil, errors.New("easypay order query: invalid base URL")
 	}
@@ -220,4 +218,54 @@ func (p *EasyPayProvider) QueryOrder(ctx context.Context, orderNo, _ string) (*N
 // CloseOrder is not supported: the EasyPay protocol cannot close an order, whose page stays payable.
 func (p *EasyPayProvider) CloseOrder(context.Context, string, string) (*NotifyResult, error) {
 	return nil, ErrCloseNotSupported
+}
+
+// apiURL is the merchant API endpoint, api.php next to submit.php.
+func (p *EasyPayProvider) apiURL() string {
+	base := strings.TrimRight(strings.TrimSpace(p.BaseURL), "/")
+	if strings.HasSuffix(base, ".php") { // configured as the submit.php URL itself
+		base = base[:strings.LastIndex(base, "/")]
+	}
+	return base + "/api.php"
+}
+
+// Refund calls the merchant API api.php?act=refund (POST pid, key, out_trade_no, money). Many EasyPay
+// deployments lack it: an answer that is not the API's JSON, or code -5 (no such act), is
+// ErrRefundNotSupported. A 5xx or lost answer leaves the outcome unknown.
+func (p *EasyPayProvider) Refund(ctx context.Context, req RefundRequest) (*RefundResult, error) {
+	if strings.TrimSpace(p.BaseURL) == "" || strings.TrimSpace(p.PID) == "" || strings.TrimSpace(p.Key) == "" {
+		return nil, errors.New("easypay is not configured")
+	}
+	form := url.Values{"pid": {p.PID}, "key": {p.Key}, "out_trade_no": {req.OrderNo}, "money": {yuan(req.AmountCents)}}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, p.apiURL()+"?act=refund", strings.NewReader(form.Encode()))
+	if err != nil {
+		return nil, errors.New("easypay refund: invalid base URL")
+	}
+	httpReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	status, body, err := doQuery(httpReq)
+	if err != nil {
+		return nil, fmt.Errorf("easypay refund: %w", err)
+	}
+	if status >= http.StatusInternalServerError {
+		return nil, fmt.Errorf("easypay refund: HTTP %d", status)
+	}
+	var ans struct {
+		Code json.Number `json:"code"`
+		Msg  string      `json:"msg"`
+	}
+	if status != http.StatusOK || json.Unmarshal(body, &ans) != nil || ans.Code == "" || ans.Code == "-5" {
+		return nil, ErrRefundNotSupported
+	}
+	res := &RefundResult{OrderNo: req.OrderNo, RefundNo: req.RefundNo, GatewayStatus: "code=" + string(ans.Code)}
+	if ans.Code == "1" {
+		res.Status, res.AmountCents = RefundSucceeded, req.AmountCents
+	} else {
+		res.Status, res.FailureReason = RefundFailed, fmt.Sprintf("code %s: %s", ans.Code, ans.Msg)
+	}
+	return res, nil
+}
+
+// QueryRefund is not supported: the EasyPay protocol has no refund query.
+func (p *EasyPayProvider) QueryRefund(context.Context, RefundRequest) (*RefundResult, error) {
+	return nil, ErrQueryNotSupported
 }

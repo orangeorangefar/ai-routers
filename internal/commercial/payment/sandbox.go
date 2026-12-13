@@ -35,6 +35,19 @@ func (p *SandboxProvider) CloseOrder(context.Context, string, string) (*NotifyRe
 	return nil, nil
 }
 
+// Refund succeeds at once: no money moved for a sandbox order, so only the local records change.
+func (p *SandboxProvider) Refund(_ context.Context, req RefundRequest) (*RefundResult, error) {
+	return &RefundResult{
+		OrderNo: req.OrderNo, RefundNo: req.RefundNo, ProviderRefundID: "SBX-RF-" + req.RefundNo,
+		Status: RefundSucceeded, AmountCents: req.AmountCents, GatewayStatus: "SANDBOX",
+	}, nil
+}
+
+// QueryRefund is not needed: sandbox refunds never stay pending.
+func (p *SandboxProvider) QueryRefund(context.Context, RefundRequest) (*RefundResult, error) {
+	return nil, ErrQueryNotSupported
+}
+
 func (p *SandboxProvider) VerifyNotify(_ *http.Request, body []byte) (*NotifyResult, error) {
 	var payload struct {
 		OrderNo string `json:"order_no"`

@@ -1,4 +1,4 @@
-// 职责: 实现 Stripe Checkout Session 下单、Stripe-Signature HMAC-SHA256 Webhook 验签，以及 Checkout Session 查单与过期关单。
+// 职责: 实现 Stripe Checkout Session 下单、Stripe-Signature HMAC-SHA256 Webhook 验签、Checkout Session 查单与过期关单，以及按 PaymentIntent 退款与查询退款。
 // 关联文件:
 //   internal/commercial/payment/provider.go
 //   internal/commercial/service_orders.go
@@ -182,17 +182,27 @@ func stripeMissing(err error) bool {
 	return ok && e.Status == http.StatusNotFound && e.Code == "resource_missing"
 }
 
-// api sends a Stripe API call without parameters and decodes a 200 answer into out; any other answer
-// comes back as a *stripeError.
-func (p *StripeProvider) api(ctx context.Context, method, path string, out any) error {
+// api sends a Stripe API call, with form as the body when not nil and an Idempotency-Key header when
+// idempotencyKey is set, and decodes a 200 answer into out; any other answer comes back as a *stripeError.
+func (p *StripeProvider) api(ctx context.Context, method, path string, form url.Values, idempotencyKey string, out any) error {
 	if strings.TrimSpace(p.SecretKey) == "" {
 		return errors.New("stripe secret key is not configured")
 	}
-	req, err := http.NewRequestWithContext(ctx, method, p.apiBase()+path, nil)
+	var reqBody io.Reader
+	if form != nil {
+		reqBody = strings.NewReader(form.Encode())
+	}
+	req, err := http.NewRequestWithContext(ctx, method, p.apiBase()+path, reqBody)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Authorization", "Bearer "+p.SecretKey)
+	if form != nil {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	if idempotencyKey != "" {
+		req.Header.Set("Idempotency-Key", idempotencyKey)
+	}
 	status, body, err := doQuery(req)
 	if err != nil {
 		return err
@@ -218,7 +228,7 @@ func (p *StripeProvider) QueryOrder(ctx context.Context, orderNo, sessionID stri
 		return nil, errors.New("stripe order has no checkout session id")
 	}
 	var session stripeSession
-	if err := p.api(ctx, http.MethodGet, "/v1/checkout/sessions/"+url.PathEscape(sessionID), &session); err != nil {
+	if err := p.api(ctx, http.MethodGet, "/v1/checkout/sessions/"+url.PathEscape(sessionID), nil, "", &session); err != nil {
 		if stripeMissing(err) {
 			return &NotifyResult{OrderNo: orderNo, Currency: "USD", TradeStatus: "NOT_FOUND"}, nil
 		}
@@ -242,11 +252,11 @@ func (p *StripeProvider) CloseOrder(ctx context.Context, orderNo, sessionID stri
 	}
 	path := "/v1/checkout/sessions/" + url.PathEscape(sessionID)
 	var session stripeSession
-	closeErr := p.api(ctx, http.MethodPost, path+"/expire", &session)
+	closeErr := p.api(ctx, http.MethodPost, path+"/expire", nil, "", &session)
 	if closeErr == nil || stripeMissing(closeErr) {
 		return nil, nil
 	}
-	if err := p.api(ctx, http.MethodGet, path, &session); err != nil {
+	if err := p.api(ctx, http.MethodGet, path, nil, "", &session); err != nil {
 		return nil, fmt.Errorf("stripe order close failed: %w, then the session lookup failed: %w", closeErr, err)
 	}
 	switch {
@@ -265,9 +275,130 @@ func (p *StripeProvider) CloseOrder(ctx context.Context, orderNo, sessionID stri
 	return nil, fmt.Errorf("stripe order close failed: %w (session %s, payment %s)", closeErr, session.Status, session.PaymentStatus)
 }
 
+// errNoPaymentIntent is a Stripe order without a PaymentIntent to refund: its session never took a payment.
+var errNoPaymentIntent = errors.New("stripe order has no payment intent to refund")
+
+// paymentIntent returns the PaymentIntent a refund of the order applies to: the one saved at settlement,
+// else the one of its Checkout Session. An Owner's manual mark-paid may have saved a pi_ id itself.
+func (p *StripeProvider) paymentIntent(ctx context.Context, req RefundRequest) (string, error) {
+	id := strings.TrimSpace(req.ProviderTradeNo)
+	switch {
+	case req.PaymentID != "":
+		return req.PaymentID, nil
+	case strings.HasPrefix(id, "pi_"):
+		return id, nil
+	case !strings.HasPrefix(id, "cs_"):
+		return "", errNoPaymentIntent
+	}
+	var session stripeSession
+	if err := p.api(ctx, http.MethodGet, "/v1/checkout/sessions/"+url.PathEscape(id), nil, "", &session); err != nil {
+		if stripeMissing(err) {
+			return "", errNoPaymentIntent
+		}
+		return "", err
+	}
+	if session.PaymentIntent == "" {
+		return "", errNoPaymentIntent
+	}
+	return session.PaymentIntent, nil
+}
+
+// stripeRefund is the part of a Stripe Refund that tells its outcome.
+type stripeRefund struct {
+	ID            string            `json:"id"`
+	Amount        int64             `json:"amount"`
+	Status        string            `json:"status"` // pending | requires_action | succeeded | failed | canceled
+	FailureReason string            `json:"failure_reason"`
+	Metadata      map[string]string `json:"metadata"`
+}
+
+func (r *stripeRefund) result(req RefundRequest) *RefundResult {
+	res := &RefundResult{
+		OrderNo: req.OrderNo, RefundNo: req.RefundNo, ProviderRefundID: r.ID,
+		AmountCents: r.Amount, GatewayStatus: r.Status, Status: RefundPending,
+	}
+	switch r.Status {
+	case "succeeded":
+		res.Status = RefundSucceeded
+	case "failed", "canceled":
+		res.Status, res.FailureReason = RefundFailed, strings.TrimSpace(r.Status+" "+r.FailureReason)
+	}
+	return res
+}
+
+// Refund creates a refund of the order's PaymentIntent. req.RefundNo goes both into the Idempotency-Key,
+// which Stripe keeps for 24 hours, and into metadata[refund_no], by which QueryRefund finds the refund
+// when its id was never seen.
+func (p *StripeProvider) Refund(ctx context.Context, req RefundRequest) (*RefundResult, error) {
+	failed := func(code, reason string) *RefundResult {
+		return &RefundResult{OrderNo: req.OrderNo, RefundNo: req.RefundNo, Status: RefundFailed, GatewayStatus: code, FailureReason: reason}
+	}
+	pi, err := p.paymentIntent(ctx, req)
+	switch {
+	case errors.Is(err, errNoPaymentIntent):
+		return failed("", err.Error()), nil
+	case err != nil:
+		return nil, fmt.Errorf("stripe refund: %w", err)
+	}
+	form := url.Values{
+		"payment_intent": {pi}, "amount": {strconv.FormatInt(req.AmountCents, 10)},
+		"metadata[order_no]": {req.OrderNo}, "metadata[refund_no]": {req.RefundNo},
+	}
+	if req.Reason != "" {
+		form.Set("metadata[reason]", req.Reason)
+	}
+	var r stripeRefund
+	err = p.api(ctx, http.MethodPost, "/v1/refunds", form, "refund-"+req.RefundNo, &r)
+	// A 4xx is Stripe refusing the refund, except 409 (the same key is in flight) and 429 (rate limited).
+	if e, ok := errors.AsType[*stripeError](err); ok && e.Status < 500 && e.Status != http.StatusConflict && e.Status != http.StatusTooManyRequests {
+		return failed(e.Code, e.Error()), nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("stripe refund: %w", err)
+	}
+	return r.result(req), nil
+}
+
+// QueryRefund retrieves the refund by its id, or else finds it among the PaymentIntent's refunds by
+// metadata[refund_no].
+func (p *StripeProvider) QueryRefund(ctx context.Context, req RefundRequest) (*RefundResult, error) {
+	var r stripeRefund
+	if req.ProviderRefundID != "" {
+		if err := p.api(ctx, http.MethodGet, "/v1/refunds/"+url.PathEscape(req.ProviderRefundID), nil, "", &r); err != nil {
+			return nil, fmt.Errorf("stripe refund query: %w", err)
+		}
+		return r.result(req), nil
+	}
+	notFound := &RefundResult{OrderNo: req.OrderNo, RefundNo: req.RefundNo, Status: RefundNotFound}
+	pi, err := p.paymentIntent(ctx, req)
+	switch {
+	case errors.Is(err, errNoPaymentIntent):
+		return notFound, nil
+	case err != nil:
+		return nil, fmt.Errorf("stripe refund query: %w", err)
+	}
+	var list struct {
+		Data    []stripeRefund `json:"data"`
+		HasMore bool           `json:"has_more"`
+	}
+	if err := p.api(ctx, http.MethodGet, "/v1/refunds?limit=100&payment_intent="+url.QueryEscape(pi), nil, "", &list); err != nil {
+		return nil, fmt.Errorf("stripe refund query: %w", err)
+	}
+	for _, r := range list.Data {
+		if r.Metadata["refund_no"] == req.RefundNo {
+			return r.result(req), nil
+		}
+	}
+	if list.HasMore {
+		return nil, errors.New("stripe refund query: the payment has more than 100 refunds")
+	}
+	return notFound, nil
+}
+
 // stripeSession is the part of a Checkout Session that settles an order.
 type stripeSession struct {
 	ID                string            `json:"id"`
+	PaymentIntent     string            `json:"payment_intent"`
 	ClientReferenceID string            `json:"client_reference_id"`
 	Status            string            `json:"status"` // open | complete | expired
 	PaymentStatus     string            `json:"payment_status"`

@@ -1,4 +1,4 @@
-// 职责: 列出启用的支付渠道，创建充值或套餐订单并向渠道下单，校验支付回调后幂等核销并记录支付事件，以及沙箱订单付款。
+// 职责: 列出启用的支付渠道，创建充值或套餐订单并向渠道下单，校验支付回调后幂等核销并记录支付事件（退款通知转给退款处理），以及沙箱订单付款。
 // 关联文件:
 //   internal/commercial/payment/provider.go
 //   internal/commercial/store_orders.go
@@ -10,6 +10,7 @@
 //   回调核销前校验订单渠道、币种与实付金额，CNY 订单比对下单时快照的 pay_amount_cny_cents。
 //   每次回调都写一条支付事件，验签失败的每渠道每分钟最多 60 条；事件和告警在业务提交之后写，不能放进 Store 事务（SQLite 单连接会死锁）。
 //   回调只依赖已保存的验签密钥、不看渠道开关（paymentProvider），渠道关闭前发出的订单仍能入账；只有新下单要求开关打开（checkoutProvider）。
+//   gatewayAPIBases 只给测试把微信支付和 Stripe 指到本地服务器，生产环境为 nil。
 
 package commercial
 
@@ -93,9 +94,13 @@ func checkoutProvider(rs *RuntimeSettings, providerName string) (payment.Provide
 	return paymentProvider(rs, name)
 }
 
+// gatewayAPIBases points the WeChat Pay and Stripe adapters at another API host, by provider name. Only
+// tests set it; the other gateways take their host from the settings.
+var gatewayAPIBases map[string]string
+
 // paymentProvider builds a gateway from its stored credentials whether or not the channel is enabled:
-// callbacks and status queries need only the keys, so orders placed before a channel was switched off
-// still settle. New orders go through checkoutProvider.
+// callbacks, status queries and refunds need only the keys, so orders placed before a channel was switched
+// off still settle and refund. New orders go through checkoutProvider.
 func paymentProvider(rs *RuntimeSettings, providerName string) (payment.Provider, error) {
 	p := rs.Payment
 	switch strings.ToLower(strings.TrimSpace(providerName)) {
@@ -110,9 +115,12 @@ func paymentProvider(rs *RuntimeSettings, providerName string) (payment.Provider
 		return &payment.WechatPayProvider{
 			AppID: p.WechatAppID, MchID: p.WechatMchID, SerialNo: p.WechatSerialNo,
 			APIv3Key: p.WechatAPIv3Key, PrivateKey: p.WechatPrivateKey, PlatformPub: p.WechatPlatformPub,
+			APIBaseURL: gatewayAPIBases["wechat"],
 		}, nil
 	case "stripe":
-		return &payment.StripeProvider{SecretKey: p.StripeSecretKey, WebhookSecret: p.StripeWebhookSecret}, nil
+		return &payment.StripeProvider{
+			SecretKey: p.StripeSecretKey, WebhookSecret: p.StripeWebhookSecret, APIBaseURL: gatewayAPIBases["stripe"],
+		}, nil
 	case "sandbox":
 		return &payment.SandboxProvider{}, nil
 	default:
@@ -218,10 +226,7 @@ func (s *Service) CreateOrder(ctx context.Context, userID int, input CreateOrder
 		return nil, err
 	}
 
-	baseURL := strings.TrimRight(strings.TrimSpace(rs.PublicWebBaseURL), "/")
-	if baseURL == "" {
-		baseURL = strings.TrimRight(strings.TrimSpace(requestOrigin), "/")
-	}
+	baseURL := publicBaseURL(rs, requestOrigin)
 	notifyURL := baseURL + "/commercial/payments/webhook/" + provider.Name()
 	returnURL := baseURL + "/billing?order=" + orderNo
 
@@ -250,8 +255,17 @@ func (s *Service) CreateOrder(ctx context.Context, userID int, input CreateOrder
 	return order, nil
 }
 
+// publicBaseURL is where gateways reach this site: public_web_base_url, else the origin of the request.
+func publicBaseURL(rs *RuntimeSettings, requestOrigin string) string {
+	if base := strings.TrimRight(strings.TrimSpace(rs.PublicWebBaseURL), "/"); base != "" {
+		return base
+	}
+	return strings.TrimRight(strings.TrimSpace(requestOrigin), "/")
+}
+
 // HandlePaymentWebhook verifies an incoming gateway notification, validates order provider/currency/amount,
-// and fulfills the order idempotently. Every callback is filed as a payment event.
+// and fulfills the order idempotently; a refund notification updates its refund. Every callback is filed
+// as a payment event.
 func (s *Service) HandlePaymentWebhook(ctx context.Context, providerName string, r *http.Request, body []byte) (*payment.NotifyResult, error) {
 	normalized := strings.ToLower(strings.TrimSpace(providerName))
 	// Sandbox orders must ONLY be settled via the authenticated /admin/commercial/orders/:orderNo/sandbox-pay endpoint.
@@ -278,6 +292,9 @@ func (s *Service) HandlePaymentWebhook(ctx context.Context, providerName string,
 			s.alerter.Notify(ctx, "payment_callback_rejected", normalized, map[string]any{"order_no": claimed, "error": errText(err)})
 		}
 		return nil, err
+	}
+	if res.Kind == payment.NotifyRefund {
+		return res, s.applyRefundNotify(ctx, normalized, res)
 	}
 	if _, err := s.applyPaymentResult(ctx, rs, normalized, paymentEventCallback, res, nil); err != nil {
 		return nil, err

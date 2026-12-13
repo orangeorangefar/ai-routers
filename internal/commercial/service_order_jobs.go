@@ -1,4 +1,4 @@
-// 职责: 订单后台任务（标记过期未付订单、按退避向渠道查单补单）与管理员手动同步单个订单。
+// 职责: 订单后台任务（标记过期未付订单、按退避向渠道查单补单、查询待定退款）与管理员手动同步单个订单。
 // 关联文件:
 //   internal/commercial/store_order_polls.go
 //   internal/commercial/store_orders.go
@@ -65,6 +65,7 @@ func (s *Service) runOrderJobs(ctx context.Context) {
 		log.Info(ctx, "commercial orders expired", log.Int64("count", n))
 	}
 	s.pollOrders(ctx)
+	s.pollRefunds(ctx)
 }
 
 // pollOrders queries the gateways about unpaid orders whose next poll is due, in case their callback got

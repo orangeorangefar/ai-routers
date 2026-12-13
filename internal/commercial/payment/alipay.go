@@ -1,4 +1,4 @@
-// 职责: 实现支付宝官方开放平台 RSA2 (SHA256WithRSA) 电脑网站下单、异步回调验签、alipay.trade.query 查单与 alipay.trade.close 关单。
+// 职责: 实现支付宝官方开放平台 RSA2 (SHA256WithRSA) 电脑网站下单、异步回调验签、alipay.trade.query 查单、alipay.trade.close 关单，以及 alipay.trade.refund 退款与 alipay.trade.fastpay.refund.query 退款查询。
 // 关联文件:
 //   internal/commercial/payment/provider.go
 //   internal/commercial/service_orders.go
@@ -143,24 +143,28 @@ func (p *AlipayProvider) CreateCheckout(_ context.Context, req CheckoutRequest) 
 	}, nil
 }
 
-// alipayAnswer is the common part of an Alipay API answer plus the fields alipay.trade.query adds.
+// alipayAnswer is the common part of an Alipay API answer plus the fields the query, refund and refund
+// query answers add.
 type alipayAnswer struct {
-	Code        string `json:"code"`
-	SubCode     string `json:"sub_code"`
-	SubMsg      string `json:"sub_msg"`
-	TradeNo     string `json:"trade_no"`
-	OutTradeNo  string `json:"out_trade_no"`
-	TradeStatus string `json:"trade_status"`
-	TotalAmount string `json:"total_amount"`
+	Code         string `json:"code"`
+	SubCode      string `json:"sub_code"`
+	SubMsg       string `json:"sub_msg"`
+	TradeNo      string `json:"trade_no"`
+	OutTradeNo   string `json:"out_trade_no"`
+	TradeStatus  string `json:"trade_status"`
+	TotalAmount  string `json:"total_amount"`
+	FundChange   string `json:"fund_change"`   // alipay.trade.refund: Y when this call moved money
+	RefundStatus string `json:"refund_status"` // alipay.trade.fastpay.refund.query: REFUND_SUCCESS, or left out
+	RefundAmount string `json:"refund_amount"`
 }
 
-// call sends a signed Alipay API request about orderNo and decodes the "<method>_response" object of
-// the answer. Answers are trusted on TLS; their signature is not checked.
-func (p *AlipayProvider) call(ctx context.Context, method, orderNo string) (*alipayAnswer, error) {
+// call sends a signed Alipay API request with the biz fields and decodes the "<method>_response" object
+// of the answer. Answers are trusted on TLS; their signature is not checked.
+func (p *AlipayProvider) call(ctx context.Context, method string, biz map[string]any) (*alipayAnswer, error) {
 	if strings.TrimSpace(p.AppID) == "" || strings.TrimSpace(p.PrivateKey) == "" {
 		return nil, errors.New("official Alipay is not configured")
 	}
-	values, err := p.signedParams(method, map[string]any{"out_trade_no": orderNo}, nil)
+	values, err := p.signedParams(method, biz, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -184,7 +188,7 @@ func (p *AlipayProvider) call(ctx context.Context, method, orderNo string) (*ali
 
 // QueryOrder calls alipay.trade.query.
 func (p *AlipayProvider) QueryOrder(ctx context.Context, orderNo, _ string) (*NotifyResult, error) {
-	r, err := p.call(ctx, "alipay.trade.query", orderNo)
+	r, err := p.call(ctx, "alipay.trade.query", map[string]any{"out_trade_no": orderNo})
 	if err != nil {
 		return nil, fmt.Errorf("alipay order query: %w", err)
 	}
@@ -219,7 +223,7 @@ func (p *AlipayProvider) QueryOrder(ctx context.Context, orderNo, _ string) (*No
 // CloseOrder calls alipay.trade.close. Alipay opens a page-pay trade only when the buyer visits the
 // payment page, so an unvisited one has nothing to close, though its page stays payable until time_expire.
 func (p *AlipayProvider) CloseOrder(ctx context.Context, orderNo, _ string) (*NotifyResult, error) {
-	r, err := p.call(ctx, "alipay.trade.close", orderNo)
+	r, err := p.call(ctx, "alipay.trade.close", map[string]any{"out_trade_no": orderNo})
 	if err != nil {
 		return nil, fmt.Errorf("alipay order close: %w", err)
 	}
@@ -240,6 +244,58 @@ func (p *AlipayProvider) CloseOrder(ctx context.Context, orderNo, _ string) (*No
 		return nil, nil
 	}
 	return nil, fmt.Errorf("alipay order close failed: %s with trade status %s", r.SubCode, res.TradeStatus)
+}
+
+// Refund calls alipay.trade.refund with out_request_no = req.RefundNo, which Alipay keeps idempotent per
+// trade. Alipay answers at once; when the answer says no money moved (fund_change N: a repeat of a refund
+// made before, or one still in progress) the refund query settles it.
+func (p *AlipayProvider) Refund(ctx context.Context, req RefundRequest) (*RefundResult, error) {
+	biz := map[string]any{
+		"out_trade_no": req.OrderNo, "out_request_no": req.RefundNo,
+		"refund_amount": yuan(req.AmountCents), "refund_reason": req.Reason,
+	}
+	r, err := p.call(ctx, "alipay.trade.refund", biz)
+	if err != nil {
+		return nil, fmt.Errorf("alipay refund: %w", err)
+	}
+	res := &RefundResult{OrderNo: req.OrderNo, RefundNo: req.RefundNo, GatewayStatus: strings.TrimSpace(r.Code + " " + r.SubCode)}
+	switch {
+	case r.Code == "10000" && r.FundChange == "Y":
+		res.Status, res.AmountCents = RefundSucceeded, req.AmountCents
+		return res, nil
+	case r.Code == "10000":
+		if q, err := p.QueryRefund(ctx, req); err == nil && q.Status == RefundSucceeded {
+			return q, nil
+		}
+		res.Status, res.GatewayStatus = RefundPending, "fund_change="+r.FundChange // the poller asks again
+		return res, nil
+	case r.Code == "20000", r.SubCode == "ACQ.SYSTEM_ERROR":
+		// Alipay asks to retry with the same out_request_no: the outcome is not known yet.
+		return nil, fmt.Errorf("alipay refund failed: %s %s %s", r.Code, r.SubCode, r.SubMsg)
+	}
+	res.Status, res.FailureReason = RefundFailed, strings.TrimSpace(r.SubCode+" "+r.SubMsg)
+	return res, nil
+}
+
+// QueryRefund calls alipay.trade.fastpay.refund.query. Alipay leaves refund_status out for a refund it
+// never got or that failed; both come back RefundNotFound, as sending the same out_request_no again then
+// either makes the refund or says why not.
+func (p *AlipayProvider) QueryRefund(ctx context.Context, req RefundRequest) (*RefundResult, error) {
+	r, err := p.call(ctx, "alipay.trade.fastpay.refund.query", map[string]any{"out_trade_no": req.OrderNo, "out_request_no": req.RefundNo})
+	if err != nil {
+		return nil, fmt.Errorf("alipay refund query: %w", err)
+	}
+	res := &RefundResult{OrderNo: req.OrderNo, RefundNo: req.RefundNo, GatewayStatus: r.RefundStatus}
+	switch {
+	case r.Code == "10000" && r.RefundStatus == "REFUND_SUCCESS":
+		res.Status = RefundSucceeded
+		res.AmountCents, _ = ParseDecimalToCents(r.RefundAmount)
+	case r.Code == "10000", r.SubCode == "ACQ.TRADE_NOT_EXIST":
+		res.Status, res.GatewayStatus = RefundNotFound, strings.TrimSpace(r.Code+" "+r.SubCode)
+	default:
+		return nil, fmt.Errorf("alipay refund query failed: %s %s %s", r.Code, r.SubCode, r.SubMsg)
+	}
+	return res, nil
 }
 
 func (p *AlipayProvider) VerifyNotify(r *http.Request, body []byte) (*NotifyResult, error) {

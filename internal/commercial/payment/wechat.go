@@ -1,4 +1,4 @@
-// 职责: 实现微信支付官方 APIv3 Native 扫码下单、SHA256-RSA 签名、AEAD_AES_256_GCM 回调解密验签，以及按商户订单号查单与关单。
+// 职责: 实现微信支付官方 APIv3 Native 扫码下单、SHA256-RSA 签名、AEAD_AES_256_GCM 回调解密验签（支付与退款通知），按商户订单号查单与关单，以及申请退款与查询退款。
 // 关联文件:
 //   internal/commercial/payment/provider.go
 //   internal/commercial/service_orders.go
@@ -222,7 +222,126 @@ func (p *WechatPayProvider) VerifyNotify(r *http.Request, body []byte) (*NotifyR
 	if err != nil {
 		return nil, err
 	}
+	if strings.HasPrefix(envelope.EventType, "REFUND.") {
+		return p.refundNotifyResult(plain)
+	}
 	return p.transactionResult(plain)
+}
+
+// wechatRefund is a WeChat Pay refund, from a refund or refund query answer or a decrypted refund callback.
+type wechatRefund struct {
+	MchID        string `json:"mchid"` // callbacks only
+	RefundID     string `json:"refund_id"`
+	OutRefundNo  string `json:"out_refund_no"`
+	OutTradeNo   string `json:"out_trade_no"`
+	Status       string `json:"status"`        // refund and query answers
+	RefundStatus string `json:"refund_status"` // callbacks
+	Amount       struct {
+		Refund int64 `json:"refund"`
+	} `json:"amount"`
+}
+
+func (w *wechatRefund) result() *RefundResult {
+	status := w.Status
+	if status == "" {
+		status = w.RefundStatus
+	}
+	res := &RefundResult{
+		OrderNo: w.OutTradeNo, RefundNo: w.OutRefundNo, ProviderRefundID: w.RefundID,
+		AmountCents: w.Amount.Refund, GatewayStatus: status, Status: RefundPending, // PROCESSING
+	}
+	switch status {
+	case "SUCCESS":
+		res.Status = RefundSucceeded
+	case "CLOSED":
+		res.Status, res.FailureReason = RefundFailed, "CLOSED: WeChat Pay closed the refund"
+	case "ABNORMAL": // e.g. the buyer's bank card is gone: the merchant must refund it another way
+		res.Abnormal = true
+	}
+	return res
+}
+
+// refundAnswer decodes a refund or refund query answer, which must be about req's refund.
+func refundAnswer(body []byte, req RefundRequest) (*RefundResult, error) {
+	var w wechatRefund
+	if err := json.Unmarshal(body, &w); err != nil {
+		return nil, fmt.Errorf("decode wechat refund: %w", err)
+	}
+	if w.OutRefundNo != req.RefundNo {
+		return nil, fmt.Errorf("wechat answered for refund %q", w.OutRefundNo)
+	}
+	return w.result(), nil
+}
+
+// refundNotifyResult checks a decrypted REFUND.* callback against this merchant.
+func (p *WechatPayProvider) refundNotifyResult(plain []byte) (*NotifyResult, error) {
+	var w wechatRefund
+	if err := json.Unmarshal(plain, &w); err != nil {
+		return nil, fmt.Errorf("parse wechat refund notify: %w", err)
+	}
+	if w.OutTradeNo == "" || w.OutRefundNo == "" {
+		return nil, errors.New("missing out_trade_no or out_refund_no in wechat refund notify")
+	}
+	if expected := strings.TrimSpace(p.MchID); expected != "" && w.MchID != expected {
+		return nil, fmt.Errorf("wechat mchid mismatch: expected %s, got %s", expected, w.MchID)
+	}
+	return &NotifyResult{
+		OrderNo: w.OutTradeNo, Currency: "CNY", TradeStatus: w.RefundStatus, Kind: NotifyRefund, Refund: w.result(),
+		AckBody: `{"code":"SUCCESS","message":"OK"}`, AckContentType: "application/json",
+	}, nil
+}
+
+// Refund calls POST /v3/refund/domestic/refunds with out_refund_no = req.RefundNo, which WeChat Pay keeps
+// idempotent. A refund to a bank card finishes later (PROCESSING); its callback or a query tells when.
+func (p *WechatPayProvider) Refund(ctx context.Context, req RefundRequest) (*RefundResult, error) {
+	payload := map[string]any{
+		"out_trade_no": req.OrderNo, "out_refund_no": req.RefundNo,
+		"amount": map[string]any{"refund": req.AmountCents, "total": req.TotalCents, "currency": "CNY"},
+	}
+	if req.Reason != "" {
+		payload["reason"] = req.Reason
+	}
+	if req.NotifyURL != "" {
+		payload["notify_url"] = req.NotifyURL
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	status, ans, err := p.api(ctx, http.MethodPost, "/v3/refund/domestic/refunds", body)
+	if err != nil {
+		return nil, fmt.Errorf("wechat refund: %w", err)
+	}
+	if status == http.StatusOK {
+		return refundAnswer(ans, req)
+	}
+	var e struct{ Code, Message string }
+	_ = json.Unmarshal(ans, &e)
+	if status == http.StatusTooManyRequests || status >= http.StatusInternalServerError {
+		// WeChat Pay asks to retry with the same out_refund_no: the outcome is not known yet.
+		return nil, fmt.Errorf("wechat refund failed: HTTP %d %s %s", status, e.Code, e.Message)
+	}
+	return &RefundResult{
+		OrderNo: req.OrderNo, RefundNo: req.RefundNo, Status: RefundFailed,
+		GatewayStatus: e.Code, FailureReason: strings.TrimSpace(e.Code + " " + e.Message),
+	}, nil
+}
+
+// QueryRefund fetches the refund by out_refund_no.
+func (p *WechatPayProvider) QueryRefund(ctx context.Context, req RefundRequest) (*RefundResult, error) {
+	status, ans, err := p.api(ctx, http.MethodGet, "/v3/refund/domestic/refunds/"+url.PathEscape(req.RefundNo), nil)
+	if err != nil {
+		return nil, fmt.Errorf("wechat refund query: %w", err)
+	}
+	if status == http.StatusOK {
+		return refundAnswer(ans, req)
+	}
+	var e struct{ Code, Message string }
+	_ = json.Unmarshal(ans, &e)
+	if status == http.StatusNotFound && e.Code == "RESOURCE_NOT_EXISTS" {
+		return &RefundResult{OrderNo: req.OrderNo, RefundNo: req.RefundNo, Status: RefundNotFound, GatewayStatus: e.Code}, nil
+	}
+	return nil, fmt.Errorf("wechat refund query failed: HTTP %d %s %s", status, e.Code, e.Message)
 }
 
 // api sends a merchant-signed APIv3 call (body nil for GET) and returns the HTTP status and body. Answers

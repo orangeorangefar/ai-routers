@@ -223,6 +223,8 @@ type Order struct {
 	ExpiresAt        time.Time  `json:"expires_at"`
 	CreatedAt        time.Time  `json:"created_at"`
 	UpdatedAt        time.Time  `json:"updated_at"`
+	RefundedMicro    int64      `json:"refunded_micro"`            // credits refunded so far, pending refunds included
+	SubscriptionID   *int64     `json:"subscription_id,omitempty"` // the plan subscription settling the order started
 }
 
 // RedeemCode represents an admin-issued prepaid gift/recharge voucher.

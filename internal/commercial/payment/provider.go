@@ -1,4 +1,4 @@
-// 职责: 定义商业化支付网关统一接口（下单、回调验签、查单、关单）、请求/响应结构，以及网关 API 调用与 PEM 密钥解析等通用工具。
+// 职责: 定义商业化支付网关统一接口（下单、回调验签、查单、关单、退款与退款查询）、请求/响应结构，以及网关 API 调用与 PEM 密钥解析等通用工具。
 // 关联文件:
 //   internal/commercial/payment/easypay.go
 //   internal/commercial/payment/alipay.go
@@ -6,7 +6,7 @@
 //   internal/commercial/payment/stripe.go
 //   internal/commercial/service_orders.go
 // 注意事项:
-//   查单和关单的答复不验签、只信 TLS：doQuery 要求 https（测试用的回环地址除外）且不跟随重定向；
+//   查单、关单和退款的答复不验签、只信 TLS：doQuery 要求 https（测试用的回环地址除外）且不跟随重定向；
 //   易支付把商户密钥放在查单 URL 里，doQuery 返回的错误不能带 URL。
 //   CloseOrder 遇到渠道拒绝关单时要先查单分清「已付」和「早已关闭」：已付返回付款结果交给调用方核销，不能当成关单失败。
 
@@ -64,7 +64,16 @@ type NotifyResult struct {
 	TradeStatus     string // The gateway's own status, e.g. TRADE_SUCCESS or NOTPAY, for the payment event log
 	AckBody         string
 	AckContentType  string
+
+	// Kind says what a callback reports: "" is a payment answer as above, else one of the Notify* kinds.
+	Kind   string
+	Refund *RefundResult // NotifyRefund: the refund's new state
 }
+
+// Callback kinds besides a payment answer, see NotifyResult.Kind.
+const (
+	NotifyRefund = "refund" // a refund of the order changed state
+)
 
 var claimedOrderNoPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
@@ -162,6 +171,12 @@ type Provider interface {
 	// nil, nil; an order the gateway never opened counts as closed. When the gateway has already taken
 	// the payment it returns that paid answer instead, to be settled like a callback (Ack fields unset).
 	CloseOrder(ctx context.Context, orderNo, providerTradeNo string) (*NotifyResult, error)
+	// Refund asks the gateway to return req.AmountCents of a paid order. req.RefundNo makes it idempotent:
+	// sending the same refund again gets the first one's outcome, never a second refund. An error means
+	// the outcome is unknown and the refund may have been made, except ErrRefundNotSupported: it was not.
+	Refund(ctx context.Context, req RefundRequest) (*RefundResult, error)
+	// QueryRefund asks about a refund sent before; RefundNotFound means the gateway never got it.
+	QueryRefund(ctx context.Context, req RefundRequest) (*RefundResult, error)
 }
 
 var (
@@ -179,7 +194,7 @@ var queryClient = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
-// doQuery sends an order query or close call and returns the HTTP status and up to 1 MiB of body.
+// doQuery sends an order query, close or refund call and returns the HTTP status and up to 1 MiB of body.
 // Answers are not signature-checked, so the URL must be https (loopback hosts aside, for tests). Errors
 // leave the URL out: EasyPay puts the merchant key in it. Callers prefix errors with the call made.
 func doQuery(req *http.Request) (int, []byte, error) {

@@ -40,6 +40,8 @@ var migrations = []migration{
 	{ID: "20261213_payments_0001_payment_events", Up: migratePaymentEvents},
 	{ID: "20261213_payments_0002_order_polls", Up: migrateOrderPolls},
 	{ID: "20261213_payments_0003_rebate_invitee_index", Up: migrateRebateInviteeIndex},
+	{ID: "20261213_payments_0004_refunds", Up: migrateRefunds},
+	{ID: "20261213_payments_0005_order_refunds", Up: migrateOrderRefunds},
 
 	// security: 20261213_security_*
 

@@ -1,11 +1,12 @@
-// 职责: 实现支付订单的创建与查询、超时订单置为 expired、未付订单置为 cancelled，以及未付→paid 的幂等核销（入账或开通套餐，并发放邀请返佣）。
+// 职责: 实现支付订单的创建与查询、超时订单置为 expired、未付订单置为 cancelled，以及未付→paid 的幂等核销（入账或开通套餐并记下订阅，发放邀请返佣）。
 // 关联文件:
 //   internal/commercial/store.go
 //   internal/commercial/store_plans.go
 //   internal/commercial/service_orders.go
 //   internal/commercial/models.go
 // 注意事项:
-//   CompleteOrderPaid 以 UPDATE … WHERE status IN ('pending','expired','cancelled') 的影响行数判定首次核销，重复回调返回 alreadyPaid。
+//   CompleteOrderPaid 以 UPDATE … WHERE status IN ('pending','expired','cancelled','failed') 的影响行数判定首次核销，重复回调返回 alreadyPaid；
+//   已退款和部分退款的订单也算已付（支付宝部分退款后还会再发 TRADE_SUCCESS 通知），不能再次入账。
 //   过期和取消只表示不再发起新支付：渠道确认已付的过期或已取消订单照常入账；套餐已被删除时改为把实付金额充进钱包。
 //   核销事务内查询套餐必须用 getPlanQuery(ctx, tx, …)，不能走 s.db，否则 SQLite 单连接会死锁。
 //   返佣在两条入账路径都锁住付款人钱包行之后发放；PostgreSQL/MySQL 上事务用 READ COMMITTED，返佣上限才能看到并发核销。
@@ -108,34 +109,43 @@ func (s *Store) UpdateOrderCheckout(ctx context.Context, orderNo, payURL, qrCode
 	return err
 }
 
-func (s *Store) GetOrderByNo(ctx context.Context, orderNo string) (*Order, error) {
+// orderColumns and scanOrder read an order; refunded_micro and subscription_id come from a later migration.
+const orderColumns = `id, order_no, user_id, order_type, plan_id, provider, pay_channel, amount_micro, pay_amount_cny_cents,
+	currency, status, provider_trade_no, pay_url, qr_code, paid_at, expires_at, created_at, updated_at, refunded_micro, subscription_id`
+
+func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 	var o Order
-	var planID sql.NullInt64
+	var planID, subID sql.NullInt64
 	var paidAt sql.NullTime
-	err := s.db.QueryRowContext(ctx, s.rebind(`
-		SELECT id, order_no, user_id, order_type, plan_id, provider, pay_channel, amount_micro, pay_amount_cny_cents,
-		       currency, status, provider_trade_no, pay_url, qr_code, paid_at, expires_at, created_at, updated_at
-		FROM commercial_orders WHERE order_no = ?
-	`), orderNo).Scan(
+	if err := row.Scan(
 		&o.ID, &o.OrderNo, &o.UserID, &o.OrderType, &planID, &o.Provider, &o.PayChannel,
 		&o.AmountMicro, &o.PayAmountCNYCent, &o.Currency, &o.Status, &o.ProviderTradeNo,
-		&o.PayURL, &o.QRCode, &paidAt, &o.ExpiresAt, &o.CreatedAt, &o.UpdatedAt,
-	)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
-	}
-	if err != nil {
+		&o.PayURL, &o.QRCode, &paidAt, &o.ExpiresAt, &o.CreatedAt, &o.UpdatedAt, &o.RefundedMicro, &subID,
+	); err != nil {
 		return nil, err
 	}
 	if planID.Valid {
-		v := planID.Int64
-		o.PlanID = &v
+		o.PlanID = &planID.Int64
+	}
+	if subID.Valid {
+		o.SubscriptionID = &subID.Int64
 	}
 	if paidAt.Valid {
-		t := paidAt.Time
-		o.PaidAt = &t
+		o.PaidAt = &paidAt.Time
 	}
 	return &o, nil
+}
+
+func (s *Store) GetOrderByNo(ctx context.Context, orderNo string) (*Order, error) {
+	return s.getOrderQuery(ctx, s.db, orderNo)
+}
+
+func (s *Store) getOrderQuery(ctx context.Context, qr queryRower, orderNo string) (*Order, error) {
+	o, err := scanOrder(qr.QueryRowContext(ctx, s.rebind(`SELECT `+orderColumns+` FROM commercial_orders WHERE order_no = ?`), orderNo))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return o, err
 }
 
 func (s *Store) ListOrders(ctx context.Context, userID *int, status string, limit, offset int) ([]Order, int64, error) {
@@ -164,9 +174,7 @@ func (s *Store) ListOrders(ctx context.Context, userID *int, status string, limi
 
 	qArgs := append(append([]any{}, args...), limit, offset)
 	rows, err := s.db.QueryContext(ctx, s.rebind(`
-		SELECT id, order_no, user_id, order_type, plan_id, provider, pay_channel, amount_micro, pay_amount_cny_cents,
-		       currency, status, provider_trade_no, pay_url, qr_code, paid_at, expires_at, created_at, updated_at
-		FROM commercial_orders `+where+` ORDER BY id DESC LIMIT ? OFFSET ?
+		SELECT `+orderColumns+` FROM commercial_orders `+where+` ORDER BY id DESC LIMIT ? OFFSET ?
 	`), qArgs...)
 	if err != nil {
 		return nil, 0, err
@@ -175,42 +183,29 @@ func (s *Store) ListOrders(ctx context.Context, userID *int, status string, limi
 
 	var list []Order
 	for rows.Next() {
-		var o Order
-		var planID sql.NullInt64
-		var paidAt sql.NullTime
-		if err := rows.Scan(
-			&o.ID, &o.OrderNo, &o.UserID, &o.OrderType, &planID, &o.Provider, &o.PayChannel,
-			&o.AmountMicro, &o.PayAmountCNYCent, &o.Currency, &o.Status, &o.ProviderTradeNo,
-			&o.PayURL, &o.QRCode, &paidAt, &o.ExpiresAt, &o.CreatedAt, &o.UpdatedAt,
-		); err != nil {
+		o, err := scanOrder(rows)
+		if err != nil {
 			return nil, 0, err
 		}
-		if planID.Valid {
-			v := planID.Int64
-			o.PlanID = &v
-		}
-		if paidAt.Valid {
-			t := paidAt.Time
-			o.PaidAt = &t
-		}
-		list = append(list, o)
+		list = append(list, *o)
 	}
 	return list, total, rows.Err()
 }
 
-// CompleteOrderPaid transitions an unpaid (pending, expired or cancelled) order to paid idempotently inside a single transaction,
+// CompleteOrderPaid transitions an unpaid (pending, expired, cancelled or failed) order to paid idempotently inside a single transaction,
 // credits wallet or activates subscription plan, and pays out referral rebate if configured (see payRebateTx).
-// Returns (order, alreadyPaid, error).
+// Returns (order, alreadyPaid, error); a refunded order counts as already paid.
 func (s *Store) CompleteOrderPaid(ctx context.Context, orderNo, providerTradeNo string, rs *RuntimeSettings) (*Order, bool, error) {
 	order, err := s.GetOrderByNo(ctx, orderNo)
 	if err != nil {
 		return nil, false, err
 	}
-	if order.Status == OrderStatusPaid {
+	if order.settled() {
 		return order, true, nil
 	}
 	// Expiry and cancellation only stop new payments being started: once the gateway confirms the money, it lands.
-	if order.Status != OrderStatusPending && order.Status != OrderStatusExpired && order.Status != OrderStatusCancelled {
+	// A failed order too: an Owner may mark one paid that the gateway reported failed by mistake.
+	if order.Status != OrderStatusPending && order.Status != OrderStatusExpired && order.Status != OrderStatusCancelled && order.Status != OrderStatusFailed {
 		return nil, false, ErrAlreadyPaid
 	}
 
@@ -237,8 +232,8 @@ func (s *Store) CompleteOrderPaid(ctx context.Context, orderNo, providerTradeNo 
 		UPDATE commercial_orders
 		SET status = ?, provider_trade_no = CASE WHEN ? <> '' THEN ? ELSE provider_trade_no END,
 		    paid_at = ?, updated_at = ?
-		WHERE order_no = ? AND status IN (?, ?, ?)
-	`), OrderStatusPaid, providerTradeNo, providerTradeNo, now, now, orderNo, OrderStatusPending, OrderStatusExpired, OrderStatusCancelled)
+		WHERE order_no = ? AND status IN (?, ?, ?, ?)
+	`), OrderStatusPaid, providerTradeNo, providerTradeNo, now, now, orderNo, OrderStatusPending, OrderStatusExpired, OrderStatusCancelled, OrderStatusFailed)
 	if err != nil {
 		return nil, false, err
 	}
@@ -250,7 +245,7 @@ func (s *Store) CompleteOrderPaid(ctx context.Context, orderNo, providerTradeNo 
 		if getErr != nil {
 			return nil, false, getErr
 		}
-		if latest.Status != OrderStatusPaid {
+		if !latest.settled() {
 			return nil, false, ErrAlreadyPaid
 		}
 		return latest, true, nil
@@ -271,6 +266,10 @@ func (s *Store) CompleteOrderPaid(ctx context.Context, orderNo, providerTradeNo 
 	if plan != nil {
 		sub, err := s.activateSubscriptionTx(ctx, tx, order.UserID, plan, now)
 		if err != nil {
+			return nil, false, err
+		}
+		// A full refund of the order ends this subscription.
+		if _, err := tx.ExecContext(ctx, s.rebind(`UPDATE commercial_orders SET subscription_id = ? WHERE order_no = ?`), sub.ID, orderNo); err != nil {
 			return nil, false, err
 		}
 		// Record topup total for revenue tracking without adding extra spendable wallet balance.
