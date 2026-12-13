@@ -35,6 +35,8 @@ func (s *Store) planSlugFree(ctx context.Context, slug string, exceptID int64) e
 	return nil
 }
 
+// SeedDefaultPlans adds example plans to a database without any, disabled: their quotas are worth more than their
+// prices at the default sell multiplier, so an operator has to price them before selling. Existing plans stay as they are.
 func (s *Store) SeedDefaultPlans(ctx context.Context) error {
 	var count int64
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM commercial_plans`).Scan(&count); err != nil {
@@ -57,7 +59,7 @@ func (s *Store) SeedDefaultPlans(ctx context.Context) error {
 			MonthlyQuotaMicro: 15_000_000, // $15.00/month value
 			AllowedModels:     []string{},
 			SortOrder:         1,
-			Enabled:           true,
+			Enabled:           false,
 		},
 		{
 			Slug:              "pro-coding-monthly",
@@ -71,7 +73,7 @@ func (s *Store) SeedDefaultPlans(ctx context.Context) error {
 			MonthlyQuotaMicro: 50_000_000, // $50.00/month value
 			AllowedModels:     []string{},
 			SortOrder:         2,
-			Enabled:           true,
+			Enabled:           false,
 		},
 		{
 			Slug:              "team-scale-monthly",
@@ -85,7 +87,7 @@ func (s *Store) SeedDefaultPlans(ctx context.Context) error {
 			MonthlyQuotaMicro: 180_000_000, // $180.00/month value
 			AllowedModels:     []string{},
 			SortOrder:         3,
-			Enabled:           true,
+			Enabled:           false,
 		},
 	}
 
