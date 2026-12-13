@@ -330,40 +330,91 @@ type PublicModelPricing struct {
 	ModalitiesOutput []string `json:"modalities_output"`
 }
 
-// DailyProfitPoint is one day in the commercial admin profit chart.
+// ReportFigures are the summable figures of a profit report, for one day or a whole range. Revenue is cash: usage
+// paid from wallets, and plans when sold; usage a plan's quota covers is not revenue again.
+type ReportFigures struct {
+	Requests               int64 `json:"requests"`
+	WalletRevenueMicro     int64 `json:"wallet_revenue_micro"`      // usage paid from wallets
+	PlanSalesMicro         int64 `json:"plan_sales_micro"`          // plan purchases and renewals, less refunds
+	RevenueMicro           int64 `json:"revenue_micro"`             // wallet revenue + plan sales
+	UpstreamCostMicro      int64 `json:"upstream_cost_micro"`       // upstream cost known
+	ProfitMicro            int64 `json:"profit_micro"`              // revenue - upstream cost known
+	UsageRetailMicro       int64 `json:"usage_retail_micro"`        // all usage at retail prices, whoever paid: not revenue
+	PlanQuotaUsedMicro     int64 `json:"plan_quota_used_micro"`     // usage plans paid for
+	UnknownCostRequests    int64 `json:"unknown_cost_requests"`     // charged without a known upstream cost: fallback rate, per call without usage, estimates
+	UnknownCostRetailMicro int64 `json:"unknown_cost_retail_micro"` // usage at retail of those
+	EstimatedCharges       int64 `json:"estimated_charges"`         // estimates charged for requests that never reported usage
+	EstimatedRetailMicro   int64 `json:"estimated_retail_micro"`
+	PaidOrders             int64 `json:"paid_orders"`
+	TopupMicro             int64 `json:"topup_micro"` // paid orders, top-ups and plans alike
+	RebatesMicro           int64 `json:"rebates_micro"`
+}
+
+func (f *ReportFigures) add(o ReportFigures) {
+	f.Requests += o.Requests
+	f.WalletRevenueMicro += o.WalletRevenueMicro
+	f.PlanSalesMicro += o.PlanSalesMicro
+	f.UpstreamCostMicro += o.UpstreamCostMicro
+	f.UsageRetailMicro += o.UsageRetailMicro
+	f.PlanQuotaUsedMicro += o.PlanQuotaUsedMicro
+	f.UnknownCostRequests += o.UnknownCostRequests
+	f.UnknownCostRetailMicro += o.UnknownCostRetailMicro
+	f.EstimatedCharges += o.EstimatedCharges
+	f.EstimatedRetailMicro += o.EstimatedRetailMicro
+	f.PaidOrders += o.PaidOrders
+	f.TopupMicro += o.TopupMicro
+	f.RebatesMicro += o.RebatesMicro
+	f.derive()
+}
+
+func (f *ReportFigures) derive() {
+	f.RevenueMicro = f.WalletRevenueMicro + f.PlanSalesMicro
+	f.ProfitMicro = f.RevenueMicro - f.UpstreamCostMicro
+}
+
+// DailyProfitPoint is one quota-time-zone day in the commercial admin profit chart.
 type DailyProfitPoint struct {
-	Date              string `json:"date"`
-	Requests          int64  `json:"requests"`
-	TopupMicro        int64  `json:"topup_micro"`
-	UpstreamCostMicro int64  `json:"upstream_cost_micro"`
-	RetailChargeMicro int64  `json:"retail_charge_micro"`
-	ProfitMicro       int64  `json:"profit_micro"`
+	Date string `json:"date"`
+	ReportFigures
+	RetailChargeMicro int64 `json:"retail_charge_micro"` // revenue_micro under its earlier name
 }
 
-// ModelProfitSummary aggregates profit by model.
+// ModelProfitSummary aggregates a report's usage by model. Plan sales belong to no model, so a model's revenue is
+// what wallets paid for it.
 type ModelProfitSummary struct {
-	ModelID           string `json:"model_id"`
-	Requests          int64  `json:"requests"`
-	TotalTokens       int64  `json:"total_tokens"`
-	UpstreamCostMicro int64  `json:"upstream_cost_micro"`
-	RetailChargeMicro int64  `json:"retail_charge_micro"`
-	ProfitMicro       int64  `json:"profit_micro"`
+	ModelID             string `json:"model_id"`
+	Requests            int64  `json:"requests"`
+	TotalTokens         int64  `json:"total_tokens"`
+	UpstreamCostMicro   int64  `json:"upstream_cost_micro"` // known
+	WalletRevenueMicro  int64  `json:"wallet_revenue_micro"`
+	ProfitMicro         int64  `json:"profit_micro"` // wallet revenue - upstream cost known
+	UsageRetailMicro    int64  `json:"usage_retail_micro"`
+	PlanQuotaUsedMicro  int64  `json:"plan_quota_used_micro"`
+	UnknownCostRequests int64  `json:"unknown_cost_requests"`
+	RetailChargeMicro   int64  `json:"retail_charge_micro"` // wallet_revenue_micro under its earlier name
 }
 
-// ProfitOverview powers the commercial admin reconciliation dashboard.
+// ProfitOverview powers the commercial admin reconciliation dashboard for the days From to To in QuotaTimezone.
+// Users, wallet balances and active subscriptions are as of now; everything else is within the range.
 type ProfitOverview struct {
+	From                string               `json:"from"`
+	To                  string               `json:"to"`
+	QuotaTimezone       string               `json:"quota_timezone"`
 	TotalUsers          int64                `json:"total_users"`
 	ActiveSubscriptions int64                `json:"active_subscriptions"`
-	PaidOrdersCount     int64                `json:"paid_orders_count"`
-	TotalTopupMicro     int64                `json:"total_topup_micro"`
 	TotalWalletBalMicro int64                `json:"total_wallet_balance_micro"`
-	TotalUpstreamMicro  int64                `json:"total_upstream_cost_micro"`
-	TotalRetailMicro    int64                `json:"total_retail_charge_micro"`
-	GrossProfitMicro    int64                `json:"gross_profit_micro"`
-	GrossMarginPercent  float64              `json:"gross_margin_percent"`
-	TotalRebatesMicro   int64                `json:"total_rebates_micro"`
+	Totals              ReportFigures        `json:"totals"`
+	GrossMarginPercent  float64              `json:"gross_margin_percent"` // profit / revenue
 	DailySeries         []DailyProfitPoint   `json:"daily_series"`
 	TopModels           []ModelProfitSummary `json:"top_models"`
+
+	// Totals under their earlier names; total_retail_charge_micro is revenue_micro.
+	PaidOrdersCount    int64 `json:"paid_orders_count"`
+	TotalTopupMicro    int64 `json:"total_topup_micro"`
+	TotalUpstreamMicro int64 `json:"total_upstream_cost_micro"`
+	TotalRetailMicro   int64 `json:"total_retail_charge_micro"`
+	GrossProfitMicro   int64 `json:"gross_profit_micro"`
+	TotalRebatesMicro  int64 `json:"total_rebates_micro"`
 }
 
 // PlanAllowsModel returns true if the plan's allowed_models whitelist permits modelID, the model the user

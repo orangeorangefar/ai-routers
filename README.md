@@ -21,7 +21,7 @@ AI Routers is an open-source, commercial-ready **AI API Aggregation & Adaptive R
 - **Growth & Commercial Operations（增长与毛利对账后台）**:
   - Public bilingual portal (`/portal`) with live model pricing, interactive token cost calculator, live routing simulator, and 5-minute quickstart snippets.
   - Public self-registration (`/sign-up`) with IP sliding-window rate limiting, atomic personal workspace provisioning, welcome bonus, prepaid redeem voucher batches, and referral recharge rebates.
-  - Owner-only Commercial Ops console (`/commercial`) with SQL-aggregated daily gross profit reconciliation (`Upstream Cost` vs `Retail Charge` vs `Gross Margin`), wallet auditing, plan CRUD, and white-label runtime brand/payment settings.
+  - Owner-only Commercial Ops console (`/commercial`) with daily gross profit reconciliation by quota-time-zone day (revenue from wallet-paid usage and plan sales vs known upstream cost, with unknown-cost and estimated charges listed apart) and a full CSV export, wallet auditing, plan CRUD, and white-label runtime brand/payment settings.
 
 ---
 

@@ -232,12 +232,13 @@ func TestSubscriptionSpilloverAndProfitReconciliation(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, int64(1_700_000), wAfter.BalanceMicro)
 
-	ov, err := store.GetProfitOverview(ctx, 7)
+	ov, err := store.GetProfitOverview(ctx, lastDays(t, 7))
 	require.NoError(t, err)
 	require.Equal(t, int64(600_000), ov.TotalUpstreamMicro)
-	require.Equal(t, int64(800_000), ov.TotalRetailMicro)
-	require.Equal(t, int64(200_000), ov.GrossProfitMicro)
-	require.Equal(t, 25.0, ov.GrossMarginPercent)
+	// Revenue is the $10 plan sold and the $0.30 the wallet paid; the $0.50 the plan's quota covered is not revenue again.
+	require.Equal(t, int64(10_300_000), ov.TotalRetailMicro)
+	require.Equal(t, int64(9_700_000), ov.GrossProfitMicro)
+	require.Equal(t, 94.17, ov.GrossMarginPercent)
 	require.Len(t, ov.TopModels, 1)
 	require.Equal(t, "claude-sonnet-4", ov.TopModels[0].ModelID)
 }
@@ -687,9 +688,9 @@ func TestAdversarial_ConcurrentSettleUsageSubscriptionNoLostUpdate(t *testing.T)
 	require.Equal(t, int64(workers)*eachCharge, sub.PeriodUsedMicro, "period_used_micro must equal exact sum with zero lost updates")
 
 	// Also verify SQL GROUP BY daily aggregation populated today's series bucket!
-	ov, err := store.GetProfitOverview(ctx, 7)
+	ov, err := store.GetProfitOverview(ctx, lastDays(t, 7))
 	require.NoError(t, err)
-	today := time.Now().UTC().Format("2006-01-02")
+	today := quotaDay(nil, time.Now())
 	var foundToday *DailyProfitPoint
 	for i := range ov.DailySeries {
 		if ov.DailySeries[i].Date == today {
@@ -699,8 +700,10 @@ func TestAdversarial_ConcurrentSettleUsageSubscriptionNoLostUpdate(t *testing.T)
 	}
 	require.NotNil(t, foundToday)
 	require.Equal(t, int64(workers), foundToday.Requests)
-	require.Equal(t, int64(workers)*eachCharge, foundToday.RetailChargeMicro)
-	require.Equal(t, int64(workers)*20_000, foundToday.ProfitMicro)
+	require.Equal(t, int64(workers)*eachCharge, foundToday.UsageRetailMicro)
+	require.Equal(t, int64(workers)*eachCharge, foundToday.PlanQuotaUsedMicro)
+	// The plan paid for all of it: today's revenue is the $1 plan sold.
+	require.Equal(t, int64(1_000_000)-int64(workers)*80_000, foundToday.ProfitMicro)
 }
 
 func TestAdversarial_RegisterIPRateLimiter(t *testing.T) {
