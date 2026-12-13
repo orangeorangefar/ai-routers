@@ -78,6 +78,9 @@ func (s *Service) RegisterUser(ctx context.Context, input RegisterInput) (*Regis
 		return nil, ErrRegistrationDisabled
 	}
 
+	if err := checkNewPassword(input.Password); err != nil {
+		return nil, err
+	}
 	email := normalizeEmail(input.Email)
 	if rs.EmailVerificationRequired {
 		if err := s.store.ConsumeEmailCode(ctx, email, EmailPurposeRegister, strings.TrimSpace(input.EmailCode), emailCodeMaxAttempts); err != nil {

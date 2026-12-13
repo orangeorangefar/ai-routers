@@ -1,4 +1,4 @@
-// 职责: 实现邮箱验证码的申请（限流后异步发信）与校验，并提供按邮箱查找账号等账户线共用逻辑。
+// 职责: 实现邮箱验证码的申请（限流后异步发信）、凭验证码重置密码，并提供按邮箱查找账号、密码规则等账户线共用逻辑。
 // 关联文件:
 //   internal/commercial/store_accounts.go
 //   internal/commercial/mailer.go
@@ -6,7 +6,7 @@
 //   internal/commercial/handlers_accounts.go
 // 注意事项:
 //   申请接口的响应不能随账号是否存在而变化：查账号、写验证码、发信都在后台 goroutine 里做，失败只记日志并告警。
-//   已注册邮箱申请注册验证码时改发「你已有账号」邮件，不发验证码。
+//   已注册邮箱申请注册验证码时改发「你已有账号」邮件，不发验证码；找回密码时未注册或已停用的邮箱什么都不发。
 //   限流走 Service.rateLimiter（多副本需配 Redis 才全局生效）；限流器出错时拒绝发信，避免被用来轰炸邮箱。
 
 package commercial
@@ -19,15 +19,18 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/looplj/axonhub/internal/authz"
 	"github.com/looplj/axonhub/internal/ent"
 	"github.com/looplj/axonhub/internal/ent/user"
 	"github.com/looplj/axonhub/internal/log"
+	"github.com/looplj/axonhub/internal/server/biz"
 )
 
 const (
-	EmailPurposeRegister = "register"
+	EmailPurposeRegister      = "register"
+	EmailPurposeResetPassword = "reset_password"
 
 	emailCodeTTL               = 10 * time.Minute
 	emailCodeMaxAttempts       = 5
@@ -99,7 +102,7 @@ func (s *Service) findUserByEmail(ctx context.Context, email string) (*ent.User,
 // EmailCodeRequest is the body of POST /commercial/public/email-code.
 type EmailCodeRequest struct {
 	Email    string `json:"email" binding:"required,email,max=254"`
-	Purpose  string `json:"purpose" binding:"required,oneof=register"`
+	Purpose  string `json:"purpose" binding:"required,oneof=register reset_password"`
 	Language string `json:"language"`
 }
 
@@ -134,11 +137,13 @@ func (s *Service) RequestEmailCode(ctx context.Context, req EmailCodeRequest, cl
 	}
 
 	s.acct.deliveries.Add(1)
-	go s.deliverEmailCode(context.WithoutCancel(ctx), rs, email, req.Purpose, clientIP, []string{req.Language, acceptLanguage})
+	go s.deliverEmailCode(context.WithoutCancel(ctx), rs, email, req.Purpose, clientIP, req.Language, acceptLanguage)
 	return nil
 }
 
-func (s *Service) deliverEmailCode(ctx context.Context, rs *RuntimeSettings, email, purpose, ip string, langHints []string) {
+// deliverEmailCode looks up the account and sends the mail for purpose: a code, an "account exists"
+// notice for sign-up, or nothing for a reset of an unknown or deactivated account.
+func (s *Service) deliverEmailCode(ctx context.Context, rs *RuntimeSettings, email, purpose, ip, reqLang, acceptLang string) {
 	defer s.acct.deliveries.Done()
 	defer func() {
 		if r := recover(); r != nil {
@@ -160,20 +165,78 @@ func (s *Service) deliverEmailCode(ctx context.Context, rs *RuntimeSettings, ema
 	}
 
 	var m Mail
-	if purpose == EmailPurposeRegister && u != nil {
+	switch {
+	case purpose == EmailPurposeRegister && u != nil:
 		// Do not reveal the account to the requester; tell the owner instead.
-		m = renderMail(rs, mailAccountExists, mailLang(append([]string{u.PreferLanguage}, langHints...)...), u.Email, nil)
-	} else {
+		m = renderMail(rs, mailAccountExists, mailLang(reqLang, u.PreferLanguage, acceptLang), u.Email, nil)
+	case purpose == EmailPurposeResetPassword && (u == nil || u.Status != user.StatusActivated):
+		return
+	default:
 		code, err := s.store.CreateEmailCode(ctx, email, purpose, ip, emailCodeTTL)
 		if err != nil {
 			fail("store_code", err)
 			return
 		}
-		m = renderMail(rs, mailRegisterCode, mailLang(langHints...), email, map[string]string{
+		kind, lang := mailRegisterCode, mailLang(reqLang, acceptLang)
+		if purpose == EmailPurposeResetPassword {
+			kind, lang = mailResetCode, mailLang(reqLang, u.PreferLanguage, acceptLang)
+		}
+		m = renderMail(rs, kind, lang, email, map[string]string{
 			"code": code, "minutes": strconv.Itoa(int(emailCodeTTL / time.Minute)),
 		})
 	}
 	if err := sendSMTP(ctx, rs, m); err != nil {
 		fail("smtp", err)
 	}
+}
+
+// checkNewPassword applies upstream's rule (at least 7 characters) plus bcrypt's 72-byte limit, and
+// refuses the OIDC-only marker, which HashPassword would store as is.
+func checkNewPassword(password string) error {
+	switch {
+	case utf8.RuneCountInString(password) < 7:
+		return fmt.Errorf("%w: password must be at least 7 characters", ErrInvalidInput)
+	case len(password) > 72:
+		return fmt.Errorf("%w: password must be at most 72 bytes", ErrInvalidInput)
+	case password == biz.OIDC_ONLY_PLACEHOLDER:
+		return fmt.Errorf("%w: this password is not allowed", ErrInvalidInput)
+	}
+	return nil
+}
+
+// ResetPasswordInput is the body of POST /commercial/auth/reset-password.
+type ResetPasswordInput struct {
+	Email       string `json:"email" binding:"required,email,max=254"`
+	Code        string `json:"code" binding:"required"`
+	NewPassword string `json:"new_password" binding:"required"`
+}
+
+// ResetPassword sets a new password for the account that received the reset code.
+func (s *Service) ResetPassword(ctx context.Context, in ResetPasswordInput) error {
+	if !s.cfg.Enabled {
+		return ErrCommercialDisabled
+	}
+	if err := checkNewPassword(in.NewPassword); err != nil {
+		return err
+	}
+	email := normalizeEmail(in.Email)
+	if err := s.store.ConsumeEmailCode(ctx, email, EmailPurposeResetPassword, strings.TrimSpace(in.Code), emailCodeMaxAttempts); err != nil {
+		return err
+	}
+	u, err := s.findUserByEmail(ctx, email)
+	if err != nil {
+		return err
+	}
+	if u == nil || u.Status != user.StatusActivated {
+		// The account was removed or deactivated after the code was sent.
+		return ErrInvalidEmailCode
+	}
+	err = authz.RunWithSystemBypassVoid(ctx, "commercial-reset-password", func(bctx context.Context) error {
+		return s.authService.UserService.ResetPassword(bctx, u.ID, in.NewPassword)
+	})
+	if err != nil {
+		return err
+	}
+	log.Info(ctx, "commercial password reset", log.Int("user_id", u.ID))
+	return nil
 }

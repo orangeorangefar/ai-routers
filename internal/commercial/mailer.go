@@ -202,6 +202,7 @@ const (
 	mailSMTPTest      mailKind = "smtp_test"
 	mailRegisterCode  mailKind = "register_code"
 	mailAccountExists mailKind = "account_exists"
+	mailResetCode     mailKind = "reset_code"
 )
 
 // mailTemplates maps kind → language → {subject, body}. {brand}, {code} and {minutes} are replaced when rendering.
@@ -213,6 +214,10 @@ var mailTemplates = map[mailKind]map[string][2]string{
 	mailRegisterCode: {
 		"zh": {"{brand} 注册验证码", "你的注册验证码是：{code}\n\n验证码 {minutes} 分钟内有效。如果不是你本人操作，请忽略这封邮件。"},
 		"en": {"{brand} verification code", "Your verification code is: {code}\n\nIt expires in {minutes} minutes. If you did not request it, ignore this email."},
+	},
+	mailResetCode: {
+		"zh": {"{brand} 重置密码验证码", "你正在重置 {brand} 账号的密码，验证码是：{code}\n\n验证码 {minutes} 分钟内有效。重置成功后，所有已登录的设备都需要重新登录。如果不是你本人操作，请忽略这封邮件，你的密码不会改变。"},
+		"en": {"{brand} password reset code", "Your {brand} password reset code is: {code}\n\nIt expires in {minutes} minutes. After the reset, every signed-in device has to sign in again. If you did not request it, ignore this email and your password stays the same."},
 	},
 	mailAccountExists: {
 		"zh": {"{brand} 注册提醒", "有人尝试用这个邮箱注册 {brand}，但这个邮箱已经有账号了。\n\n如果是你本人，请直接登录；忘记密码可以在登录页找回。如果不是你本人操作，请忽略这封邮件。"},

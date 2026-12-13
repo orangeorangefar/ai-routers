@@ -243,6 +243,26 @@ func (s *UserService) UpdateOwnProfile(ctx context.Context, input ent.UpdateUser
 	})
 }
 
+// ResetPassword replaces a user's password without the permission checks of UpdateUser. The caller
+// must have proven the user's identity another way, such as an emailed code, and must run it under a
+// system bypass.
+func (s *UserService) ResetPassword(ctx context.Context, id int, password string) error {
+	hashedPassword, err := HashPassword(password)
+	if err != nil {
+		return err
+	}
+
+	if err := s.entFromContext(ctx).User.UpdateOneID(id).SetPassword(hashedPassword).Exec(ctx); err != nil {
+		return fmt.Errorf("failed to reset password: %w", err)
+	}
+
+	runAfterCommit(ctx, func(ctx context.Context) {
+		s.invalidateUserCache(ctx, id)
+	})
+
+	return nil
+}
+
 // UpdateUserStatus updates the status of a user.
 func (s *UserService) UpdateUserStatus(ctx context.Context, id int, status user.Status) (*ent.User, error) {
 	var updatedUser *ent.User

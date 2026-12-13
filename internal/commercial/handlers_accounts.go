@@ -1,4 +1,4 @@
-// 职责: 挂载账户相关接口（SMTP 测试邮件、邮箱验证码等），并把账户错误统一映射为 HTTP 状态码与 {"error","code"} 响应。
+// 职责: 挂载账户相关接口（SMTP 测试邮件、邮箱验证码、找回密码等），并把账户错误统一映射为 HTTP 状态码与 {"error","code"} 响应。
 // 关联文件:
 //   internal/commercial/handlers.go
 //   internal/commercial/mailer.go
@@ -24,6 +24,7 @@ import (
 // registerAccountPublicRoutes mounts the unauthenticated account endpoints under /commercial.
 func (h *Handlers) registerAccountPublicRoutes(c *gin.RouterGroup) {
 	c.POST("/public/email-code", h.RequestEmailCode)
+	c.POST("/auth/reset-password", h.ResetPassword)
 }
 
 func (h *Handlers) registerAccountRoutes(_, m *gin.RouterGroup) {
@@ -112,4 +113,18 @@ func (h *Handlers) AdminSendTestEmail(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"ok": true, "to": to})
+}
+
+// ResetPassword sets a new password with a code from POST /commercial/public/email-code (purpose reset_password).
+func (h *Handlers) ResetPassword(c *gin.Context) {
+	var req ResetPasswordInput
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error(), "code": "invalid_input"})
+		return
+	}
+	if err := h.svc.ResetPassword(c.Request.Context(), req); err != nil {
+		writeAccountError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true})
 }

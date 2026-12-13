@@ -1,4 +1,4 @@
-// 职责: 测试邮箱验证码：一次性与次数上限、限流预算、注册必须带码、已注册邮箱不暴露账号（改发提醒邮件、注册返回通用错误）。
+// 职责: 测试邮箱验证码（一次性与次数上限、限流、注册必须带码、已注册邮箱不暴露账号）和凭验证码找回密码。
 // 关联文件:
 //   internal/commercial/service_accounts.go
 //   internal/commercial/store_accounts.go
@@ -24,6 +24,7 @@ import (
 	"github.com/looplj/axonhub/internal/authz"
 	"github.com/looplj/axonhub/internal/ent"
 	"github.com/looplj/axonhub/internal/ent/enttest"
+	"github.com/looplj/axonhub/internal/ent/user"
 	"github.com/looplj/axonhub/internal/pkg/xcache"
 	"github.com/looplj/axonhub/internal/server/biz"
 )
@@ -272,4 +273,85 @@ func TestRegisterExistingEmailGetsGenericError(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
 	require.Equal(t, "registration_failed", body["code"])
 	require.NotContains(t, body["error"], "exists")
+}
+
+func TestResetPassword(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	srv := startFakeSMTP(t, false)
+	svc, client := newAccountsService(t, DefaultConfig())
+	saveSettings(t, svc, enableSMTP(srv))
+	ctx := context.Background()
+	bypass := authz.WithTestBypass(ctx)
+	_, err := svc.RegisterUser(ctx, RegisterInput{Email: "me@example.com", Password: "old-password", FirstName: "Me", PreferLanguage: "en"})
+	require.NoError(t, err)
+	userID := client.User.Query().OnlyIDX(bypass)
+	cached, err := svc.authService.UserService.GetUserByID(bypass, userID)
+	require.NoError(t, err)
+
+	askCode := func(email string) {
+		t.Helper()
+		require.NoError(t, svc.RequestEmailCode(ctx, EmailCodeRequest{Email: email, Purpose: EmailPurposeResetPassword}, "1.1.1.1", ""))
+		svc.acct.deliveries.Wait()
+	}
+	askCode("nobody@example.com")
+	require.Empty(t, srv.mail, "an unknown email gets the same answer and no mail")
+
+	askCode("ME@example.com")
+	m := srv.next(t)
+	require.Equal(t, "me@example.com", m.to)
+	require.Contains(t, m.subject, "password reset code")
+	code := codeFrom(t, m)
+	wrong := map[bool]string{true: "111111", false: "000000"}[code == "000000"]
+
+	router := gin.New()
+	NewHandlers(svc).RegisterPublicRoutes(router.Group(""))
+	reset := func(code, password string) (int, string) {
+		w := httptest.NewRecorder()
+		body := fmt.Sprintf(`{"email":"me@example.com","code":%q,"new_password":%q}`, code, password)
+		router.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/commercial/auth/reset-password", strings.NewReader(body)))
+		var resp map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		errCode, _ := resp["code"].(string)
+		return w.Code, errCode
+	}
+	status, errCode := reset(code, "short")
+	require.Equal(t, []any{http.StatusBadRequest, "invalid_input"}, []any{status, errCode}, "the password rule is checked before the code is spent")
+	status, errCode = reset(wrong, "new-password")
+	require.Equal(t, []any{http.StatusBadRequest, "invalid_email_code"}, []any{status, errCode})
+	status, _ = reset(code, "new-password")
+	require.Equal(t, http.StatusOK, status)
+	status, errCode = reset(code, "newer-password")
+	require.Equal(t, []any{http.StatusBadRequest, "invalid_email_code"}, []any{status, errCode}, "codes are single use")
+
+	_, err = svc.authService.AuthenticateUser(ctx, "me@example.com", "old-password")
+	require.ErrorIs(t, err, biz.ErrInvalidPassword)
+	_, err = svc.authService.AuthenticateUser(ctx, "me@example.com", "new-password")
+	require.NoError(t, err)
+	fresh, err := svc.authService.UserService.GetUserByID(bypass, userID)
+	require.NoError(t, err)
+	require.NotEqual(t, cached.Password, fresh.Password, "the cached user is dropped")
+
+	// A deactivated account gets no code, and a code sent before deactivation stops working.
+	svc.SetRateLimiter(&recordingLimiter{}) // skip the one-per-minute limit
+	askCode("me@example.com")
+	code = codeFrom(t, srv.next(t))
+	require.NoError(t, client.User.UpdateOneID(userID).SetStatus(user.StatusDeactivated).Exec(bypass))
+	require.ErrorIs(t, svc.ResetPassword(ctx, ResetPasswordInput{Email: "me@example.com", Code: code, NewPassword: "third-password"}), ErrInvalidEmailCode)
+	askCode("me@example.com")
+	require.Empty(t, srv.mail)
+}
+
+func TestResetPassword_DisabledAndPasswordRules(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Enabled = false
+	disabled := NewService(cfg, newTestStore(t), nil, nil, nil, nil, nil, "")
+	ctx := context.Background()
+	require.ErrorIs(t, disabled.ResetPassword(ctx, ResetPasswordInput{Email: "a@example.com", Code: "123456", NewPassword: "password-1"}), ErrCommercialDisabled)
+	require.ErrorIs(t, disabled.RequestEmailCode(ctx, EmailCodeRequest{Email: "a@example.com", Purpose: EmailPurposeResetPassword}, "", ""), ErrCommercialDisabled)
+
+	require.NoError(t, checkNewPassword("seven77"))
+	require.NoError(t, checkNewPassword("七个字的密码啊"), "the minimum counts characters, not bytes")
+	require.ErrorIs(t, checkNewPassword("six666"), ErrInvalidInput)
+	require.ErrorIs(t, checkNewPassword(strings.Repeat("a", 73)), ErrInvalidInput, "bcrypt ignores bytes past 72")
+	require.ErrorIs(t, checkNewPassword(biz.OIDC_ONLY_PLACEHOLDER), ErrInvalidInput)
 }
