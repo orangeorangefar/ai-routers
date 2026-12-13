@@ -115,7 +115,7 @@ func paymentProvider(rs *RuntimeSettings, providerName string) (payment.Provider
 		return &payment.WechatPayProvider{
 			AppID: p.WechatAppID, MchID: p.WechatMchID, SerialNo: p.WechatSerialNo,
 			APIv3Key: p.WechatAPIv3Key, PrivateKey: p.WechatPrivateKey, PlatformPub: p.WechatPlatformPub,
-			APIBaseURL: gatewayAPIBases["wechat"],
+			PublicKeyID: p.WechatPublicKeyID, PublicKey: p.WechatPublicKey, APIBaseURL: gatewayAPIBases["wechat"],
 		}, nil
 	case "stripe":
 		return &payment.StripeProvider{

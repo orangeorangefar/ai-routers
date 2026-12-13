@@ -8,7 +8,8 @@
 //   支付配置整体没变时不校验，旧版本存下的不合格值不会挡住保存其他设置；只要改了支付配置就整块校验。
 //   「没变」指与库中值或 GET 显示值（套用服务器锁定后，如被锁关的 sandbox_enabled）之一完全相同。
 //   渠道测试只证明查单用到的凭证可用（易支付 PID/密钥、支付宝 AppID/应用私钥、微信商户号/证书序列号/商户私钥、Stripe 密钥）；
-//   回调验签用的支付宝公钥、微信 APIv3 密钥与平台公钥、Stripe whsec 查单用不到，只能靠保存时的格式校验。
+//   回调验签用的支付宝公钥、微信 APIv3 密钥与平台公钥/微信支付公钥、Stripe whsec 查单用不到，只能靠保存时的格式校验。
+//   微信平台公钥不再必填：平台证书按需自动下载，新商户用公钥模式（wechat_public_key_id 与 wechat_public_key 成对填写）。
 
 package commercial
 
@@ -38,15 +39,16 @@ func (e *settingError) Error() string {
 func (e *settingError) Unwrap() error { return ErrInvalidInput }
 
 var (
-	wechatMchIDPattern    = regexp.MustCompile(`^[0-9]{1,32}$`)
-	wechatSerialNoPattern = regexp.MustCompile(`^[0-9A-Fa-f]{8,40}$`)
+	wechatMchIDPattern       = regexp.MustCompile(`^[0-9]{1,32}$`)
+	wechatSerialNoPattern    = regexp.MustCompile(`^[0-9A-Fa-f]{8,40}$`)
+	wechatPublicKeyIDPattern = regexp.MustCompile(`^PUB_KEY_ID_[0-9A-Za-z_]{1,64}$`)
 )
 
 // validatePaymentSettings trims the payment settings and checks them, so that a mistyped key fails on save
 // rather than on the first payment. An enabled channel needs every field its checkout and callbacks use;
 // any field filled in must have the right format.
 func validatePaymentSettings(p *PaymentProviderSettings) error {
-	for _, f := range []*string{&p.EasyPayBaseURL, &p.EasyPayPID, &p.AlipayAppID, &p.AlipayGatewayURL, &p.WechatAppID, &p.WechatMchID, &p.WechatSerialNo} {
+	for _, f := range []*string{&p.EasyPayBaseURL, &p.EasyPayPID, &p.AlipayAppID, &p.AlipayGatewayURL, &p.WechatAppID, &p.WechatMchID, &p.WechatSerialNo, &p.WechatPublicKeyID} {
 		*f = strings.TrimSpace(*f)
 	}
 	type field struct{ name, value string } // name is the JSON name under payment
@@ -58,7 +60,7 @@ func validatePaymentSettings(p *PaymentProviderSettings) error {
 		{p.AlipayEnabled, []field{{"alipay_app_id", p.AlipayAppID}, {"alipay_private_key", p.AlipayPrivateKey}, {"alipay_public_key", p.AlipayPublicKey}}},
 		{p.WechatEnabled, []field{
 			{"wechat_app_id", p.WechatAppID}, {"wechat_mch_id", p.WechatMchID}, {"wechat_serial_no", p.WechatSerialNo},
-			{"wechat_apiv3_key", p.WechatAPIv3Key}, {"wechat_private_key", p.WechatPrivateKey}, {"wechat_platform_pub", p.WechatPlatformPub},
+			{"wechat_apiv3_key", p.WechatAPIv3Key}, {"wechat_private_key", p.WechatPrivateKey},
 		}},
 		{p.StripeEnabled, []field{{"stripe_secret_key", p.StripeSecretKey}, {"stripe_webhook_secret", p.StripeWebhookSecret}}},
 	}
@@ -90,6 +92,19 @@ func validatePaymentSettings(p *PaymentProviderSettings) error {
 	}
 	if err := checkKeyPair("wechat_private_key", p.WechatPrivateKey, "wechat_platform_pub", p.WechatPlatformPub,
 		"paste the WeChat Pay platform certificate or public key, not the merchant's own"); err != nil {
+		return err
+	}
+	if p.WechatPublicKeyID != "" && !wechatPublicKeyIDPattern.MatchString(p.WechatPublicKeyID) {
+		return &settingError{"payment.wechat_public_key_id", "must be the WeChat Pay public key ID, which starts with PUB_KEY_ID_"}
+	}
+	switch {
+	case p.WechatPublicKeyID != "" && p.WechatPublicKey == "":
+		return &settingError{"payment.wechat_public_key", "required with wechat_public_key_id"}
+	case p.WechatPublicKeyID == "" && p.WechatPublicKey != "":
+		return &settingError{"payment.wechat_public_key_id", "required with wechat_public_key"}
+	}
+	if err := checkKeyPair("wechat_private_key", p.WechatPrivateKey, "wechat_public_key", p.WechatPublicKey,
+		"paste the WeChat Pay public key from the merchant platform, not the merchant's own"); err != nil {
 		return err
 	}
 	secretKey := lo.ContainsBy([]string{"sk_live_", "sk_test_", "rk_live_", "rk_test_"}, func(prefix string) bool {

@@ -1,6 +1,7 @@
 // 职责: 实现微信支付官方 APIv3 Native 扫码下单、SHA256-RSA 签名、AEAD_AES_256_GCM 回调解密验签（支付与退款通知），按商户订单号查单与关单，以及申请退款与查询退款。
 // 关联文件:
 //   internal/commercial/payment/provider.go
+//   internal/commercial/payment/wechat_certs.go
 //   internal/commercial/service_orders.go
 
 package payment
@@ -36,7 +37,10 @@ type WechatPayProvider struct {
 	SerialNo    string
 	APIv3Key    string
 	PrivateKey  string
-	PlatformPub string
+	PlatformPub string // a platform certificate or key pasted by hand, for callbacks no other key matches
+	// PublicKeyID and PublicKey are the WeChat Pay public key (public key mode, the default for new merchants).
+	PublicKeyID string
+	PublicKey   string
 	APIBaseURL  string
 	HTTPClient  *http.Client
 }
@@ -169,9 +173,6 @@ func (p *WechatPayProvider) VerifyNotify(r *http.Request, body []byte) (*NotifyR
 	if strings.TrimSpace(p.APIv3Key) == "" {
 		return nil, errors.New("wechat APIv3 key not configured")
 	}
-	if strings.TrimSpace(p.PlatformPub) == "" {
-		return nil, errors.New("wechat platform public key is required for webhook signature verification")
-	}
 
 	// Strictly verify WeChat Pay platform RSA signature and anti-replay timestamp window (±5 minutes).
 	ts := strings.TrimSpace(r.Header.Get("Wechatpay-Timestamp"))
@@ -188,7 +189,7 @@ func (p *WechatPayProvider) VerifyNotify(r *http.Request, body []byte) (*NotifyR
 		return nil, errors.New("WeChat Pay webhook timestamp outside 5-minute tolerance window")
 	}
 
-	pub, err := ParseRSAPublicKey(p.PlatformPub)
+	pub, err := p.notifyKey(r.Context(), r.Header.Get("Wechatpay-Serial"))
 	if err != nil {
 		return nil, err
 	}

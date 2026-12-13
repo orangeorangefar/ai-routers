@@ -58,6 +58,10 @@ type PaymentProviderSettings struct {
 	WechatAPIv3Key    string `json:"wechat_apiv3_key,omitempty"`
 	WechatPrivateKey  string `json:"wechat_private_key,omitempty"`
 	WechatPlatformPub string `json:"wechat_platform_pub,omitempty"`
+	// Public key mode, the default for merchants since 2024: the key ID (PUB_KEY_ID_…) and the WeChat Pay
+	// public key. Platform certificates are downloaded by themselves; wechat_platform_pub is only a fallback.
+	WechatPublicKeyID string `json:"wechat_public_key_id"`
+	WechatPublicKey   string `json:"wechat_public_key,omitempty"`
 
 	StripeEnabled       bool   `json:"stripe_enabled"`
 	StripeSecretKey     string `json:"stripe_secret_key,omitempty"`
