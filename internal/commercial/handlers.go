@@ -69,6 +69,7 @@ func (h *Handlers) RegisterAdminRoutes(adminGroup *gin.RouterGroup) {
 	// payments
 
 	// security
+	h.registerMFARoutes(u, m)
 
 	// accounts
 }
