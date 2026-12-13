@@ -38,6 +38,7 @@ var migrations = []migration{
 
 	// payments: 20261213_payments_*
 	{ID: "20261213_payments_0001_payment_events", Up: migratePaymentEvents},
+	{ID: "20261213_payments_0002_order_polls", Up: migrateOrderPolls},
 
 	// security: 20261213_security_*
 

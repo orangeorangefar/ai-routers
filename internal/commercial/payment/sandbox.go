@@ -26,6 +26,10 @@ func (p *SandboxProvider) CreateCheckout(_ context.Context, req CheckoutRequest)
 	}, nil
 }
 
+func (p *SandboxProvider) QueryOrder(context.Context, string, string) (*NotifyResult, error) {
+	return nil, ErrQueryNotSupported
+}
+
 func (p *SandboxProvider) VerifyNotify(_ *http.Request, body []byte) (*NotifyResult, error) {
 	var payload struct {
 		OrderNo string `json:"order_no"`

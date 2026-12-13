@@ -1,4 +1,4 @@
-// 职责: 实现微信支付官方 APIv3 Native 扫码下单、SHA256-RSA 签名与 AEAD_AES_256_GCM 回调解密验签。
+// 职责: 实现微信支付官方 APIv3 Native 扫码下单、SHA256-RSA 签名、AEAD_AES_256_GCM 回调解密验签与按商户订单号查单。
 // 关联文件:
 //   internal/commercial/payment/provider.go
 //   internal/commercial/service_orders.go
@@ -22,6 +22,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -41,6 +42,13 @@ type WechatPayProvider struct {
 }
 
 func (p *WechatPayProvider) Name() string { return "wechat" }
+
+func (p *WechatPayProvider) apiBase() string {
+	if base := strings.TrimRight(strings.TrimSpace(p.APIBaseURL), "/"); base != "" {
+		return base
+	}
+	return defaultWechatAPIBase
+}
 
 func (p *WechatPayProvider) CreateCheckout(ctx context.Context, req CheckoutRequest) (*CheckoutResult, error) {
 	if strings.TrimSpace(p.AppID) == "" || strings.TrimSpace(p.MchID) == "" || strings.TrimSpace(p.SerialNo) == "" || strings.TrimSpace(p.PrivateKey) == "" {
@@ -76,12 +84,7 @@ func (p *WechatPayProvider) CreateCheckout(ctx context.Context, req CheckoutRequ
 		return nil, err
 	}
 
-	base := strings.TrimRight(strings.TrimSpace(p.APIBaseURL), "/")
-	if base == "" {
-		base = defaultWechatAPIBase
-	}
-
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, base+apiPath, bytes.NewReader(bodyBytes))
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, p.apiBase()+apiPath, bytes.NewReader(bodyBytes))
 	if err != nil {
 		return nil, err
 	}
@@ -219,7 +222,55 @@ func (p *WechatPayProvider) VerifyNotify(r *http.Request, body []byte) (*NotifyR
 	if err != nil {
 		return nil, err
 	}
+	return p.transactionResult(plain)
+}
 
+// QueryOrder fetches the transaction by out_trade_no. The answer is trusted on TLS; its platform
+// signature is not checked.
+func (p *WechatPayProvider) QueryOrder(ctx context.Context, orderNo, _ string) (*NotifyResult, error) {
+	if strings.TrimSpace(p.MchID) == "" || strings.TrimSpace(p.SerialNo) == "" || strings.TrimSpace(p.PrivateKey) == "" {
+		return nil, errors.New("wechat pay APIv3 is not configured")
+	}
+	priv, err := ParseRSAPrivateKey(p.PrivateKey)
+	if err != nil {
+		return nil, err
+	}
+	apiPath := "/v3/pay/transactions/out-trade-no/" + url.PathEscape(orderNo) + "?mchid=" + url.QueryEscape(p.MchID)
+	authHeader, err := BuildWechatAuthHeader(http.MethodGet, apiPath, "", p.MchID, p.SerialNo, priv)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.apiBase()+apiPath, nil)
+	if err != nil {
+		return nil, fmt.Errorf("wechat order query: %w", err)
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Authorization", authHeader)
+	status, body, err := doQuery(req)
+	if err != nil {
+		return nil, fmt.Errorf("wechat %w", err)
+	}
+	if status != http.StatusOK {
+		var e struct{ Code, Message string }
+		_ = json.Unmarshal(body, &e)
+		if status == http.StatusNotFound && e.Code == "ORDER_NOT_EXIST" {
+			return &NotifyResult{OrderNo: orderNo, Currency: "CNY", TradeStatus: e.Code}, nil
+		}
+		return nil, fmt.Errorf("wechat order query failed: HTTP %d %s %s", status, e.Code, e.Message)
+	}
+	res, err := p.transactionResult(body)
+	if err != nil {
+		return nil, err
+	}
+	if res.OrderNo != orderNo {
+		return nil, fmt.Errorf("wechat order query answered for order %q", res.OrderNo)
+	}
+	return res, nil
+}
+
+// transactionResult checks a WeChat Pay transaction, from a decrypted callback or a query answer, against
+// this merchant and turns it into a NotifyResult.
+func (p *WechatPayProvider) transactionResult(raw []byte) (*NotifyResult, error) {
 	var txData struct {
 		AppID         string `json:"appid"`
 		MchID         string `json:"mchid"`
@@ -231,11 +282,11 @@ func (p *WechatPayProvider) VerifyNotify(r *http.Request, body []byte) (*NotifyR
 			Currency string `json:"currency"`
 		} `json:"amount"`
 	}
-	if err := json.Unmarshal(plain, &txData); err != nil {
-		return nil, fmt.Errorf("parse decrypted wechat transaction: %w", err)
+	if err := json.Unmarshal(raw, &txData); err != nil {
+		return nil, fmt.Errorf("parse wechat transaction: %w", err)
 	}
 	if txData.OutTradeNo == "" {
-		return nil, errors.New("missing out_trade_no in decrypted wechat transaction")
+		return nil, errors.New("missing out_trade_no in wechat transaction")
 	}
 	if expectedAppID := strings.TrimSpace(p.AppID); expectedAppID != "" && txData.AppID != expectedAppID {
 		return nil, fmt.Errorf("wechat appid mismatch: expected %s, got %s", expectedAppID, txData.AppID)
@@ -249,15 +300,19 @@ func (p *WechatPayProvider) VerifyNotify(r *http.Request, body []byte) (*NotifyR
 	if currency == "" {
 		currency = "CNY"
 	}
-	if paid && txData.Amount.Total <= 0 {
-		return nil, errors.New("missing or non-positive amount.total in decrypted wechat transaction")
+	var paidCents int64
+	if paid {
+		if txData.Amount.Total <= 0 {
+			return nil, errors.New("missing or non-positive amount.total in wechat transaction")
+		}
+		paidCents = txData.Amount.Total
 	}
 
 	return &NotifyResult{
 		OrderNo:         txData.OutTradeNo,
 		ProviderTradeNo: txData.TransactionID,
 		Paid:            paid,
-		PaidAmountCents: txData.Amount.Total,
+		PaidAmountCents: paidCents,
 		Currency:        currency,
 		VerifyAmount:    paid,
 		TradeStatus:     txData.TradeState,

@@ -1,4 +1,4 @@
-// 职责: 实现 Stripe Checkout Session 下单与 Stripe-Signature HMAC-SHA256 Webhook 验签。
+// 职责: 实现 Stripe Checkout Session 下单、Stripe-Signature HMAC-SHA256 Webhook 验签与 Checkout Session 查单。
 // 关联文件:
 //   internal/commercial/payment/provider.go
 //   internal/commercial/service_orders.go
@@ -33,6 +33,13 @@ type StripeProvider struct {
 
 func (p *StripeProvider) Name() string { return "stripe" }
 
+func (p *StripeProvider) apiBase() string {
+	if base := strings.TrimRight(strings.TrimSpace(p.APIBaseURL), "/"); base != "" {
+		return base
+	}
+	return defaultStripeAPIBase
+}
+
 func (p *StripeProvider) CreateCheckout(ctx context.Context, req CheckoutRequest) (*CheckoutResult, error) {
 	if strings.TrimSpace(p.SecretKey) == "" {
 		return nil, errors.New("stripe secret key is not configured")
@@ -52,12 +59,7 @@ func (p *StripeProvider) CreateCheckout(ctx context.Context, req CheckoutRequest
 		form.Set("expires_at", strconv.FormatInt(stripeExpiresAt(req.ExpiresAt, time.Now()).Unix(), 10))
 	}
 
-	base := strings.TrimRight(strings.TrimSpace(p.APIBaseURL), "/")
-	if base == "" {
-		base = defaultStripeAPIBase
-	}
-
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/checkout/sessions", strings.NewReader(form.Encode()))
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, p.apiBase()+"/v1/checkout/sessions", strings.NewReader(form.Encode()))
 	if err != nil {
 		return nil, err
 	}
@@ -156,44 +158,89 @@ func (p *StripeProvider) VerifyNotify(r *http.Request, body []byte) (*NotifyResu
 	var evt struct {
 		Type string `json:"type"`
 		Data struct {
-			Object struct {
-				ID                string            `json:"id"`
-				ClientReferenceID string            `json:"client_reference_id"`
-				PaymentStatus     string            `json:"payment_status"`
-				AmountTotal       int64             `json:"amount_total"`
-				Currency          string            `json:"currency"`
-				Metadata          map[string]string `json:"metadata"`
-			} `json:"object"`
+			Object stripeSession `json:"object"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(body, &evt); err != nil {
 		return nil, fmt.Errorf("parse stripe webhook event: %w", err)
 	}
-	orderNo := strings.TrimSpace(evt.Data.Object.Metadata["order_no"])
+	return evt.Data.Object.result(evt.Type == "checkout.session.completed" && evt.Data.Object.PaymentStatus == "paid")
+}
+
+// QueryOrder retrieves the order's Checkout Session; sessionID is the session id saved at checkout.
+func (p *StripeProvider) QueryOrder(ctx context.Context, orderNo, sessionID string) (*NotifyResult, error) {
+	if strings.TrimSpace(p.SecretKey) == "" {
+		return nil, errors.New("stripe secret key is not configured")
+	}
+	if strings.TrimSpace(sessionID) == "" {
+		return nil, errors.New("stripe order has no checkout session id")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.apiBase()+"/v1/checkout/sessions/"+url.PathEscape(sessionID), nil)
+	if err != nil {
+		return nil, fmt.Errorf("stripe order query: %w", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+p.SecretKey)
+	status, body, err := doQuery(req)
+	if err != nil {
+		return nil, fmt.Errorf("stripe %w", err)
+	}
+	if status != http.StatusOK {
+		var e struct{ Error struct{ Message string } }
+		_ = json.Unmarshal(body, &e)
+		return nil, fmt.Errorf("stripe order query failed: HTTP %d %s", status, e.Error.Message)
+	}
+	var session stripeSession
+	if err := json.Unmarshal(body, &session); err != nil {
+		return nil, fmt.Errorf("decode stripe checkout session: %w", err)
+	}
+	res, err := session.result(session.PaymentStatus == "paid")
+	if err != nil {
+		return nil, err
+	}
+	if res.OrderNo != orderNo {
+		return nil, fmt.Errorf("stripe checkout session belongs to order %q", res.OrderNo)
+	}
+	return res, nil
+}
+
+// stripeSession is the part of a Checkout Session that settles an order.
+type stripeSession struct {
+	ID                string            `json:"id"`
+	ClientReferenceID string            `json:"client_reference_id"`
+	PaymentStatus     string            `json:"payment_status"`
+	AmountTotal       int64             `json:"amount_total"`
+	Currency          string            `json:"currency"`
+	Metadata          map[string]string `json:"metadata"`
+}
+
+// result turns the session into a NotifyResult; paid says whether it settles the order.
+func (s *stripeSession) result(paid bool) (*NotifyResult, error) {
+	orderNo := strings.TrimSpace(s.Metadata["order_no"])
 	if orderNo == "" {
-		orderNo = strings.TrimSpace(evt.Data.Object.ClientReferenceID)
+		orderNo = strings.TrimSpace(s.ClientReferenceID)
 	}
 	if orderNo == "" {
-		return nil, errors.New("missing order_no in stripe checkout event")
+		return nil, errors.New("missing order_no in stripe checkout session")
 	}
-	paid := evt.Type == "checkout.session.completed" && evt.Data.Object.PaymentStatus == "paid"
-	currency := strings.ToUpper(strings.TrimSpace(evt.Data.Object.Currency))
+	currency := strings.ToUpper(strings.TrimSpace(s.Currency))
+	var paidCents int64
 	if paid {
-		if evt.Data.Object.AmountTotal <= 0 {
-			return nil, errors.New("missing or non-positive amount_total in stripe checkout event")
+		if s.AmountTotal <= 0 {
+			return nil, errors.New("missing or non-positive amount_total in stripe checkout session")
 		}
 		if currency == "" {
-			return nil, errors.New("missing currency in stripe checkout event")
+			return nil, errors.New("missing currency in stripe checkout session")
 		}
+		paidCents = s.AmountTotal
 	}
 	return &NotifyResult{
 		OrderNo:         orderNo,
-		ProviderTradeNo: evt.Data.Object.ID,
+		ProviderTradeNo: s.ID,
 		Paid:            paid,
-		PaidAmountCents: evt.Data.Object.AmountTotal,
+		PaidAmountCents: paidCents,
 		Currency:        currency,
 		VerifyAmount:    paid,
-		TradeStatus:     evt.Data.Object.PaymentStatus,
+		TradeStatus:     s.PaymentStatus,
 		AckBody:         `{"received":true}`,
 		AckContentType:  "application/json",
 	}, nil

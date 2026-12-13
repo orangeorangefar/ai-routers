@@ -1,10 +1,13 @@
-// 职责: 定义商业化支付网关统一接口、下单请求/响应结构及通用 PEM 密钥解析工具。
+// 职责: 定义商业化支付网关统一接口（下单、回调验签、查单）、请求/响应结构，以及查单 HTTP 与 PEM 密钥解析等通用工具。
 // 关联文件:
 //   internal/commercial/payment/easypay.go
 //   internal/commercial/payment/alipay.go
 //   internal/commercial/payment/wechat.go
 //   internal/commercial/payment/stripe.go
 //   internal/commercial/service_orders.go
+// 注意事项:
+//   查单答复不验签、只信 TLS：doQuery 要求 https（测试用的回环地址除外）且不跟随重定向；
+//   易支付把商户密钥放在查单 URL 里，doQuery 返回的错误不能带 URL。
 
 package payment
 
@@ -16,6 +19,8 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -149,6 +154,41 @@ type Provider interface {
 	Name() string
 	CreateCheckout(ctx context.Context, req CheckoutRequest) (*CheckoutResult, error)
 	VerifyNotify(r *http.Request, body []byte) (*NotifyResult, error)
+	// QueryOrder asks the gateway about orderNo; providerTradeNo is the gateway id saved at checkout
+	// (Stripe's session id). A gateway that never saw the order answers unpaid. Ack fields are unset.
+	QueryOrder(ctx context.Context, orderNo, providerTradeNo string) (*NotifyResult, error)
+}
+
+// ErrQueryNotSupported is QueryOrder's answer for a channel without an order query.
+var ErrQueryNotSupported = errors.New("this payment channel has no order query")
+
+// queryClient never follows redirects: a query answer is trusted on TLS alone, so it must come from the
+// configured host itself.
+var queryClient = &http.Client{
+	Timeout:       15 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+// doQuery sends an order query and returns the HTTP status and up to 1 MiB of body. Answers are not
+// signature-checked, so the URL must be https (loopback hosts aside, for tests). Errors leave the URL
+// out: EasyPay puts the merchant key in it.
+func doQuery(req *http.Request) (int, []byte, error) {
+	if host := req.URL.Hostname(); req.URL.Scheme != "https" && host != "localhost" && !net.ParseIP(host).IsLoopback() {
+		return 0, nil, fmt.Errorf("order query needs an https gateway URL, not %s://%s", req.URL.Scheme, host)
+	}
+	resp, err := queryClient.Do(req)
+	if err != nil {
+		if ue, ok := errors.AsType[*url.Error](err); ok {
+			err = ue.Err
+		}
+		return 0, nil, fmt.Errorf("order query: %w", err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return 0, nil, fmt.Errorf("read order query answer: %w", err)
+	}
+	return resp.StatusCode, body, nil
 }
 
 // ParseRSAPrivateKey parses a PKCS1 or PKCS8 PEM private key (or raw base64 body without headers).

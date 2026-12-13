@@ -1,4 +1,4 @@
-// 职责: 实现易支付 (EasyPay) 聚合支付协议下单、MD5 排序签名与异步回调验签。
+// 职责: 实现易支付 (EasyPay) 聚合支付协议下单、MD5 排序签名、异步回调验签与 api.php 查单。
 // 关联文件:
 //   internal/commercial/payment/provider.go
 //   internal/commercial/service_orders.go
@@ -10,6 +10,7 @@ import (
 	"crypto/md5" //nolint:gosec // EasyPay standard protocol requires MD5 signing.
 	"crypto/subtle"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -152,4 +153,66 @@ func (p *EasyPayProvider) VerifyNotify(r *http.Request, body []byte) (*NotifyRes
 		AckBody:         "success",
 		AckContentType:  "text/plain; charset=utf-8",
 	}, nil
+}
+
+// QueryOrder looks the order up with the merchant API: GET api.php?act=order. The protocol puts the
+// merchant key in the URL, so no error here may quote it.
+func (p *EasyPayProvider) QueryOrder(ctx context.Context, orderNo, _ string) (*NotifyResult, error) {
+	if strings.TrimSpace(p.BaseURL) == "" || strings.TrimSpace(p.PID) == "" || strings.TrimSpace(p.Key) == "" {
+		return nil, errors.New("easypay is not configured")
+	}
+	base := strings.TrimRight(strings.TrimSpace(p.BaseURL), "/")
+	if strings.HasSuffix(base, ".php") { // configured as the submit.php URL itself
+		base = base[:strings.LastIndex(base, "/")]
+	}
+	q := url.Values{"act": {"order"}, "pid": {p.PID}, "key": {p.Key}, "out_trade_no": {orderNo}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/api.php?"+q.Encode(), nil)
+	if err != nil {
+		return nil, errors.New("easypay order query: invalid base URL")
+	}
+	status, body, err := doQuery(req)
+	if err != nil {
+		return nil, fmt.Errorf("easypay %w", err)
+	}
+	// Forks send code, pid, money and status as JSON numbers or strings; json.Number takes both.
+	var ans struct {
+		Code       json.Number `json:"code"`
+		Msg        string      `json:"msg"`
+		TradeNo    string      `json:"trade_no"`
+		OutTradeNo string      `json:"out_trade_no"`
+		PID        json.Number `json:"pid"`
+		Money      json.Number `json:"money"`
+		Status     json.Number `json:"status"`
+	}
+	if status != http.StatusOK || json.Unmarshal(body, &ans) != nil {
+		return nil, fmt.Errorf("easypay order query: unexpected answer (HTTP %d)", status)
+	}
+	switch {
+	case ans.Code == "-1": // order not found: the buyer never opened the payment page
+		return &NotifyResult{OrderNo: orderNo, Currency: "CNY", TradeStatus: "NOT_FOUND"}, nil
+	case ans.Code != "1":
+		return nil, fmt.Errorf("easypay order query failed: code %s: %s", ans.Code, ans.Msg)
+	case ans.OutTradeNo != orderNo:
+		return nil, fmt.Errorf("easypay order query answered for order %q", ans.OutTradeNo)
+	case ans.PID != "" && string(ans.PID) != strings.TrimSpace(p.PID):
+		return nil, fmt.Errorf("easypay pid mismatch: expected %s, got %s", strings.TrimSpace(p.PID), ans.PID)
+	}
+
+	paid := ans.Status == "1"
+	res := &NotifyResult{
+		OrderNo:         orderNo,
+		ProviderTradeNo: strings.TrimSpace(ans.TradeNo),
+		Paid:            paid,
+		Currency:        "CNY",
+		VerifyAmount:    paid,
+		TradeStatus:     "status=" + string(ans.Status),
+	}
+	if paid {
+		cents, err := ParseDecimalToCents(string(ans.Money))
+		if err != nil || cents <= 0 {
+			return nil, fmt.Errorf("invalid easypay money %q", ans.Money)
+		}
+		res.PaidAmountCents = cents
+	}
+	return res, nil
 }

@@ -1,4 +1,4 @@
-// 职责: 实现支付宝官方开放平台 RSA2 (SHA256WithRSA) 电脑网站下单与异步回调验签。
+// 职责: 实现支付宝官方开放平台 RSA2 (SHA256WithRSA) 电脑网站下单、异步回调验签与 alipay.trade.query 查单。
 // 关联文件:
 //   internal/commercial/payment/provider.go
 //   internal/commercial/service_orders.go
@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"sort"
@@ -79,13 +80,49 @@ func VerifyAlipayRSA2(content, sigB64 string, pub *rsa.PublicKey) error {
 	return rsa.VerifyPKCS1v15(pub, crypto.SHA256, hash[:], sig)
 }
 
-func (p *AlipayProvider) CreateCheckout(_ context.Context, req CheckoutRequest) (*CheckoutResult, error) {
-	if strings.TrimSpace(p.AppID) == "" || strings.TrimSpace(p.PrivateKey) == "" {
-		return nil, errors.New("alipay official is not configured")
+func (p *AlipayProvider) gateway() string {
+	if g := strings.TrimSpace(p.GatewayURL); g != "" {
+		return g
 	}
+	return defaultAlipayGateway
+}
+
+// signedParams returns the request parameters of an Alipay API call, signed with the app's private key.
+func (p *AlipayProvider) signedParams(method string, biz map[string]any, extra map[string]string) (url.Values, error) {
 	priv, err := ParseRSAPrivateKey(p.PrivateKey)
 	if err != nil {
 		return nil, err
+	}
+	bizContent, _ := json.Marshal(biz)
+	params := map[string]string{
+		"app_id":      p.AppID,
+		"method":      method,
+		"format":      "JSON",
+		"charset":     "utf-8",
+		"sign_type":   "RSA2",
+		"timestamp":   time.Now().In(chinaTZ).Format("2006-01-02 15:04:05"),
+		"version":     "1.0",
+		"biz_content": string(bizContent),
+	}
+	maps.Copy(params, extra)
+
+	sig, err := SignAlipayRSA2(BuildAlipaySignContent(params, false), priv)
+	if err != nil {
+		return nil, fmt.Errorf("sign alipay request: %w", err)
+	}
+	values := url.Values{}
+	for k, v := range params {
+		if strings.TrimSpace(v) != "" {
+			values.Set(k, v)
+		}
+	}
+	values.Set("sign", sig)
+	return values, nil
+}
+
+func (p *AlipayProvider) CreateCheckout(_ context.Context, req CheckoutRequest) (*CheckoutResult, error) {
+	if strings.TrimSpace(p.AppID) == "" || strings.TrimSpace(p.PrivateKey) == "" {
+		return nil, errors.New("alipay official is not configured")
 	}
 
 	biz := map[string]any{
@@ -97,43 +134,74 @@ func (p *AlipayProvider) CreateCheckout(_ context.Context, req CheckoutRequest) 
 	if !req.ExpiresAt.IsZero() {
 		biz["time_expire"] = req.ExpiresAt.In(chinaTZ).Format("2006-01-02 15:04:05")
 	}
-	bizContent, _ := json.Marshal(biz)
-
-	params := map[string]string{
-		"app_id":      p.AppID,
-		"method":      "alipay.trade.page.pay",
-		"format":      "JSON",
-		"charset":     "utf-8",
-		"sign_type":   "RSA2",
-		"timestamp":   time.Now().In(chinaTZ).Format("2006-01-02 15:04:05"),
-		"version":     "1.0",
-		"notify_url":  req.NotifyURL,
-		"return_url":  req.ReturnURL,
-		"biz_content": string(bizContent),
-	}
-
-	signContent := BuildAlipaySignContent(params, false)
-	sig, err := SignAlipayRSA2(signContent, priv)
+	values, err := p.signedParams("alipay.trade.page.pay", biz, map[string]string{"notify_url": req.NotifyURL, "return_url": req.ReturnURL})
 	if err != nil {
-		return nil, fmt.Errorf("sign alipay request: %w", err)
+		return nil, err
 	}
-
-	values := url.Values{}
-	for k, v := range params {
-		if strings.TrimSpace(v) != "" {
-			values.Set(k, v)
-		}
-	}
-	values.Set("sign", sig)
-
-	gateway := strings.TrimSpace(p.GatewayURL)
-	if gateway == "" {
-		gateway = defaultAlipayGateway
-	}
-
 	return &CheckoutResult{
-		PayURL: gateway + "?" + values.Encode(),
+		PayURL: p.gateway() + "?" + values.Encode(),
 	}, nil
+}
+
+// QueryOrder calls alipay.trade.query. The answer is trusted on TLS; its signature is not checked.
+func (p *AlipayProvider) QueryOrder(ctx context.Context, orderNo, _ string) (*NotifyResult, error) {
+	if strings.TrimSpace(p.AppID) == "" || strings.TrimSpace(p.PrivateKey) == "" {
+		return nil, errors.New("alipay official is not configured")
+	}
+	values, err := p.signedParams("alipay.trade.query", map[string]any{"out_trade_no": orderNo}, nil)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.gateway(), strings.NewReader(values.Encode()))
+	if err != nil {
+		return nil, fmt.Errorf("alipay order query: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded;charset=utf-8")
+	status, body, err := doQuery(req)
+	if err != nil {
+		return nil, fmt.Errorf("alipay %w", err)
+	}
+	var ans struct {
+		R struct {
+			Code        string `json:"code"`
+			SubCode     string `json:"sub_code"`
+			SubMsg      string `json:"sub_msg"`
+			TradeNo     string `json:"trade_no"`
+			OutTradeNo  string `json:"out_trade_no"`
+			TradeStatus string `json:"trade_status"`
+			TotalAmount string `json:"total_amount"`
+		} `json:"alipay_trade_query_response"`
+	}
+	if status != http.StatusOK || json.Unmarshal(body, &ans) != nil {
+		return nil, fmt.Errorf("alipay order query: unexpected answer (HTTP %d)", status)
+	}
+	r := ans.R
+	switch {
+	case r.SubCode == "ACQ.TRADE_NOT_EXIST": // the buyer never opened the payment
+		return &NotifyResult{OrderNo: orderNo, Currency: "CNY", TradeStatus: "TRADE_NOT_EXIST"}, nil
+	case r.Code != "10000":
+		return nil, fmt.Errorf("alipay order query failed: %s %s %s", r.Code, r.SubCode, r.SubMsg)
+	case r.OutTradeNo != orderNo:
+		return nil, fmt.Errorf("alipay order query answered for order %q", r.OutTradeNo)
+	}
+
+	paid := r.TradeStatus == "TRADE_SUCCESS" || r.TradeStatus == "TRADE_FINISHED"
+	res := &NotifyResult{
+		OrderNo:         orderNo,
+		ProviderTradeNo: r.TradeNo,
+		Paid:            paid,
+		Currency:        "CNY",
+		VerifyAmount:    paid,
+		TradeStatus:     r.TradeStatus,
+	}
+	if paid {
+		cents, err := ParseDecimalToCents(r.TotalAmount)
+		if err != nil || cents <= 0 {
+			return nil, fmt.Errorf("invalid alipay total_amount %q", r.TotalAmount)
+		}
+		res.PaidAmountCents = cents
+	}
+	return res, nil
 }
 
 func (p *AlipayProvider) VerifyNotify(r *http.Request, body []byte) (*NotifyResult, error) {

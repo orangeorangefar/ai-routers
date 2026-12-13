@@ -284,6 +284,7 @@ func (s *Service) HandlePaymentWebhook(ctx context.Context, providerName string,
 // Payment event types and results, see PaymentEvent.
 const (
 	paymentEventCallback   = "callback"
+	paymentEventQuery      = "query"
 	paymentEventSandboxPay = "sandbox_pay"
 
 	paymentResultCredited    = "credited"

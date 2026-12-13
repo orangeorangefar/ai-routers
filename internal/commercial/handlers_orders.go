@@ -1,4 +1,4 @@
-// 职责: 处理支付渠道列表、下单、订单查询、沙箱付款与支付回调接口，以及管理员订单列表与支付事件查询。
+// 职责: 处理支付渠道列表、下单、订单查询、沙箱付款与支付回调接口，以及管理员订单列表、支付事件查询与手动同步订单状态。
 // 关联文件:
 //   internal/commercial/service_orders.go
 //   internal/commercial/store_orders.go
@@ -15,6 +15,8 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+
+	"github.com/looplj/axonhub/internal/commercial/payment"
 )
 
 func (h *Handlers) registerOrderRoutes(u, m *gin.RouterGroup) {
@@ -25,6 +27,7 @@ func (h *Handlers) registerOrderRoutes(u, m *gin.RouterGroup) {
 	u.POST("/orders/:orderNo/sandbox-pay", h.SandboxPayOrder)
 	m.GET("/orders", h.AdminListOrders)
 	m.GET("/payment-events", h.AdminListPaymentEvents)
+	m.POST("/orders/:orderNo/sync", h.AdminSyncOrder)
 }
 
 func (h *Handlers) PaymentWebhook(c *gin.Context) {
@@ -157,6 +160,32 @@ func (h *Handlers) AdminListPaymentEvents(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"items": items, "total": total})
+}
+
+// AdminSyncOrder asks the gateway about one order now and settles it if paid.
+func (h *Handlers) AdminSyncOrder(c *gin.Context) {
+	u, ok := currentUser(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
+	ord, result, tradeStatus, err := h.svc.SyncOrder(c.Request.Context(), u.ID, c.Param("orderNo"))
+	if err != nil {
+		status := http.StatusInternalServerError
+		switch {
+		case errors.Is(err, ErrNotFound):
+			status = http.StatusNotFound
+		case errors.Is(err, payment.ErrQueryNotSupported), errors.Is(err, ErrProviderDisabled):
+			status = http.StatusBadRequest
+		case errors.Is(err, ErrPaymentMismatch), errors.Is(err, ErrAlreadyPaid):
+			status = http.StatusConflict
+		case errors.Is(err, ErrGatewayQuery):
+			status = http.StatusBadGateway
+		}
+		c.JSON(status, gin.H{"error": err.Error(), "result": result, "trade_status": tradeStatus})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"order": ord, "result": result, "trade_status": tradeStatus})
 }
 
 func (h *Handlers) AdminListOrders(c *gin.Context) {
