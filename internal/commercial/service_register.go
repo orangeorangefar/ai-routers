@@ -61,6 +61,9 @@ type RegisterInput struct {
 	EmailCode string `json:"emailCode"`
 	// TurnstileToken is required when Turnstile is on.
 	TurnstileToken string `json:"turnstileToken"`
+	// LegalVersions optionally holds the terms and privacy versions the sign-up form showed, e.g.
+	// {"terms":2,"privacy":1}; an older one fails with ErrLegalOutdated instead of being recorded as accepted.
+	LegalVersions map[string]int `json:"legalVersions"`
 }
 
 type RegisterResult struct {
@@ -115,6 +118,12 @@ func (s *Service) RegisterUser(ctx context.Context, input RegisterInput) (*Regis
 		default:
 			return nil, err
 		}
+	}
+
+	legalLocale := mailLang(preferLang)
+	legalVersions, err := s.currentRegistrationLegal(ctx, legalLocale, input.LegalVersions)
+	if err != nil {
+		return nil, err
 	}
 
 	// Spend the code last among the checks so a bad invite code does not cost a new email, and before the
@@ -199,6 +208,8 @@ func (s *Service) RegisterUser(ctx context.Context, input RegisterInput) (*Regis
 	if err != nil {
 		return nil, err
 	}
+
+	s.recordRegistrationLegal(ctx, createdUser.ID, legalLocale, legalVersions)
 
 	wallet, err := s.store.EnsureWallet(ctx, createdUser.ID, rs.WelcomeCreditMicroUSD, invitedBy)
 	if err != nil {

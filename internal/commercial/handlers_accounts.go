@@ -27,6 +27,7 @@ func (h *Handlers) registerAccountPublicRoutes(c *gin.RouterGroup) {
 	c.POST("/public/email-code", h.RequestEmailCode)
 	c.POST("/auth/reset-password", h.ResetPassword)
 	c.GET("/public/site", h.GetPublicSite)
+	c.GET("/public/legal/:slug", h.GetPublicLegalDoc)
 }
 
 func (h *Handlers) registerAccountRoutes(u, m *gin.RouterGroup) {
@@ -38,6 +39,8 @@ func (h *Handlers) registerAccountRoutes(u, m *gin.RouterGroup) {
 	m.POST("/announcements", h.AdminCreateAnnouncement)
 	m.PUT("/announcements/:id", h.AdminUpdateAnnouncement)
 	m.DELETE("/announcements/:id", h.AdminDeleteAnnouncement)
+	m.GET("/legal-docs", h.AdminListLegalDocs)
+	m.PUT("/legal-docs/:slug/:locale", h.AdminUpdateLegalDoc)
 }
 
 // RequestEmailCode emails a verification code. The answer is the same whether or not the email has an account.
@@ -79,6 +82,8 @@ var accountErrors = []struct {
 	{ErrEmailAlreadyExists, http.StatusBadRequest, "registration_failed",
 		"registration failed: check your details, or sign in or reset your password if you already have an account"},
 	{ErrNotFound, http.StatusNotFound, "not_found", ""},
+	{ErrLegalOutdated, http.StatusConflict, "legal_outdated", ""},
+	{ErrLegalDocConflict, http.StatusConflict, "legal_doc_conflict", ""},
 	{ErrEmailNotConfigured, http.StatusServiceUnavailable, "email_not_configured", ""},
 	{ErrEmailSendFailed, http.StatusBadGateway, "email_send_failed", ""},
 }
