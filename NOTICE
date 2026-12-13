@@ -1,3 +1,25 @@
+AI Routers
+Copyright 2026 AI Routers contributors
+
+AI Routers is a modified version of AxonHub (https://github.com/looplj/axonhub),
+used under the Apache License, Version 2.0. The AxonHub NOTICE is reproduced
+unchanged below and its licensing overview applies to this project as well.
+
+Main areas added or modified in AI Routers:
+- internal/commercial/: wallets and metered billing, balance reservations,
+  plans and subscriptions, payment providers and callbacks, orders, redeem
+  codes, invitations and referral rebates, settings, audit log and alerts.
+- Hooks in upstream code that wire the commercial module in (internal/server,
+  conf/conf.go, internal/server/db).
+- Frontend: commercial console, billing, public portal and legal pages
+  (frontend/src/features/commercial/ and their routes), plus branding, theme,
+  sign-in/sign-up and navigation changes in shared components and locales.
+- Deployment and release: deploy/commercial/, Dockerfile, docker-compose.yml,
+  the Helm chart, install/upgrade scripts, CI workflows and .goreleaser.yml.
+- Documentation: README.md, SECURITY.md and docs/commercial/.
+
+------------------------------------------------------------------------------
+
 AxonHub
 Copyright 2026 looplj
 

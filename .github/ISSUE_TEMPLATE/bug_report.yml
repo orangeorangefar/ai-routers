@@ -18,11 +18,11 @@ body:
       label: Pre-submission Checklist / 提交前检查
       description: Please confirm the following before submitting / 提交前请确认以下内容
       options:
-        - label: I have searched the [existing issues](https://github.com/looplj/axonhub/issues) and this bug has not been reported / 我已搜索现有 issues，此 Bug 尚未被报告
+        - label: I have searched the [existing issues](https://github.com/orangeorangefar/ai-routers/issues) and this bug has not been reported / 我已搜索现有 issues，此 Bug 尚未被报告
           required: true
-        - label: I have read the [documentation](https://github.com/looplj/axonhub#readme) / 我已阅读文档
+        - label: I have read the [documentation](https://github.com/orangeorangefar/ai-routers#readme) / 我已阅读文档
           required: true
-        - label: I am using the latest version of AxonHub / 我正在使用 AxonHub 的最新版本
+        - label: I am using the latest version of AI Routers / 我正在使用 AI Routers 的最新版本
           required: true
 
   - type: checkboxes
@@ -33,7 +33,7 @@ body:
         If this bug is already covered in the FAQ, the issue will be closed directly.
         如果此 Bug 已在 FAQ 中覆盖，该 issue 将被直接关闭。
       options:
-        - label: I have checked the [FAQ](https://github.com/looplj/axonhub/issues/1374) and this bug is not covered there / 我已查阅 FAQ，此 Bug 未被覆盖
+        - label: I have checked the [FAQ](https://github.com/orangeorangefar/ai-routers/blob/main/docs/en/faq/faq.md) and this bug is not covered there / 我已查阅 [FAQ](https://github.com/orangeorangefar/ai-routers/blob/main/docs/zh/faq/faq.md)，此 Bug 未被覆盖
           required: true
 
   - type: textarea
@@ -95,8 +95,8 @@ body:
   - type: input
     id: axonhub-version
     attributes:
-      label: AxonHub Version / AxonHub 版本
-      description: What version of AxonHub are you running? / 你正在运行的 AxonHub 版本是？
+      label: AI Routers Version / AI Routers 版本
+      description: What version of AI Routers are you running? / 你正在运行的 AI Routers 版本是？
       placeholder: e.g., v1.0.0 / 例如：v1.0.0
     validations:
       required: true
@@ -105,7 +105,7 @@ body:
     id: usage-scenario
     attributes:
       label: Usage Scenario / 使用场景
-      description: How are you using AxonHub when the issue occurs? / 问题发生时你如何使用 AxonHub？
+      description: How are you using AI Routers when the issue occurs? / 问题发生时你如何使用 AI Routers？
       options:
         - Claude Code
         - Codex

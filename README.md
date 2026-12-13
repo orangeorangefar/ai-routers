@@ -20,7 +20,7 @@ AI Routers is an open-source, commercial-ready **AI API Aggregation & Adaptive R
   - Strict webhook verification of signature, merchant/app ID, currency, exact payable cents, and idempotent fulfillment.
 - **Growth & Commercial Operations（增长与毛利对账后台）**:
   - Public bilingual portal (`/portal`) with live model pricing, interactive token cost calculator, live routing simulator, and 5-minute quickstart snippets.
-  - Public self-registration (`/sign-up`) with IP sliding-window rate limiting, atomic personal workspace provisioning, welcome bonus, prepaid redeem voucher batches, and referral recharge rebates.
+  - Public self-registration (`/sign-up`) with per-IP rate limiting, atomic personal workspace provisioning, welcome bonus, prepaid redeem voucher batches, and referral recharge rebates.
   - Owner-only Commercial Ops console (`/commercial`) with SQL-aggregated daily gross profit reconciliation (`Upstream Cost` vs `Retail Charge` vs `Gross Margin`), wallet auditing, plan CRUD, and white-label runtime brand/payment settings.
 
 ---
@@ -63,12 +63,24 @@ See [docs/commercial/COMMERCIAL_GUIDE.md](docs/commercial/COMMERCIAL_GUIDE.md) f
 
 ```bash
 GOTOOLCHAIN=auto go test -v -race ./internal/commercial/... ./internal/server/static/... ./conf/...
-cd frontend && node --test src/config/nav-items.test.mjs && pnpm exec tsc --noEmit --ignoreDeprecations 6.0 && pnpm vite build
+cd frontend && node --test src/config/nav-items.test.mjs && pnpm exec tsc --noEmit -p tsconfig.app.json --ignoreDeprecations 6.0 && pnpm exec tsc --noEmit -p tsconfig.node.json && pnpm lint && pnpm vite build
 ```
 
 ---
 
-## License & Attribution
+## License & Attribution / 许可与署名
 
-Licensed under the **Apache License 2.0** (see [LICENSE](LICENSE) and [NOTICE](NOTICE)).
-Core routing & protocol transformation engine built on top of [looplj/axonhub](https://github.com/looplj/axonhub) (Apache-2.0).
+AI Routers is a modified version of [looplj/axonhub](https://github.com/looplj/axonhub) and keeps its licenses:
+
+- Everything outside `llm/` is licensed under the **Apache License 2.0** ([LICENSE](LICENSE)). Redistributions must keep [NOTICE](NOTICE), which carries the upstream attribution and lists what this fork changed.
+- The `llm/` module (protocol transformers and the request pipeline) is licensed under the **GNU LGPL v3.0** ([llm/LICENSE](llm/LICENSE)). `llm/bedrock/` contains MIT-licensed code from anthropic-sdk-go ([llm/bedrock/NOTICE](llm/bedrock/NOTICE)), and `frontend/` contains MIT-licensed code from shadcn-admin ([frontend/NOTICE](frontend/NOTICE)).
+
+The gateway binary and Docker image link `llm/` statically. Whoever distributes them (for example, hands a binary or image to a customer) must, under the LGPL:
+
+1. accompany them with the LGPL v3 and the GNU GPL v3 texts and the notices above (release archives and images ship LICENSE, NOTICE, llm/LICENSE and the MIT notices);
+2. provide the complete corresponding source of `llm/`, including any changes to it, under the LGPL;
+3. let recipients replace `llm/` with a modified version: because Go links statically, also provide the rest of the program's source or object files plus build instructions, so they can relink. Publishing the matching tag of this repository, built with `go build ./cmd/axonhub`, covers points 2 and 3.
+
+Running the gateway as a hosted service does not distribute it. This summary is not legal advice; the license texts govern.
+
+主体代码（`llm/` 以外）采用 **Apache-2.0**，再分发时必须保留 [NOTICE](NOTICE)（含上游署名和本仓库的修改范围）。`llm/` 模块采用 **LGPL-3.0**（见 [llm/LICENSE](llm/LICENSE)）。`llm/bedrock/` 和 `frontend/` 另含 MIT 许可的第三方代码（见各自的 NOTICE）。网关二进制和镜像静态链接了 `llm/`，分发它们时须：随附 LGPL v3、GPL v3 文本和上述声明；提供 `llm/`（含修改）的完整源码；允许接收方替换该库后重新链接，即同时提供其余部分的源码或目标文件以及构建说明。公开对应版本的本仓库源码即可满足后两项。仅以托管服务形式运营网关不属于分发。以上为摘要，不构成法律意见，以许可证原文为准。
