@@ -126,6 +126,10 @@ type Config struct {
 	// This is important for backup restore which uploads large backup files.
 	// Default: 32 MB. Increase this if you have large backup files.
 	MaxMultipartMemory MemorySize `conf:"max_multipart_memory" yaml:"max_multipart_memory" json:"max_multipart_memory"`
+
+	// OutboundAllowPrivateNetworks lets admin-configured URLs (channels, model fetching, webhooks)
+	// reach loopback and private networks. Cloud metadata and link-local addresses are always refused.
+	OutboundAllowPrivateNetworks bool `conf:"outbound_allow_private_networks" yaml:"outbound_allow_private_networks" json:"outbound_allow_private_networks"`
 }
 
 type SSEKeepAlive struct {

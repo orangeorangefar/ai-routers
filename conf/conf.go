@@ -39,6 +39,7 @@ type Config struct {
 	OIDC             biz.OIDCConfig      `conf:"oidc" yaml:"oidc" json:"oidc"`
 	Commercial       commercial.Config   `conf:"commercial" yaml:"commercial" json:"commercial"`
 	DisableSSLVerify bool                `name:"disable_ssl_verify" yaml:"-" json:"-"`
+	AllowPrivateNets bool                `name:"outbound_allow_private_networks" yaml:"-" json:"-"`
 	AllowNoAuth      bool                `name:"allow_no_auth" yaml:"-" json:"-"`
 	APIKeyPrefix     string              `name:"api_key_prefix" yaml:"-" json:"-"`
 }
@@ -204,6 +205,7 @@ func unmarshal(v *viper.Viper) (Config, error) {
 	}
 
 	config.DisableSSLVerify = config.APIServer.DisableSSLVerify
+	config.AllowPrivateNets = config.APIServer.OutboundAllowPrivateNetworks
 	config.AllowNoAuth = config.APIServer.API.Auth.AllowNoAuth
 	config.APIKeyPrefix = config.APIServer.API.Auth.KeyPrefix
 
@@ -312,6 +314,7 @@ func setDefaults(v *viper.Viper) {
 
 	v.SetDefault("server.debug", false)
 	v.SetDefault("server.disable_ssl_verify", false)
+	v.SetDefault("server.outbound_allow_private_networks", true)
 
 	// Max multipart memory for file uploads (backup restore, etc.)
 	// Default: 32M (matching Gin's default). Supports K/M/G suffixes, e.g. "512M", "1G".

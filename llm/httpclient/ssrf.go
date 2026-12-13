@@ -1,9 +1,11 @@
-// 职责: 校验出站 HTTP URL，并提供防 SSRF 的客户端。
+// 职责: 校验出站 HTTP URL，并提供防 SSRF 的客户端，以及管理员配置 URL 用的出站守卫（拦云元数据与链路本地地址）。
 // 关联文件:
 //
 //	llm/transformer/zai/image.go
 //	llm/transformer/modelscope/image.go
 //	internal/server/video_storage/worker.go
+//	llm/httpclient/client.go
+//	internal/server/dependencies/fx_module.go
 //
 // 遵循的 Rules:
 //
@@ -12,6 +14,8 @@
 // 注意事项:
 //
 //	allowedHosts 只能来自配置，不能使用上游响应中的值。
+//	出站守卫默认放行内网和回环（Ollama 等内网渠道合法），只拦元数据、链路本地、未指定和组播地址；
+//	拨号阶段按实际连接的 IP 判断，能挡住 DNS 重绑定；走代理时目标由代理解析，只能按字面 IP 和元数据域名拦。
 package httpclient
 
 import (
@@ -22,8 +26,11 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -425,4 +432,77 @@ func isPublicIP(ip net.IP) bool {
 	}
 
 	return ip.IsGlobalUnicast()
+}
+
+// ErrBlockedDestination marks requests the outbound guard refused.
+var ErrBlockedDestination = errors.New("outbound destination is blocked")
+
+// metadataAddrs are cloud metadata endpoints outside the link-local ranges.
+var metadataAddrs = []netip.Addr{
+	netip.MustParseAddr("100.100.100.200"), // Alibaba Cloud
+	netip.MustParseAddr("168.63.129.16"),   // Azure WireServer
+	netip.MustParseAddr("fd00:ec2::254"),   // AWS IMDS over IPv6
+}
+
+var metadataHosts = []string{"metadata.google.internal", "metadata.goog"}
+
+func blockedDestination(addr netip.Addr, allowPrivateNetworks bool) bool {
+	addr = addr.Unmap().WithZone("")
+	if !addr.IsValid() || addr.IsUnspecified() || addr.IsLinkLocalUnicast() || addr.IsMulticast() ||
+		addr.IsLinkLocalMulticast() || addr.IsInterfaceLocalMulticast() || slices.Contains(metadataAddrs, addr) {
+		return true
+	}
+
+	return !allowPrivateNetworks && !isPublicIP(net.IP(addr.AsSlice()))
+}
+
+// guardTransport makes transport refuse blocked destinations: the dialer checks every address it
+// connects to after DNS resolution, and the proxy hook checks the literal target host of each
+// request and redirect hop, which is all a proxied request exposes.
+func guardTransport(transport *http.Transport, allowPrivateNetworks bool) {
+	dialer := &net.Dialer{
+		Timeout:   30 * time.Second,
+		KeepAlive: 30 * time.Second,
+		Control: func(_, address string, _ syscall.RawConn) error {
+			host, _, err := net.SplitHostPort(address)
+			if err != nil {
+				return err
+			}
+			if addr, err := netip.ParseAddr(host); err != nil || blockedDestination(addr, allowPrivateNetworks) {
+				return fmt.Errorf("%w: %s", ErrBlockedDestination, host)
+			}
+			return nil
+		},
+	}
+	transport.DialContext = dialer.DialContext
+	transport.DialTLSContext = nil
+	transport.DialTLS = nil //nolint:staticcheck // DialTLS must be cleared to prevent bypassing the guarded dialer.
+
+	proxy := transport.Proxy
+	transport.Proxy = func(req *http.Request) (*url.URL, error) {
+		if err := checkTargetHost(req.URL.Hostname(), allowPrivateNetworks); err != nil {
+			return nil, err
+		}
+		if proxy == nil {
+			return nil, nil
+		}
+		return proxy(req)
+	}
+}
+
+// checkTargetHost rejects blocked literal IPs and well-known metadata names before any proxy sees them.
+// ponytail: other hostnames sent through a proxy are resolved by the proxy and stay unchecked here.
+func checkTargetHost(host string, allowPrivateNetworks bool) error {
+	host = normalizeHost(host)
+	if addr, err := netip.ParseAddr(host); err == nil {
+		if blockedDestination(addr, allowPrivateNetworks) {
+			return fmt.Errorf("%w: %s", ErrBlockedDestination, host)
+		}
+		return nil
+	}
+	if slices.Contains(metadataHosts, host) ||
+		(!allowPrivateNetworks && (host == "localhost" || strings.HasSuffix(host, ".localhost"))) {
+		return fmt.Errorf("%w: %s", ErrBlockedDestination, host)
+	}
+	return nil
 }
