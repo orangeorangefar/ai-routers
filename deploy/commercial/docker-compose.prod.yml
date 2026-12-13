@@ -95,7 +95,22 @@ services:
       - "443:443"
     volumes:
       - ./nginx.conf:/etc/nginx/nginx.conf:ro
-      - ./certs:/etc/nginx/certs:ro
+      - ./certbot/conf:/etc/letsencrypt:ro
+      - ./certbot/www:/var/www/certbot:ro
+    # Reload every 6 hours so certificates renewed by the certbot service are served.
+    command: ["/bin/sh", "-c", "while :; do sleep 6h & wait $${!}; nginx -s reload; done & exec nginx -g 'daemon off;'"]
+
+  # Renews the Let's Encrypt certificate over the webroot that nginx serves on
+  # port 80 (certbot only acts within 30 days of expiry). The first certificate
+  # comes from ./init-letsencrypt.sh <domain> <email>.
+  certbot:
+    image: certbot/certbot:v3.0.1
+    container_name: ai-routers-certbot
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "-c", "trap exit TERM; while :; do certbot renew --quiet; sleep 12h & wait $${!}; done"]
+    volumes:
+      - ./certbot/conf:/etc/letsencrypt
+      - ./certbot/www:/var/www/certbot
 
 volumes:
   postgres_data:
