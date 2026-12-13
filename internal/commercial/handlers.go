@@ -45,6 +45,7 @@ func (h *Handlers) RegisterPublicRoutes(group *gin.RouterGroup) {
 		// security
 
 		// accounts
+		h.registerAccountPublicRoutes(c)
 	}
 }
 

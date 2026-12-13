@@ -267,6 +267,9 @@ func (s *Service) UpdateSettings(ctx context.Context, incoming RuntimeSettings) 
 	if err := normalizeSMTPSettings(&incoming); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidInput, err)
 	}
+	if incoming.EmailVerificationRequired && !smtpConfigured(&incoming) {
+		return nil, fmt.Errorf("%w: email_verification_required needs smtp_host and smtp_from", ErrInvalidInput)
+	}
 
 	if err := s.store.SaveRuntimeSettings(ctx, &incoming); err != nil {
 		return nil, err

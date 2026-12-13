@@ -109,6 +109,8 @@ type RuntimeSettings struct {
 	SMTPPassword string `json:"smtp_password,omitempty"`
 	SMTPFrom     string `json:"smtp_from"`
 	SMTPTLSMode  string `json:"smtp_tls_mode"` // starttls | tls | none
+	// EmailVerificationRequired makes registration require an emailed code; it needs SMTP.
+	EmailVerificationRequired bool `json:"email_verification_required"`
 }
 
 // PublicBrandInfo is returned by GET /commercial/public/brand without authentication.

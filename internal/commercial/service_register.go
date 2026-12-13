@@ -57,6 +57,8 @@ type RegisterInput struct {
 	LastName       string `json:"lastName"`
 	PreferLanguage string `json:"preferLanguage"`
 	InviteCode     string `json:"inviteCode"`
+	// EmailCode is the code from POST /commercial/public/email-code; required when email_verification_required is on.
+	EmailCode string `json:"emailCode"`
 }
 
 type RegisterResult struct {
@@ -76,7 +78,12 @@ func (s *Service) RegisterUser(ctx context.Context, input RegisterInput) (*Regis
 		return nil, ErrRegistrationDisabled
 	}
 
-	email := strings.ToLower(strings.TrimSpace(input.Email))
+	email := normalizeEmail(input.Email)
+	if rs.EmailVerificationRequired {
+		if err := s.store.ConsumeEmailCode(ctx, email, EmailPurposeRegister, strings.TrimSpace(input.EmailCode), emailCodeMaxAttempts); err != nil {
+			return nil, err
+		}
+	}
 	firstName := strings.TrimSpace(input.FirstName)
 	lastName := strings.TrimSpace(input.LastName)
 	if lastName == "" {
@@ -109,7 +116,7 @@ func (s *Service) RegisterUser(ctx context.Context, input RegisterInput) (*Regis
 
 		txCtx := ent.NewContext(ent.NewTxContext(bctx, tx), tx.Client())
 
-		exists, err := tx.User.Query().Where(user.EmailEQ(email)).Exist(txCtx)
+		exists, err := tx.User.Query().Where(user.EmailEqualFold(email)).Exist(txCtx)
 		if err != nil {
 			return err
 		}

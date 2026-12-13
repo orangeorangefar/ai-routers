@@ -1,43 +1,92 @@
-// 职责: 挂载账户相关接口（SMTP 测试邮件等），并把账户错误统一映射为 HTTP 状态码与 {"error","code"} 响应。
+// 职责: 挂载账户相关接口（SMTP 测试邮件、邮箱验证码等），并把账户错误统一映射为 HTTP 状态码与 {"error","code"} 响应。
 // 关联文件:
 //   internal/commercial/handlers.go
 //   internal/commercial/mailer.go
+//   internal/commercial/service_accounts.go
 // 注意事项:
 //   code 字段是给前端做中英文案映射的稳定标识，改名属于接口变更。
+//   未识别的错误只记日志，对外统一返回 internal_error，不把数据库错误原文给匿名调用方。
 
 package commercial
 
 import (
 	"errors"
+	"math"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
+
+	"github.com/looplj/axonhub/internal/log"
 )
+
+// registerAccountPublicRoutes mounts the unauthenticated account endpoints under /commercial.
+func (h *Handlers) registerAccountPublicRoutes(c *gin.RouterGroup) {
+	c.POST("/public/email-code", h.RequestEmailCode)
+}
 
 func (h *Handlers) registerAccountRoutes(_, m *gin.RouterGroup) {
 	m.POST("/smtp/test", h.AdminSendTestEmail)
 }
 
+// RequestEmailCode emails a verification code. The answer is the same whether or not the email has an account.
+func (h *Handlers) RequestEmailCode(c *gin.Context) {
+	var req EmailCodeRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error(), "code": "invalid_input"})
+		return
+	}
+	if err := h.svc.RequestEmailCode(c.Request.Context(), req, c.ClientIP(), c.GetHeader("Accept-Language")); err != nil {
+		writeAccountError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"ok":                   true,
+		"expires_in_seconds":   int(emailCodeTTL.Seconds()),
+		"resend_after_seconds": int(emailCodeResendInterval.Seconds()),
+	})
+}
+
 // accountErrors maps account errors to a status and a stable code; the first match wins.
+// A non-empty msg replaces the error text.
 var accountErrors = []struct {
 	err    error
 	status int
 	code   string
+	msg    string
 }{
-	{ErrInvalidInput, http.StatusBadRequest, "invalid_input"},
-	{ErrEmailNotConfigured, http.StatusServiceUnavailable, "email_not_configured"},
-	{ErrEmailSendFailed, http.StatusBadGateway, "email_send_failed"},
+	{ErrInvalidInput, http.StatusBadRequest, "invalid_input", ""},
+	{ErrCommercialDisabled, http.StatusForbidden, "commercial_disabled", ""},
+	{ErrRegistrationDisabled, http.StatusForbidden, "registration_closed", ""},
+	{ErrEmailVerificationDisabled, http.StatusBadRequest, "email_verification_disabled", ""},
+	{ErrInvalidEmailCode, http.StatusBadRequest, "invalid_email_code", ""},
+	// Same answer as any other failed sign-up, so the endpoint does not confirm that an account exists.
+	{ErrEmailAlreadyExists, http.StatusBadRequest, "registration_failed",
+		"registration failed: check your details, or sign in or reset your password if you already have an account"},
+	{ErrEmailNotConfigured, http.StatusServiceUnavailable, "email_not_configured", ""},
+	{ErrEmailSendFailed, http.StatusBadGateway, "email_send_failed", ""},
 }
 
 func writeAccountError(c *gin.Context, err error) {
+	var rl *RateLimitError
+	if errors.As(err, &rl) {
+		c.Header("Retry-After", strconv.Itoa(max(1, int(math.Ceil(rl.RetryAfter.Seconds())))))
+		c.JSON(http.StatusTooManyRequests, gin.H{"error": err.Error(), "code": "rate_limited"})
+		return
+	}
 	for _, e := range accountErrors {
 		if errors.Is(err, e.err) {
-			c.JSON(e.status, gin.H{"error": err.Error(), "code": e.code})
+			msg := e.msg
+			if msg == "" {
+				msg = err.Error()
+			}
+			c.JSON(e.status, gin.H{"error": msg, "code": e.code})
 			return
 		}
 	}
-	c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error(), "code": "internal_error"})
+	log.Error(c.Request.Context(), "commercial account request failed", log.Cause(err))
+	c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error", "code": "internal_error"})
 }
 
 // AdminSendTestEmail sends the SMTP test email to "to", or to the caller's own address when "to" is empty.

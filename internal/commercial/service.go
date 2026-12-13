@@ -42,6 +42,8 @@ type Service struct {
 
 	ownerCacheMu sync.RWMutex
 	ownerCache   map[int]cachedOwner
+
+	acct accountsState // accounts work stream: background mail, session revocation cache
 }
 
 func NewService(

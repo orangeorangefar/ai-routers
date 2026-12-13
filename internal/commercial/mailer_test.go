@@ -46,7 +46,7 @@ func startFakeSMTP(t *testing.T, rejectAuth bool) *fakeSMTP {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = ln.Close() })
-	srv := &fakeSMTP{port: ln.Addr().(*net.TCPAddr).Port, mail: make(chan fakeMail, 16)}
+	srv := &fakeSMTP{port: ln.Addr().(*net.TCPAddr).Port, mail: make(chan fakeMail, 64)}
 	go func() {
 		for {
 			conn, err := ln.Accept()
