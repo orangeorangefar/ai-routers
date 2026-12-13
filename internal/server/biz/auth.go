@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -26,6 +27,12 @@ const (
 	AdminSessionMaximum = 90 * 24 * time.Hour
 	AdminSessionRenewal = 7 * 24 * time.Hour
 )
+
+// unknownUserPasswordHash is a fixed hash at the cost HashPassword uses, compared when no account matches.
+var unknownUserPasswordHash = sync.OnceValue(func() []byte {
+	hash, _ := bcrypt.GenerateFromPassword([]byte("axonhub-unknown-user"), bcrypt.DefaultCost)
+	return hash
+})
 
 // HashPassword hashes a password using bcrypt.
 func HashPassword(password string) (string, error) {
@@ -151,6 +158,8 @@ func (s *AuthService) AuthenticateUser(
 	})
 	if err != nil {
 		if ent.IsNotFound(err) {
+			// Do a real account's bcrypt work so response time does not tell which emails exist.
+			_ = bcrypt.CompareHashAndPassword(unknownUserPasswordHash(), []byte(password))
 			return nil, fmt.Errorf("invalid email or password: %w", ErrInvalidPassword)
 		}
 

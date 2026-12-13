@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,17 +17,20 @@ import (
 type AuthHandlersParams struct {
 	fx.In
 
-	AuthService *biz.AuthService
+	AuthService   *biz.AuthService
+	SignInLimiter *biz.SignInLimiter
 }
 
 func NewAuthHandlers(params AuthHandlersParams) *AuthHandlers {
 	return &AuthHandlers{
-		AuthService: params.AuthService,
+		AuthService:   params.AuthService,
+		SignInLimiter: params.SignInLimiter,
 	}
 }
 
 type AuthHandlers struct {
-	AuthService *biz.AuthService
+	AuthService   *biz.AuthService
+	SignInLimiter *biz.SignInLimiter
 }
 
 // SignInRequest 登录请求.
@@ -58,18 +62,28 @@ func (h *AuthHandlers) SignIn(c *gin.Context) {
 		return
 	}
 
+	attempt, wait := h.SignInLimiter.Begin(ctx, c.ClientIP(), req.Email)
+	if wait > 0 {
+		c.Header("Retry-After", strconv.FormatInt(int64((wait+time.Second-1)/time.Second), 10))
+		JSONError(c, http.StatusTooManyRequests, errors.New("Too many sign-in attempts, please try again later"))
+		return
+	}
+
 	// Authenticate user
 	user, err := h.AuthService.AuthenticateUser(ctx, req.Email, req.Password)
 	if err != nil {
-		if errors.Is(err, biz.ErrInvalidPassword) {
+		// An OIDC-only account answers like a wrong password, so the status does not reveal it exists.
+		if errors.Is(err, biz.ErrInvalidPassword) || errors.Is(err, biz.ErrOIDCLoginRequired) {
 			JSONError(c, http.StatusUnauthorized, errors.New("Invalid email or password"))
 			return
 		}
 
+		attempt.Cancel(ctx)
 		JSONError(c, http.StatusInternalServerError, errors.New("Internal server error"))
 
 		return
 	}
+	attempt.Succeeded(ctx)
 
 	// Generate JWT token
 	token, err := h.AuthService.GenerateJWTToken(ctx, user)
