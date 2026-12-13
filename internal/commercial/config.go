@@ -57,6 +57,8 @@ type Config struct {
 
 	// Work-stream regions: each stream appends only under its own heading.
 	// billing
+	// SettlementGrace is how long a finished request waits for its usage to settle before it is charged by estimate.
+	SettlementGrace time.Duration `conf:"settlement_grace" yaml:"settlement_grace" json:"settlement_grace"`
 
 	// payments
 
@@ -95,6 +97,7 @@ func DefaultConfig() Config {
 
 		// Work-stream regions: each stream appends only under its own heading.
 		// billing
+		SettlementGrace: 2 * time.Minute,
 
 		// payments
 

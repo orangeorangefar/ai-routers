@@ -437,6 +437,7 @@ func setDefaults(v *viper.Viper) {
 
 	// Work-stream regions: each stream appends only under its own heading.
 	// billing
+	v.SetDefault("commercial.settlement_grace", cd.SettlementGrace.String())
 
 	// payments
 

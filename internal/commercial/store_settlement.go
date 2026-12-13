@@ -13,6 +13,7 @@
 //   SQLite 依赖商业连接池单连接串行化。
 //   套餐白名单按 RequestModel（用户请求的模型，经 API Key 映射后）判断，不用渠道映射后的 ModelID，与准入同口径。
 //   请求已按次扣费（commercial_request_charges 有 per_call 行）时，它的 usage_log 零售额记 0，只记上游成本。
+//   请求有估算行时，第一条结算的 usage_log 取代估算：pending 作废；已扣的先退回原处再按实际扣费，账变只记一条差额。
 
 package commercial
 
@@ -31,6 +32,11 @@ import (
 func migrateSettlementCostUnknown(ctx context.Context, tx *sql.Tx, d dialect) error {
 	return addColumnIfNotExists(ctx, tx, d, "commercial_usage_settlements", "upstream_cost_unknown",
 		map[dialect]string{anyDialect: "BOOLEAN NOT NULL DEFAULT FALSE"})
+}
+
+// migrateSettlementRequestIndex indexes settlements by request: estimated charges check whether theirs settled.
+func migrateSettlementRequestIndex(ctx context.Context, tx *sql.Tx, d dialect) error {
+	return createIndexIfNotExists(ctx, tx, d, "idx_commercial_settlements_request", "commercial_usage_settlements", "request_id", false)
 }
 
 // SettleUsage idempotently records per-request upstream cost & retail charge, deducting from active
@@ -60,15 +66,28 @@ func (s *Store) SettleUsage(ctx context.Context, st UsageSettlement) (*UsageSett
 		}
 	}
 
-	// The per-call price already paid for a request charged per call; its usage logs only record the upstream cost.
-	if covered, err := s.perCallChargeExistsTx(ctx, tx, st.RequestID); err != nil {
+	// A request charged without its usage: per call, its usage logs only record the upstream cost; by estimate, the
+	// first usage log to settle replaces the estimate.
+	charge, err := s.lockRequestChargeTx(ctx, tx, st.RequestID)
+	if err != nil {
 		return nil, err
-	} else if covered {
+	}
+	now := time.Now().UTC()
+	var estimate *RequestCharge
+	switch {
+	case charge == nil:
+	case charge.Kind == chargeKindPerCall:
 		st.RetailChargeMicro = 0
+	case charge.Kind == chargeKindEstimate && charge.Status != chargeStatusVoid && charge.UsageLogID == 0:
+		if err := s.supersedeEstimateTx(ctx, tx, charge, st.UsageLogID, now); err != nil {
+			return nil, err
+		}
+		if charge.Status == chargeStatusCharged {
+			estimate = charge
+		}
 	}
 
-	now := time.Now().UTC()
-	subDeducted, walletDeducted, err := s.deductTx(ctx, tx, st.UserID, st.RequestModel, st.RetailChargeMicro, now)
+	subDeducted, walletDeducted, _, err := s.deductTx(ctx, tx, st.UserID, st.RequestModel, st.RetailChargeMicro, now)
 	if err != nil {
 		return nil, err
 	}
@@ -90,29 +109,35 @@ func (s *Store) SettleUsage(ctx context.Context, st UsageSettlement) (*UsageSett
 		return nil, err
 	}
 
-	if walletDeducted > 0 || subDeducted > 0 {
+	// One entry nets a replaced estimate against the actual charge, so the ledger adds up to what was paid.
+	if walletDeducted > 0 || subDeducted > 0 || estimate != nil {
 		w, err := s.getWalletTx(ctx, tx, st.UserID)
 		if err != nil {
 			return nil, err
 		}
 		st.BalanceAfterMicro = w.BalanceMicro
-		note := fmt.Sprintf("API usage %s (prompt=%d, completion=%d)", st.ModelID, st.PromptTokens, st.CompletionTokens) +
-			paidFromNote(subDeducted, walletDeducted)
-		if err := s.insertLedgerTx(ctx, tx, LedgerEntry{
+		entry := LedgerEntry{
 			UserID:            st.UserID,
 			EntryType:         LedgerTypeUsage,
 			DeltaMicro:        -walletDeducted,
 			BalanceAfterMicro: w.BalanceMicro,
 			UpstreamCostMicro: st.UpstreamCostMicro,
 			RetailChargeMicro: st.RetailChargeMicro,
-			Currency:          "USD",
 			RefID:             fmt.Sprintf("usage:%d", st.UsageLogID),
-			ModelID:           st.ModelID,
+			ModelID:           truncateModel(st.ModelID),
 			RequestID:         st.RequestID,
 			UsageLogID:        st.UsageLogID,
-			Note:              note,
-			CreatedAt:         now,
-		}); err != nil {
+			Note: fmt.Sprintf("API usage %s (prompt=%d, completion=%d)", st.ModelID, st.PromptTokens, st.CompletionTokens) +
+				paidFromNote(subDeducted, walletDeducted),
+			CreatedAt: now,
+		}
+		if estimate != nil {
+			entry.DeltaMicro += estimate.WalletDeductedMicro
+			entry.RetailChargeMicro -= estimate.RetailChargeMicro
+			entry.Note = fmt.Sprintf("Adjusted estimate: %s, actual %s replaces estimated %s", entry.Note,
+				microUSD(st.RetailChargeMicro), microUSD(estimate.RetailChargeMicro))
+		}
+		if err := s.insertLedgerTx(ctx, tx, entry); err != nil {
 			return nil, err
 		}
 	}
@@ -135,16 +160,17 @@ func paidFromNote(subDeducted, walletDeducted int64) string {
 }
 
 // deductTx charges retail micro-USD to userID inside tx: the active plan first, when its whitelist covers
-// requestModel, the rest to the wallet. It returns what each paid; the caller records the charge.
-func (s *Store) deductTx(ctx context.Context, tx *sql.Tx, userID int, requestModel string, retail int64, now time.Time) (subDeducted, walletDeducted int64, err error) {
+// requestModel, the rest to the wallet. It returns what each paid and the plan's subscription; the caller records
+// the charge.
+func (s *Store) deductTx(ctx context.Context, tx *sql.Tx, userID int, requestModel string, retail int64, now time.Time) (subDeducted, walletDeducted, subID int64, err error) {
 	if retail <= 0 {
-		return 0, 0, nil
+		return 0, 0, 0, nil
 	}
 	// Lock the wallet before the subscription, in the order SubscribeFromWallet takes them.
 	if s.dialect != "sqlite3" {
 		var balance int64
 		if err := tx.QueryRowContext(ctx, s.rebind(`SELECT balance_micro FROM commercial_wallets WHERE user_id = ? FOR UPDATE`), userID).Scan(&balance); err != nil {
-			return 0, 0, err
+			return 0, 0, 0, err
 		}
 	}
 	remainingToCharge := retail
@@ -152,7 +178,6 @@ func (s *Store) deductTx(ctx context.Context, tx *sql.Tx, userID int, requestMod
 	// 1. Deduct from active subscription quota first, when its whitelist covers the requested model.
 	if remainingToCharge > 0 {
 		var (
-			subID            int64
 			dailyQuota       int64
 			monthlyQuota     int64
 			dailyUsed        int64
@@ -175,7 +200,7 @@ func (s *Store) deductTx(ctx context.Context, tx *sql.Tx, userID int, requestMod
 			&subID, &dailyQuota, &monthlyQuota, &dailyUsed, &dailyResetAt, &periodUsed, &allowedModelsRaw,
 		)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return 0, 0, err
+			return 0, 0, 0, err
 		}
 		if err == nil {
 			var allowedModels []string
@@ -222,7 +247,7 @@ func (s *Store) deductTx(ctx context.Context, tx *sql.Tx, userID int, requestMod
 							SET daily_used_micro = ?, daily_reset_at = ?, period_used_micro = period_used_micro + ?, updated_at = ?
 							WHERE id = ?
 						`), subDeducted, dailyResetAt, subDeducted, now, subID); err != nil {
-							return 0, 0, err
+							return 0, 0, 0, err
 						}
 					} else {
 						if _, err := tx.ExecContext(ctx, s.rebind(`
@@ -230,7 +255,7 @@ func (s *Store) deductTx(ctx context.Context, tx *sql.Tx, userID int, requestMod
 							SET daily_used_micro = daily_used_micro + ?, period_used_micro = period_used_micro + ?, updated_at = ?
 							WHERE id = ?
 						`), subDeducted, subDeducted, now, subID); err != nil {
-							return 0, 0, err
+							return 0, 0, 0, err
 						}
 					}
 				}
@@ -249,8 +274,11 @@ func (s *Store) deductTx(ctx context.Context, tx *sql.Tx, userID int, requestMod
 			    updated_at = ?
 			WHERE user_id = ?
 		`), walletDeducted, walletDeducted, now, userID); err != nil {
-			return 0, 0, err
+			return 0, 0, 0, err
 		}
 	}
-	return subDeducted, walletDeducted, nil
+	if subDeducted == 0 {
+		subID = 0
+	}
+	return subDeducted, walletDeducted, subID, nil
 }

@@ -152,19 +152,32 @@ func requestedModelFromURL(c *gin.Context) string {
 	return strings.TrimSpace(rest)
 }
 
-// quoteReserveMicro estimates the most req can cost in retail micro-USD: priced like settlement on each route
-// the model can take, the dearest route counting. It is 0 when the model is unknown or no channel serves it.
-// A route without a price fails with ErrModelNotPriced unless allow_unpriced_models, which quotes the fallback rate.
-func (s *Service) quoteReserveMicro(ctx context.Context, req billingRequest, systemCurrency string, rs *RuntimeSettings) (int64, error) {
-	routes, err := s.routePrices(ctx, req.model)
-	if err != nil || len(routes) == 0 {
-		return 0, err
-	}
+// promptTokens estimates the request's input tokens from its body size.
+func (req billingRequest) promptTokens() int64 { return req.bodyBytes / 3 }
+
+// outputCap is the most output tokens the request can ask for: its max tokens, or the default, times n.
+func (req billingRequest) outputCap(rs *RuntimeSettings) int64 {
 	perChoice := req.maxOutput
 	if perChoice <= 0 {
 		perChoice = rs.maxOutputTokensOrDefault()
 	}
-	usage := &llm.Usage{PromptTokens: req.bodyBytes / 3, CompletionTokens: perChoice * max(req.choices, 1)}
+	return perChoice * max(req.choices, 1)
+}
+
+// quoteReserveMicro estimates the most req can cost in retail micro-USD.
+func (s *Service) quoteReserveMicro(ctx context.Context, req billingRequest, systemCurrency string, rs *RuntimeSettings) (int64, error) {
+	return s.quoteTokensMicro(ctx, req.model, req.promptTokens(), req.outputCap(rs), systemCurrency, rs)
+}
+
+// quoteTokensMicro prices prompt and completion tokens of model in retail micro-USD like settlement does, on each
+// route the model can take, the dearest route counting. It is 0 when the model is unknown or no channel serves it.
+// A route without a price fails with ErrModelNotPriced unless allow_unpriced_models, which quotes the fallback rate.
+func (s *Service) quoteTokensMicro(ctx context.Context, model string, prompt, completion int64, systemCurrency string, rs *RuntimeSettings) (int64, error) {
+	routes, err := s.routePrices(ctx, model)
+	if err != nil || len(routes) == 0 {
+		return 0, err
+	}
+	usage := &llm.Usage{PromptTokens: prompt, CompletionTokens: completion}
 	usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
 	now := time.Now()
 	var quote int64

@@ -10,6 +10,7 @@
 //   预扣额按模型价格估算（billing_reserve.go），同一用户的在途请求数受 max_inflight_per_user 限制，超限返回 429。
 //   图片、音频、视频、审核、搜索端点按次计费（billing_percall.go）：预扣按次价格，响应 2xx 后才扣费，预扣留到扣费之后再释放。
 //   中间件通过 contexts.WithRequestRecordObserver 拿到 orchestrator 持久化的请求 ID，作为请求级扣费的幂等键。
+//   2xx 结束却没有用量结算的请求按估算记待扣（billing_estimate.go），准入时可用额度要减去待扣估算。
 //   无论请求正常完成、上游失败还是流式中断，defer 与结算钩子通过 atomic.Bool 并发安全、幂等地释放预扣槽位。
 //   准入依赖（设置、计费用户、钱包、取价、预扣存储）出错一律 503，不放行未计量的请求；结算时查不到付款人只告警，不猜。
 //   取价与套餐白名单都按用户请求的模型经 API Key 映射后的名字（即路由用的模型），结算沿用同一个名字，不用渠道映射后的 ModelID。
@@ -46,11 +47,14 @@ type inflightBillingState struct {
 	projectID      int
 	requestID      string // reservation and correlation ID the middleware generated
 	model          string // requested model after the API key's model mapping; "" when unknown
+	req            billingRequest
+	currency       string // system currency usage is priced in
 	perCall        *perCallCharge
 	keepUntilClose bool
 	cancel         context.CancelFunc
 	released       atomic.Bool
 	record         atomic.Int64 // AxonHub request ID of this HTTP request, once persisted
+	settled        atomic.Bool  // a usage log of this request settled
 }
 
 func (st *inflightBillingState) recordID() int { return int(st.record.Load()) }
@@ -309,7 +313,14 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 		if sub != nil && !PlanAllowsModel(sub.AllowedModels, breq.model) {
 			subRemain = 0
 		}
-		effectiveAvailable := wallet.BalanceMicro + subRemain
+		// Estimates waiting for their grace period hold their amount like in-flight reservations.
+		pendingMicro, err := svc.Store().PendingEstimateMicro(ctx, userID)
+		if err != nil {
+			log.Error(ctx, "commercial billing load pending estimates failed; failing closed", log.Cause(err))
+			abortBillingUnavailable(c)
+			return
+		}
+		effectiveAvailable := wallet.BalanceMicro + subRemain - pendingMicro
 
 		// Endpoints without reliable token usage reserve and charge their per-call price; the rest quote by tokens.
 		var (
@@ -386,6 +397,8 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 			projectID:      projID,
 			requestID:      reqID,
 			model:          breq.model,
+			req:            breq,
+			currency:       currency,
 			perCall:        perCall,
 			keepUntilClose: keepUntilClose,
 			cancel:         wsCancel,
@@ -403,8 +416,11 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 
 		c.Next()
 
-		if state.perCall != nil {
+		switch {
+		case state.perCall != nil:
 			svc.chargePerCall(c, state)
+		case !state.keepUntilClose:
+			svc.estimateUnsettled(c, state)
 		}
 	}
 }
@@ -553,6 +569,11 @@ func (s *Service) HandleUsageLogRecorded(ctx context.Context, ul *ent.UsageLog) 
 	defer cancel()
 
 	res, err := s.store.SettleUsage(settleCtx, settlement)
+	if err == nil && state != nil {
+		if rid := state.recordID(); rid == 0 || rid == ul.RequestID {
+			state.settled.Store(true) // no estimate for this request
+		}
+	}
 	if err != nil {
 		log.Error(settleCtx, "commercial usage settlement failed",
 			log.Int("usage_log_id", ul.ID),

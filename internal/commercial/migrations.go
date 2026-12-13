@@ -38,6 +38,7 @@ var migrations = []migration{
 	{ID: "20261213_billing_0001_settlement_cost_unknown", Up: migrateSettlementCostUnknown},
 	{ID: "20261213_billing_0002_model_call_prices", Up: migrateModelCallPrices},
 	{ID: "20261213_billing_0003_request_charges", Up: migrateRequestCharges},
+	{ID: "20261213_billing_0004_settlement_request_index", Up: migrateSettlementRequestIndex},
 
 	// payments: 20261213_payments_*
 

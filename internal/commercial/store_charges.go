@@ -1,14 +1,17 @@
-// 职责: 按次价格表的增删改查，以及没有 usage_log 可结算的请求级扣费：按幂等键只扣一次，先扣套餐再扣钱包并写流水。
+// 职责: 按次价格表的增删改查，以及没有 usage_log 可结算的请求级扣费（按次扣费、缺用量时的估算扣费）：
+//   按幂等键只扣一次，先扣套餐再扣钱包并写流水。
 // 关联文件:
 //   internal/commercial/store_settlement.go
 //   internal/commercial/billing_percall.go
+//   internal/commercial/billing_estimate.go
 //   internal/commercial/handlers_billing.go
-//   internal/commercial/models.go
 // 注意事项:
-//   commercial_request_charges.charge_key 唯一：有 AxonHub 请求 ID 时用 req:<id>，没有时用中间件生成的关联 ID corr:<uuid>。
+//   commercial_request_charges.charge_key 唯一，一个请求最多一行：有 AxonHub 请求 ID 时用 req:<id>，没有时用中间件的关联 ID corr:<uuid>。
 //   扣费沿用 deductTx（先套餐后钱包，钱包无下限）；账变 entry_type 仍是 usage，ref_id 为 <kind>:<charge_key>。
+//   加锁顺序是 request_charges 行 → 钱包 → 订阅，与结算一致：先插入或锁住扣费行，再调用 deductTx，避免 MySQL 间隙锁死锁。
+//   估算行 pending → charged | void；被真实 usage 结算取代后 usage_log_id 记那条 usage_log，pending 的估算额计入准入时的在途占用。
 //   按次价格 price_micro 就是零售价（不再乘零售倍率），model 按网关路由用的模型名（经 API Key 映射后）精确匹配。
-//   这张表里的收入不在 commercial_usage_settlements 里，统计收入和毛利时两张表要一起算。
+//   这张表里的收入不在 commercial_usage_settlements 里，统计收入和毛利时两张表要一起算（usage_log_id > 0 的估算行已被结算取代，不计）。
 
 package commercial
 
@@ -22,9 +25,12 @@ import (
 )
 
 const (
-	chargeKindPerCall = "per_call"
+	chargeKindPerCall  = "per_call"
+	chargeKindEstimate = "estimate"
 
+	chargeStatusPending = "pending"
 	chargeStatusCharged = "charged"
+	chargeStatusVoid    = "void"
 
 	maxCallPriceMicro    = 1_000_000_000 // $1,000 per call
 	maxCallPriceModelLen = 128           // the ledger's model_id is VARCHAR(128) on MySQL
@@ -44,8 +50,10 @@ type CallPrice struct {
 
 // RequestCharge is a charge for a request that has no usage log to settle it by. Key makes it idempotent.
 type RequestCharge struct {
+	ID                int64
 	Key               string
 	Kind              string
+	Status            string
 	RequestID         int
 	UserID            int
 	ProjectID         int
@@ -58,6 +66,8 @@ type RequestCharge struct {
 
 	SubDeductedMicro    int64
 	WalletDeductedMicro int64
+	SubscriptionID      int64 // the subscription SubDeductedMicro came from
+	UsageLogID          int   // the usage log whose settlement replaced this estimate
 	BalanceAfterMicro   int64
 }
 
@@ -105,6 +115,7 @@ func migrateRequestCharges(ctx context.Context, tx *sql.Tx, d dialect) error {
 		{"idx_commercial_request_charges_key", "charge_key", "unique"},
 		{"idx_commercial_request_charges_request", "request_id", ""},
 		{"idx_commercial_request_charges_due", "status, due_at", ""},
+		{"idx_commercial_request_charges_user", "user_id, status", ""},
 	} {
 		if err := createIndexIfNotExists(ctx, tx, d, idx[0], "commercial_request_charges", idx[1], idx[2] == "unique"); err != nil {
 			return err
@@ -188,19 +199,32 @@ func (s *Store) CreateCallPrice(ctx context.Context, p CallPrice) (*CallPrice, e
 		return nil, err
 	}
 	p.UpdatedAt = time.Now().UTC()
-	const insert = `INSERT INTO commercial_model_call_prices (model, price_micro, enabled, updated_at) VALUES (?, ?, ?, ?)`
-	if s.dialect == "postgres" {
-		if err := s.db.QueryRowContext(ctx, s.rebind(insert+` RETURNING id`), p.Model, p.PriceMicro, p.Enabled, p.UpdatedAt).Scan(&p.ID); err != nil {
-			return nil, err
-		}
-		return &p, nil
-	}
-	res, err := s.db.ExecContext(ctx, s.rebind(insert), p.Model, p.PriceMicro, p.Enabled, p.UpdatedAt)
+	id, err := s.insertReturningID(ctx, s.db, `INSERT INTO commercial_model_call_prices (model, price_micro, enabled, updated_at) VALUES (?, ?, ?, ?)`,
+		p.Model, p.PriceMicro, p.Enabled, p.UpdatedAt)
 	if err != nil {
 		return nil, err
 	}
-	p.ID, err = res.LastInsertId()
-	return &p, err
+	p.ID = id
+	return &p, nil
+}
+
+type sqlExecQuerier interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// insertReturningID runs an INSERT and returns the new row's id: RETURNING on PostgreSQL, LastInsertId elsewhere.
+func (s *Store) insertReturningID(ctx context.Context, q sqlExecQuerier, insert string, args ...any) (int64, error) {
+	if s.dialect == "postgres" {
+		var id int64
+		err := q.QueryRowContext(ctx, s.rebind(insert+` RETURNING id`), args...).Scan(&id)
+		return id, err
+	}
+	res, err := q.ExecContext(ctx, s.rebind(insert), args...)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
 }
 
 func (s *Store) UpdateCallPrice(ctx context.Context, p CallPrice) (*CallPrice, error) {
@@ -252,16 +276,11 @@ func (s *Store) ChargeRequest(ctx context.Context, c RequestCharge) (res *Reques
 	}
 
 	now := time.Now().UTC()
-	if c.SubDeductedMicro, c.WalletDeductedMicro, err = s.deductTx(ctx, tx, c.UserID, c.ModelID, c.RetailChargeMicro, now); err != nil {
+	c.Status = chargeStatusCharged
+	if c.ID, err = s.insertChargeTx(ctx, tx, &c, nil, now); err != nil {
 		return nil, false, err
 	}
-	if _, err := tx.ExecContext(ctx, s.rebind(`
-		INSERT INTO commercial_request_charges
-		(charge_key, kind, status, request_id, user_id, project_id, model_id, units, prompt_tokens, completion_tokens,
-		 retail_charge_micro, sub_deducted_micro, wallet_deducted_micro, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`), c.Key, c.Kind, chargeStatusCharged, c.RequestID, c.UserID, c.ProjectID, c.ModelID, c.Units, c.PromptTokens, c.CompletionTokens,
-		c.RetailChargeMicro, c.SubDeductedMicro, c.WalletDeductedMicro, now, now); err != nil {
+	if err := s.deductChargeTx(ctx, tx, &c, now); err != nil {
 		return nil, false, err
 	}
 	if err := s.recordChargeLedgerTx(ctx, tx, &c, now); err != nil {
@@ -271,6 +290,41 @@ func (s *Store) ChargeRequest(ctx context.Context, c RequestCharge) (res *Reques
 		return nil, false, err
 	}
 	return &c, true, nil
+}
+
+func (s *Store) insertChargeTx(ctx context.Context, tx *sql.Tx, c *RequestCharge, dueAt *time.Time, now time.Time) (int64, error) {
+	var due any // NULL unless the charge waits for a grace period
+	if dueAt != nil {
+		due = dueAt.UTC()
+	}
+	return s.insertReturningID(ctx, tx, `
+		INSERT INTO commercial_request_charges
+		(charge_key, kind, status, request_id, user_id, project_id, model_id, units, prompt_tokens, completion_tokens,
+		 retail_charge_micro, due_at, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		c.Key, c.Kind, c.Status, c.RequestID, c.UserID, c.ProjectID, truncateModel(c.ModelID), c.Units, c.PromptTokens, c.CompletionTokens,
+		c.RetailChargeMicro, due, now, now)
+}
+
+// deductChargeTx deducts the charge c from the plan and wallet, and records what each paid on its row.
+func (s *Store) deductChargeTx(ctx context.Context, tx *sql.Tx, c *RequestCharge, now time.Time) (err error) {
+	if c.SubDeductedMicro, c.WalletDeductedMicro, c.SubscriptionID, err = s.deductTx(ctx, tx, c.UserID, c.ModelID, c.RetailChargeMicro, now); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, s.rebind(`
+		UPDATE commercial_request_charges
+		SET status = ?, sub_deducted_micro = ?, wallet_deducted_micro = ?, subscription_id = ?, updated_at = ?
+		WHERE id = ?`), chargeStatusCharged, c.SubDeductedMicro, c.WalletDeductedMicro, c.SubscriptionID, now, c.ID)
+	c.Status = chargeStatusCharged
+	return err
+}
+
+// truncateModel fits a model name in the ledger's model_id, VARCHAR(128) on MySQL.
+func truncateModel(model string) string {
+	if len(model) <= maxCallPriceModelLen {
+		return model
+	}
+	return strings.ToValidUTF8(model[:maxCallPriceModelLen], "") // never split a multi-byte rune
 }
 
 // recordChargeLedgerTx writes the ledger entry of a request charge that moved money, and notes the balance after it.
@@ -290,22 +344,164 @@ func (s *Store) recordChargeLedgerTx(ctx context.Context, tx *sql.Tx, c *Request
 		BalanceAfterMicro: w.BalanceMicro,
 		RetailChargeMicro: c.RetailChargeMicro,
 		RefID:             c.Kind + ":" + c.Key,
-		ModelID:           c.ModelID,
+		ModelID:           truncateModel(c.ModelID),
 		RequestID:         c.RequestID,
 		Note:              c.Note + paidFromNote(c.SubDeductedMicro, c.WalletDeductedMicro),
 		CreatedAt:         now,
 	})
 }
 
-// perCallChargeExistsTx reports whether request requestID was charged per call; its usage logs are then not charged.
-func (s *Store) perCallChargeExistsTx(ctx context.Context, tx *sql.Tx, requestID int) (bool, error) {
+// lockRequestChargeTx loads and locks the charge of request requestID; nil when it has none.
+func (s *Store) lockRequestChargeTx(ctx context.Context, tx *sql.Tx, requestID int) (*RequestCharge, error) {
 	if requestID <= 0 {
-		return false, nil
+		return nil, nil
 	}
+	return s.lockChargeTx(ctx, tx, `charge_key = ?`, requestChargeKey(requestID, ""))
+}
+
+// lockChargeTx loads the request charge matching where and locks its row (SQLite serializes on its one connection).
+func (s *Store) lockChargeTx(ctx context.Context, tx *sql.Tx, where string, args ...any) (*RequestCharge, error) {
+	q := `SELECT id, charge_key, kind, status, request_id, user_id, project_id, model_id, units, prompt_tokens, completion_tokens,
+		retail_charge_micro, sub_deducted_micro, wallet_deducted_micro, subscription_id, usage_log_id
+		FROM commercial_request_charges WHERE ` + where
+	if s.dialect != "sqlite3" {
+		q += ` FOR UPDATE`
+	}
+	var c RequestCharge
+	err := tx.QueryRowContext(ctx, s.rebind(q), args...).Scan(&c.ID, &c.Key, &c.Kind, &c.Status, &c.RequestID, &c.UserID, &c.ProjectID,
+		&c.ModelID, &c.Units, &c.PromptTokens, &c.CompletionTokens, &c.RetailChargeMicro, &c.SubDeductedMicro, &c.WalletDeductedMicro,
+		&c.SubscriptionID, &c.UsageLogID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &c, nil
+}
+
+// InsertPendingEstimate records the estimated charge c of a request whose usage did not settle, to charge at dueAt
+// unless the usage settles first. inserted is false when the request already has a charge.
+func (s *Store) InsertPendingEstimate(ctx context.Context, c RequestCharge, dueAt time.Time) (id int64, inserted bool, err error) {
+	if c.UserID <= 0 || c.Key == "" || c.RetailChargeMicro <= 0 {
+		return 0, false, nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, false, err
+	}
+	defer func() { _ = tx.Rollback() }()
 	var n int
-	err := tx.QueryRowContext(ctx, s.rebind(`SELECT COUNT(*) FROM commercial_request_charges WHERE charge_key = ? AND kind = ?`),
-		requestChargeKey(requestID, ""), chargeKindPerCall).Scan(&n)
-	return n > 0, err
+	if err := tx.QueryRowContext(ctx, s.rebind(`SELECT COUNT(*) FROM commercial_request_charges WHERE charge_key = ?`), c.Key).Scan(&n); err != nil {
+		return 0, false, err
+	}
+	if n > 0 {
+		return 0, false, nil
+	}
+	c.Kind, c.Status = chargeKindEstimate, chargeStatusPending
+	if id, err = s.insertChargeTx(ctx, tx, &c, &dueAt, time.Now().UTC()); err != nil {
+		return 0, false, err
+	}
+	return id, true, tx.Commit()
+}
+
+// PendingEstimateMicro is the total of userID's estimates waiting for their grace period: admission holds it like
+// an in-flight reservation.
+func (s *Store) PendingEstimateMicro(ctx context.Context, userID int) (int64, error) {
+	var sum int64
+	err := s.db.QueryRowContext(ctx, s.rebind(`SELECT COALESCE(SUM(retail_charge_micro), 0) FROM commercial_request_charges WHERE user_id = ? AND status = ?`),
+		userID, chargeStatusPending).Scan(&sum)
+	return sum, err
+}
+
+// ChargeDueEstimate charges the pending estimate id, or voids it when its request's usage settled after all.
+// charged is false when it was not pending any more or got voided.
+func (s *Store) ChargeDueEstimate(ctx context.Context, id int64) (res *RequestCharge, charged bool, err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	c, err := s.lockChargeTx(ctx, tx, `id = ? AND status = ?`, id, chargeStatusPending)
+	if err != nil || c == nil {
+		return nil, false, err
+	}
+	now := time.Now().UTC()
+
+	// The request's usage may have settled before its estimate was recorded: the settlement stands.
+	if c.RequestID > 0 {
+		var usageLogID int
+		err := tx.QueryRowContext(ctx, s.rebind(`SELECT usage_log_id FROM commercial_usage_settlements WHERE request_id = ? LIMIT 1`), c.RequestID).Scan(&usageLogID)
+		if err == nil {
+			if _, err := tx.ExecContext(ctx, s.rebind(`UPDATE commercial_request_charges SET status = ?, usage_log_id = ?, updated_at = ? WHERE id = ?`),
+				chargeStatusVoid, usageLogID, now, c.ID); err != nil {
+				return nil, false, err
+			}
+			return c, false, tx.Commit()
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return nil, false, err
+		}
+	}
+
+	if err := s.deductChargeTx(ctx, tx, c, now); err != nil {
+		return nil, false, err
+	}
+	c.Note = fmt.Sprintf("Estimated charge %s (no usage reported; prompt~%d, completion~%d tokens)", c.ModelID, c.PromptTokens, c.CompletionTokens)
+	if err := s.recordChargeLedgerTx(ctx, tx, c, now); err != nil {
+		return nil, false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, false, err
+	}
+	return c, true, nil
+}
+
+// supersedeEstimateTx lets the settlement of usage log usageLogID replace estimate c of the same request: a pending
+// estimate is voided, a charged one refunded to where it was paid from, so the settlement charges the actual cost.
+func (s *Store) supersedeEstimateTx(ctx context.Context, tx *sql.Tx, c *RequestCharge, usageLogID int, now time.Time) error {
+	status := c.Status
+	if status == chargeStatusPending {
+		status = chargeStatusVoid
+	}
+	if _, err := tx.ExecContext(ctx, s.rebind(`UPDATE commercial_request_charges SET status = ?, usage_log_id = ?, updated_at = ? WHERE id = ?`),
+		status, usageLogID, now, c.ID); err != nil {
+		return err
+	}
+	if c.Status != chargeStatusCharged {
+		return nil
+	}
+	// Refund in the order deductTx locks: the wallet, then the subscription.
+	if c.WalletDeductedMicro > 0 {
+		if _, err := tx.ExecContext(ctx, s.rebind(`
+			UPDATE commercial_wallets
+			SET balance_micro = balance_micro + ?, total_consumed_micro = total_consumed_micro - ?, updated_at = ?
+			WHERE user_id = ?`), c.WalletDeductedMicro, c.WalletDeductedMicro, now, c.UserID); err != nil {
+			return err
+		}
+	}
+	if c.SubDeductedMicro > 0 && c.SubscriptionID > 0 {
+		// ponytail: a daily window that reset since the estimate gets the refund too; period usage stays exact.
+		if _, err := tx.ExecContext(ctx, s.rebind(`
+			UPDATE commercial_user_subscriptions
+			SET period_used_micro = CASE WHEN period_used_micro > ? THEN period_used_micro - ? ELSE 0 END,
+			    daily_used_micro = CASE WHEN daily_used_micro > ? THEN daily_used_micro - ? ELSE 0 END,
+			    updated_at = ?
+			WHERE id = ?`), c.SubDeductedMicro, c.SubDeductedMicro, c.SubDeductedMicro, c.SubDeductedMicro, now, c.SubscriptionID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// microUSD formats micro-USD for ledger notes.
+func microUSD(m int64) string {
+	sign := ""
+	if m < 0 {
+		sign, m = "-", -m
+	}
+	return fmt.Sprintf("%s$%d.%06d", sign, m/1_000_000, m%1_000_000)
 }
 
 // requestChargeKey is the idempotency key of a request's charge: its AxonHub request ID when it has one, else the
