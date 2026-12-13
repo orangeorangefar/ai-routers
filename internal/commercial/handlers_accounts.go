@@ -43,6 +43,7 @@ func (h *Handlers) registerAccountRoutes(u, m *gin.RouterGroup) {
 	m.PUT("/legal-docs/:slug/:locale", h.AdminUpdateLegalDoc)
 	u.GET("/account/export", h.ExportMyData)
 	u.POST("/account/delete", h.DeleteMyAccount)
+	m.GET("/moderation/hits", h.AdminListModerationHits)
 }
 
 // RequestEmailCode emails a verification code. The answer is the same whether or not the email has an account.

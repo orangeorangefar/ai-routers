@@ -123,6 +123,12 @@ type RuntimeSettings struct {
 	ICPNumber          string `json:"icp_number"`
 	PoliceRecordNumber string `json:"police_record_number"`
 	PoliceRecordURL    string `json:"police_record_url"`
+	// Keyword moderation of request input. moderation_keywords holds one rule per line: a keyword matched as
+	// a case-insensitive substring, or a Go regular expression after "re:". moderation_action is block or
+	// log; "" means block.
+	ModerationEnabled  bool   `json:"moderation_enabled"`
+	ModerationKeywords string `json:"moderation_keywords"`
+	ModerationAction   string `json:"moderation_action"`
 }
 
 // PublicBrandInfo is returned by GET /commercial/public/brand without authentication.

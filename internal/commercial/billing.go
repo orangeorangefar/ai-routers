@@ -303,6 +303,9 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 			c.Next()
 			return
 		}
+		if svc.moderateRequest(c, rs, userID, isOwner) {
+			return
+		}
 
 		if isOwner && !rs.EnforceForOwners {
 			c.Next()

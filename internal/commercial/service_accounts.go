@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -58,6 +59,7 @@ type accountsState struct {
 	deliveries    sync.WaitGroup // background email deliveries
 	revocations   revocationCache
 	announcements announcementCache
+	moderation    atomic.Pointer[moderationRuleSet]
 }
 
 // registrationMode is the effective sign-up policy: commercial.enabled=false and
