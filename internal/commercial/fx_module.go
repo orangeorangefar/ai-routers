@@ -123,4 +123,15 @@ var Module = fx.Module("commercial",
 	fx.Provide(provideRuntimeBackends),
 	fx.Provide(provideService),
 	fx.Provide(NewHandlers),
+
+	// Work-stream sections: append fx.Invoke/fx.Provide lines (e.g. background jobs)
+	// only under your own heading so parallel branches merge cleanly.
+
+	// billing
+
+	// payments
+
+	// security
+
+	// accounts
 )
