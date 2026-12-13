@@ -13,7 +13,7 @@
 //   sell_multiplier_ppm 为 NULL 表示按当前售价倍率消耗额度：迁移前的订阅不知道购买时的倍率。
 //   结算加锁只锁订阅行，不 JOIN 套餐表：MySQL 的 FOR UPDATE 会连带锁住套餐行，让同套餐的所有用户串行结算。
 //   开通、续费、取消与扣费同序加锁：先钱包行，再订阅行。
-//   续费：到期时间加套餐当前 duration_days，周期额度加套餐当前周期额度（原本不限周期额度的仍不限），已付累加；
+//   续费：到期时间加套餐当前 duration_days，周期额度加套餐当前周期额度（任一方不限周期额度则续费后不限），已付累加；
 //   日额度、白名单与倍率保持购买时的快照。持有其他有效套餐时拒绝购买，付款后才发现冲突的订单金额转入钱包。
 
 package commercial
@@ -279,7 +279,11 @@ func (s *Store) subscribeTx(ctx context.Context, tx *sql.Tx, userID int, plan *P
 // row an older release left without one keeps the terms it was loaded with.
 func (s *Store) renewSubscriptionTx(ctx context.Context, tx *sql.Tx, sub *UserSubscription, plan *Plan, days int, paid int64, now time.Time) error {
 	sub.ExpiresAt = sub.ExpiresAt.Add(time.Duration(days) * 24 * time.Hour)
-	if sub.PeriodQuotaMicro > 0 { // 0 is no period cap, and stays none
+	switch {
+	case sub.PeriodQuotaMicro == 0: // no period cap, and stays none
+	case plan.MonthlyQuotaMicro == 0:
+		sub.PeriodQuotaMicro = 0 // the plan is sold without a period cap now
+	default:
 		sub.PeriodQuotaMicro += plan.MonthlyQuotaMicro
 	}
 	sub.MonthlyQuotaMicro = sub.PeriodQuotaMicro

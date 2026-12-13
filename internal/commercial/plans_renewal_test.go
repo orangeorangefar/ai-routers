@@ -259,3 +259,26 @@ func TestProratedRefund_CountsWholeDaysLeft(t *testing.T) {
 	require.Zero(t, sub.proratedRefund(sub.ExpiresAt.Add(-time.Hour)))
 	require.Zero(t, (&UserSubscription{StartedAt: now, ExpiresAt: now, PaidMicro: 1}).proratedRefund(now))
 }
+
+func TestRenewal_APlanSoldWithoutAPeriodCapLiftsIt(t *testing.T) {
+	ctx := t.Context()
+	store := newTestStore(t)
+	p, err := store.CreatePlan(ctx, Plan{Slug: "p", PriceMicro: 1_000_000, DurationDays: 30, DailyQuotaMicro: 100_000, MonthlyQuotaMicro: 3_000_000, Enabled: true})
+	require.NoError(t, err)
+	fund(t, store, 30, 10_000_000)
+	_, _, err = store.SubscribeFromWallet(ctx, 30, p.ID, nil)
+	require.NoError(t, err)
+
+	p.MonthlyQuotaMicro = 0
+	_, err = store.UpdatePlan(ctx, *p)
+	require.NoError(t, err)
+	renewed, _, err := store.SubscribeFromWallet(ctx, 30, p.ID, nil)
+	require.NoError(t, err)
+	require.True(t, renewed.Renewed)
+	require.Zero(t, renewed.PeriodQuotaMicro, "the renewal bought a period without a cap")
+	require.EqualValues(t, 100_000, renewed.DailyQuotaMicro)
+	got, err := store.GetActiveSubscription(ctx, 30, nil)
+	require.NoError(t, err)
+	require.Zero(t, got.PeriodQuotaMicro)
+	require.EqualValues(t, 100_000, got.remainingAt(time.Now().UTC()))
+}
