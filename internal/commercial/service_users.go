@@ -53,6 +53,24 @@ func (s *Service) lookupEmails(ctx context.Context, userIDs []int) map[int]strin
 	return out
 }
 
+// accountActive reports whether userID's account is activated; a missing user row is not. Without an ent client
+// (standalone unit tests) every account is.
+func (s *Service) accountActive(ctx context.Context, userID int) (bool, error) {
+	if s.entClient == nil {
+		return true, nil
+	}
+	u, err := authz.RunWithSystemBypass(ctx, "commercial-account-status", func(bctx context.Context) (*ent.User, error) {
+		return s.entClient.User.Query().Where(user.IDEQ(userID)).Only(bctx)
+	})
+	if ent.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return u.Status == user.StatusActivated, nil
+}
+
 // UserExists reports whether targetUserID exists in the AxonHub users table.
 // When entClient is nil (standalone unit tests), it returns true.
 func (s *Service) UserExists(ctx context.Context, targetUserID int) (bool, error) {

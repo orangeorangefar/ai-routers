@@ -10,6 +10,7 @@
 //   注销时清掉用户行上的个人信息、删掉验证码行（带邮箱和 IP），这些记录就只连到一个匿名账号。保留原因见 DeleteAccount 的注释。
 //   顺序保证可重试：先结清钱包、归档 Key，最后匿名化账号；中途失败时账号仍能登录，用户再提交一次即可。
 //   结清钱包先锁钱包行再取消订阅，与扣费、开通套餐的加锁顺序一致，反过来会在 PostgreSQL/MySQL 上死锁。
+//   结清后钱包邀请码换成 CLOSED 前缀（closedInviteCodePrefix），核销告警和返佣靠它认出已注销账号，不能改前缀。
 //   上游 API Key 鉴权不检查创建者状态，所以必须归档 Key，只停用账号挡不住 Key 调用。
 //   导出不逐条列 usage 流水（重度用户可达百万行），按月份和模型汇总；SQLite 下商业库只有一个连接，导出期间其他商业查询会排队，所以按用户限流。
 //   按月分桶复用 store_reports.go 的 reportRange.dayBucket，SQL 里只比较 UTC 时刻，不用各方言的日期函数。
@@ -25,6 +26,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -303,6 +305,13 @@ func (s *Service) anonymizeUser(ctx context.Context, userID int) error {
 	})
 }
 
+// closedInviteCodePrefix starts the invite code CloseWallet gives the wallet of a deleted account; generated
+// invite codes start with AR.
+const closedInviteCodePrefix = "CLOSED"
+
+// closed reports whether w belongs to a deleted account.
+func (w *Wallet) closed() bool { return strings.HasPrefix(w.InviteCode, closedInviteCodePrefix) }
+
 // CloseWallet cancels the active plans of userID, forfeits a positive balance with an account_closure ledger
 // entry and replaces the invite code with an unguessable one. Without allowForfeit, a positive balance or an
 // active plan fails with *BalanceRemainingError and nothing changes. A negative balance stays as owed.
@@ -340,7 +349,7 @@ func (s *Store) CloseWallet(ctx context.Context, userID int, allowForfeit bool) 
 	}
 	if hasWallet {
 		if _, err := tx.ExecContext(ctx, s.rebind(`UPDATE commercial_wallets SET balance_micro = balance_micro - ?,
-			invite_code = ?, updated_at = ? WHERE user_id = ?`), forfeited, generateCode("CLOSED", 16), now, userID); err != nil {
+			invite_code = ?, updated_at = ? WHERE user_id = ?`), forfeited, generateCode(closedInviteCodePrefix, 16), now, userID); err != nil {
 			return 0, err
 		}
 	}
