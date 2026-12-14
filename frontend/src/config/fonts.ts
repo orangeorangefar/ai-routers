@@ -3,33 +3,31 @@
  * - `system`: use the OS default font (ui-sans-serif / ui-serif / ui-monospace), independent of theme.
  * - `theme`: follow the active theme's default font (no override).
  *
- * 📝 How to Add a New Font (Tailwind v4+):
- * 1. Add the font name to the matching list below.
- * 2. Update the `<link>` tag in 'index.html' to include the new font from Google Fonts (or any other source).
- * 3. Add the corresponding font-family stack to `fontStacks`.
+ * Only fonts that need no download are offered: Geist and Geist Mono are self-hosted (the
+ * `@font-face` rules at the top of index.css, files under src/assets/fonts), Georgia ships with
+ * the OS. No font comes from a third-party CDN, so the deploy CSP allows none.
+ *
+ * To add a font: put its woff2 under src/assets/fonts with its license, declare it in index.css,
+ * then add it to the matching list and to `fontStacks` / `fontLabels` below.
  */
 
 /** Sans-serif options for the main UI font (--font-sans). */
-export const sansFonts = ['geist', 'inter', 'manrope', 'montserrat', 'open-sans', 'system', 'theme'] as const;
+export const sansFonts = ['geist', 'system', 'theme'] as const;
 
 /** Serif options (--font-serif). */
-export const serifFonts = ['source-serif-4', 'georgia', 'system', 'theme'] as const;
+export const serifFonts = ['georgia', 'system', 'theme'] as const;
 
 /** Monospace options (--font-mono). */
-export const monoFonts = ['geist-mono', 'jetbrains-mono', 'fira-code', 'system', 'theme'] as const;
+export const monoFonts = ['geist-mono', 'system', 'theme'] as const;
+
+// Chinese glyphs are not in Geist; these system fonts cover macOS, older macOS and Windows.
+const CJK_FALLBACK = "'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei'";
 
 /** Font-family stack for each named font ('system' / 'theme' are handled separately). */
 export const fontStacks: Record<string, string> = {
-  geist: "'Geist', 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
-  inter: "'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif",
-  manrope: "'Manrope', ui-sans-serif, system-ui, sans-serif",
-  montserrat: "'Montserrat', ui-sans-serif, system-ui, sans-serif",
-  'open-sans': "'Open Sans', ui-sans-serif, system-ui, sans-serif",
-  'source-serif-4': "'Source Serif 4', ui-serif, Georgia, Cambria, 'Times New Roman', Times, serif",
+  geist: `'Geist', ${CJK_FALLBACK}, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif`,
   georgia: "Georgia, Cambria, 'Times New Roman', Times, serif",
-  'geist-mono': "'Geist Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
-  'jetbrains-mono': "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace",
-  'fira-code': "'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace",
+  'geist-mono': `'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, ${CJK_FALLBACK}, monospace`,
 };
 
 /** OS default font stacks — the 'system' option maps to these (not affected by theme). */
@@ -39,18 +37,9 @@ export const systemStacks: Record<'sans' | 'serif' | 'mono', string> = {
   mono: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace",
 };
 
-/** Human-readable label for each option. */
+/** Human-readable label for each option ('system' / 'theme' are translated in the theme menu). */
 export const fontLabels: Record<string, string> = {
   geist: 'Geist',
-  inter: 'Inter',
-  manrope: 'Manrope',
-  system: 'System',
-  theme: 'Theme',
   'geist-mono': 'Geist Mono',
-  'jetbrains-mono': 'JetBrains Mono',
-  'fira-code': 'Fira Code',
-  montserrat: 'Montserrat',
-  'open-sans': 'Open Sans',
-  'source-serif-4': 'Source Serif 4',
   georgia: 'Georgia',
 };
