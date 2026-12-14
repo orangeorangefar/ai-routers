@@ -1,4 +1,4 @@
-import { useState, useEffect, memo, useCallback } from 'react';
+import { useState, memo, useCallback } from 'react';
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { useSortable } from '@dnd-kit/sortable';
@@ -66,9 +66,12 @@ const ChannelOrderingItemComponent = memo(function ChannelOrderingItemComponent(
     ? realtime.baseURL || (realtime.protocol === 'openai/realtime-ws' ? OPENAI_REALTIME_HOST : '')
     : channel.baseURL;
 
-  useEffect(() => {
+  // 外部权重变化时同步输入框（渲染期比较上一次的权重；Object.is 与 effect 依赖的比较一致）。
+  const [prevOrderingWeight, setPrevOrderingWeight] = useState(orderingWeight);
+  if (!Object.is(orderingWeight, prevOrderingWeight)) {
+    setPrevOrderingWeight(orderingWeight);
     setLocalWeight(orderingWeight.toString());
-  }, [orderingWeight]);
+  }
 
   const handleWeightBlur = () => {
     const value = parseOrderingWeightInput(localWeight, MIN_WEIGHT, MAX_WEIGHT);
@@ -236,8 +239,10 @@ export function ChannelsBulkOrderingDialog({ open, onOpenChange }: ChannelsBulkO
   const [orderedChannels, setOrderedChannels] = useState<Array<{ channel: ChannelSummary; orderingWeight: number }>>([]);
   const [hasChanges, setHasChanges] = useState(false);
 
-  // Initialize ordered channels when data loads
-  useEffect(() => {
+  // Initialize ordered channels when data loads (compared with the previous render's data).
+  const [prevChannelsData, setPrevChannelsData] = useState<typeof channelsData>(undefined);
+  if (channelsData !== prevChannelsData) {
+    setPrevChannelsData(channelsData);
     if (channelsData?.edges) {
       const channels = channelsData.edges.map((edge, index) => ({
         channel: edge.node,
@@ -248,7 +253,7 @@ export function ChannelsBulkOrderingDialog({ open, onOpenChange }: ChannelsBulkO
       setOrderedChannels(channels);
       setHasChanges(false);
     }
-  }, [channelsData]);
+  }
 
   const sensors = useSensors(
     useSensor(PointerSensor),

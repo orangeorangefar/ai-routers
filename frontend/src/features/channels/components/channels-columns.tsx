@@ -831,12 +831,13 @@ const OrderingWeightCell = memo(({ row }: { row: Row<Channel> }) => {
     }
   }, [isEditing]);
 
-  const handleDoubleClick = useCallback(() => {
+  // 只传给 DOM 事件，不需要手动记忆化（React Compiler 无法保留这里的 useCallback）。
+  const handleDoubleClick = () => {
     setIsEditing(true);
     setWeight(initialWeight?.toString() || '1');
-  }, [initialWeight]);
+  };
 
-  const handleSave = useCallback(async () => {
+  const handleSave = async () => {
     const weightValue = clampWeight(Number(weight));
     if (weightValue === initialWeight) {
       setIsEditing(false);
@@ -852,19 +853,16 @@ const OrderingWeightCell = memo(({ row }: { row: Row<Channel> }) => {
     } catch (_error) {
       // Error handled by mutation hook
     }
-  }, [channel.id, weight, initialWeight, updateChannel]);
+  };
 
-  const handleKeyDown = useCallback(
-    (e: React.KeyboardEvent) => {
-      if (e.key === 'Enter') {
-        handleSave();
-      } else if (e.key === 'Escape') {
-        setIsEditing(false);
-        setWeight(initialWeight?.toString() || '1');
-      }
-    },
-    [handleSave, initialWeight]
-  );
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter') {
+      handleSave();
+    } else if (e.key === 'Escape') {
+      setIsEditing(false);
+      setWeight(initialWeight?.toString() || '1');
+    }
+  };
 
   if (!channelPermissions.canWrite) {
     return <span className={cn('font-mono text-sm', initialWeight == null && 'text-muted-foreground')}>{initialWeight ?? '-'}</span>;

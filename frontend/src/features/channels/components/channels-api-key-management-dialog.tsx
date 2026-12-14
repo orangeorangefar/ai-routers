@@ -120,8 +120,13 @@ export function ChannelsAPIKeyManagementDialog({ open, onOpenChange }: ChannelsA
   const isPending =
     testingKey !== null || disableAPIKey.isPending || enableAPIKey.isPending || updateChannel.isPending || deleteDisabledAPIKeys.isPending;
 
-  useEffect(() => {
-    if (open) {
+  // 仅在弹窗打开或切换渠道时初始化一次 localKeys（渲染期比较上一次的打开状态和渠道）；
+  // 跟随 currentRow.credentials.apiKeys 会导致导入/删除后的本地更新被覆盖。
+  const resetKey = open ? (currentRow?.id ?? '') : null;
+  const [prevResetKey, setPrevResetKey] = useState<string | null>(null);
+  if (resetKey !== prevResetKey) {
+    setPrevResetKey(resetKey);
+    if (resetKey !== null) {
       setBulkImportText('');
       // Vertex 渠道的三元组密钥存在 vertexApiKeys,平铺密钥存在 apiKeys;
       // 普通渠道只用平铺 apiKeys。初始化时两个来源都读,避免批量导入时
@@ -140,11 +145,13 @@ export function ChannelsAPIKeyManagementDialog({ open, onOpenChange }: ChannelsA
       setConfirmEnableKey(null);
       setConfirmDeleteKey(null);
       setConfirmDeleteSelected(false);
+    }
+  }
+
+  useEffect(() => {
+    if (open) {
       abortRef.current = false;
     }
-    // 仅在弹窗打开或切换渠道时初始化一次 localKeys；
-    // 依赖 currentRow.credentials.apiKeys 会导致导入/删除后的本地更新被覆盖。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, currentRow?.id]);
 
   if (!currentRow) {
