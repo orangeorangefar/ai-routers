@@ -12,6 +12,7 @@
 //   ChannelCredentials 新增密钥字段时要加进 channelSecrets，channel_credentials_test.go 会对未覆盖的字符串字段报错。
 //   同步保留 updated_at：OAuth 刷新用它做乐观锁，改了会让并发刷新写不进去。只处理一分钟前更新的行，MySQL 的秒级时间戳才不会把同一秒的并发写当成未变。
 //   encrypt_channel_credentials=false 或商业关闭（仍配置密钥）时按明文写入并把已加密的解回明文，用于回滚和多副本逐台升级。
+//   启动后的同步失败时告警 channel_credentials/sync_failed，并按 1 分钟起、翻倍、最长 1 小时的间隔重跑，直到成功或停机。
 
 package commercial
 
@@ -38,6 +39,8 @@ const (
 	// channelSecretSyncSettle is how long a row must sit unchanged before the sync rewrites it, and how
 	// long after startup the sync starts, so it also covers rows written just before a restart.
 	channelSecretSyncSettle = time.Minute
+	// channelSecretSyncRetryMax caps the doubling wait before the startup sync runs again after failing.
+	channelSecretSyncRetryMax = time.Hour
 )
 
 // rawChannelSecretsKey marks a context whose channel reads keep the stored values.
@@ -186,7 +189,8 @@ func openChannel(ctx context.Context, box *SecretBox, ch *ent.Channel) {
 	}
 }
 
-// startChannelSecretSync converts the stored channel secrets to the current mode once, a while after startup.
+// startChannelSecretSync converts the stored channel secrets to the current mode a while after startup, again
+// while that fails.
 func startChannelSecretSync(lc fx.Lifecycle, svc *Service) {
 	if svc.entClient == nil {
 		return
@@ -200,12 +204,7 @@ func startChannelSecretSync(lc fx.Lifecycle, svc *Service) {
 						log.Error(ctx, "channel credential sync panicked", log.Any("panic", r))
 					}
 				}()
-				select {
-				case <-ctx.Done():
-					return
-				case <-time.After(channelSecretSyncSettle):
-				}
-				_, _, _ = svc.syncChannelSecrets(ctx, time.Now().Add(-channelSecretSyncSettle))
+				svc.syncChannelSecretsUntilDone(ctx, channelSecretSyncSettle)
 			}()
 			return nil
 		},
@@ -214,6 +213,22 @@ func startChannelSecretSync(lc fx.Lifecycle, svc *Service) {
 			return nil
 		},
 	})
+}
+
+// syncChannelSecretsUntilDone runs syncChannelSecrets after wait, and while it fails again after waits that double
+// up to channelSecretSyncRetryMax, until it succeeds or ctx ends.
+func (s *Service) syncChannelSecretsUntilDone(ctx context.Context, wait time.Duration) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		if _, _, err := s.syncChannelSecrets(ctx, time.Now().Add(-channelSecretSyncSettle)); err == nil {
+			return
+		}
+		wait = min(wait*2, channelSecretSyncRetryMax)
+	}
 }
 
 // syncChannelSecrets rewrites channels last updated before cutoff whose secrets are not in the
@@ -230,6 +245,9 @@ func (s *Service) syncChannelSecrets(ctx context.Context, cutoff time.Time) (rew
 		rewritten, unreadable = rewritten+n, unreadable+bad
 		if err != nil {
 			log.Error(ctx, "channel credential sync failed", log.Int("rewritten", rewritten), log.Cause(err))
+			if ctx.Err() == nil {
+				s.alerter.Notify(ctx, "channel_credentials", "sync_failed", map[string]any{"rewritten": rewritten, "error": err.Error()})
+			}
 			return rewritten, unreadable, err
 		}
 		if seen < channelSecretSyncBatch {

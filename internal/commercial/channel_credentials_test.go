@@ -1,4 +1,4 @@
-// 职责: 测试渠道密钥落库加密：创建、更新、批量更新、追加禁用 Key、读取都只在库里留密文；存量同步加密、解回明文、跳过近期更新的行、报告无法解密的行；每个密钥字段都被覆盖；fx 装饰器先于任何构造函数生效。
+// 职责: 测试渠道密钥落库加密：创建、更新、批量更新、追加禁用 Key、读取都只在库里留密文；存量同步加密、解回明文、跳过近期更新的行、报告无法解密的行、失败时告警并重试；每个密钥字段都被覆盖；fx 装饰器先于任何构造函数生效。
 // 关联文件:
 //   internal/commercial/channel_credentials.go
 //   internal/commercial/secretbox.go
@@ -8,8 +8,11 @@ package commercial
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"net/http"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -233,6 +236,47 @@ func TestChannelCredentialSyncReportsUndecryptableRows(t *testing.T) {
 			require.Equal(t, map[string]int{"no key": 0, "another key": 1}[name], rewritten, "only a configured key seals the plaintext row")
 			require.Equal(t, sealed, storedChannel(t, ctx, client, ch.ID).Credentials.APIKey, "the unreadable row is not touched")
 		})
+	}
+}
+
+func TestChannelCredentialSyncRetriesAndAlertsUntilItSucceeds(t *testing.T) {
+	client, ctx := newChannelTestClient(t)
+	createTestChannel(t, ctx, client, "plain", objects.ChannelCredentials{APIKey: "sk-plain"}, nil)
+	cfg := DefaultConfig()
+	cfg.SecretKey = channelTestKey
+	DecorateEntClient(cfg, client)
+	var attempts atomic.Int32
+	client.Channel.Intercept(ent.InterceptFunc(func(next ent.Querier) ent.Querier {
+		return ent.QuerierFunc(func(ctx context.Context, q ent.Query) (ent.Value, error) {
+			if ctx.Value(rawChannelSecretsKey{}) != nil && attempts.Add(1) <= 2 {
+				return nil, errors.New("injected: database unavailable")
+			}
+			return next.Query(ctx, q)
+		})
+	}))
+	svc := NewService(cfg, newTestStore(t), NewMemoryReservationStore(), client, nil, nil, nil, "")
+	srv, hits := newWebhookServer(t, func(int) int { return http.StatusOK })
+	updateSettings(t, svc, func(rs *RuntimeSettings) { rs.AlertWebhookURL = srv.URL })
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		svc.syncChannelSecretsUntilDone(context.Background(), time.Millisecond)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the sync did not finish after the database recovered")
+	}
+	require.EqualValues(t, 3, attempts.Load(), "two failed rounds, then one that succeeds")
+	select {
+	case h := <-hits:
+		var msg alertMessage
+		require.NoError(t, json.Unmarshal(h.body, &msg))
+		require.Equal(t, "channel_credentials", msg.Kind)
+		require.Equal(t, "sync_failed", msg.Key)
+	case <-time.After(5 * time.Second):
+		t.Fatal("no channel_credentials/sync_failed alert")
 	}
 }
 

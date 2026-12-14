@@ -350,7 +350,7 @@ Stripe：
 | `unpriced_usage` | 模型 ID | `allow_unpriced_models` 打开时，一次用量按兜底价扣了费 |
 | `wallet_negative` | `balance_below_zero` | 结算后余额变成负数（单个请求的费用超过了预扣），该用户之后的请求会被拒绝 |
 | `settings_decrypt_failed` | `runtime_settings` | 运行时设置里的密钥解不开，主密钥不对或丢失（第 8 节） |
-| `channel_credentials` | `undecryptable` | 有渠道凭证解不开，payload 是渠道数，渠道 ID 见 ERROR 日志（第 8 节） |
+| `channel_credentials` | `undecryptable`、`sync_failed` | `undecryptable`：有渠道凭证解不开，payload 是渠道数，渠道 ID 见 ERROR 日志（第 8 节）。`sync_failed`：启动后把存量凭证改成当前加密模式的同步出错，payload 带错误；同步会按 1 分钟起、翻倍、最长 1 小时的间隔重跑，直到成功 |
 | `payment_callback_rejected` | 渠道名 | 支付回调没通过验签或无法解析，已拒绝（每个渠道每分钟最多记 60 条）。任何人都能请求回调地址，偶发可以忽略；持续出现时检查验签用的支付宝公钥、微信 APIv3 密钥和公钥、Stripe `whsec_` |
 | `payment_settle_failed` | 渠道名 | 渠道说已付，但订单找不到、与订单不符（金额、币种、渠道）、订单状态已不能入账，或入账出错；订单没有入账，需要人工核对，必要时退款 |
 | `payment_callback_missed` | 渠道名 | 查单发现订单已付，但没收到有效回调，已补入账。检查回调地址和网络 |
@@ -729,7 +729,7 @@ Every alert is logged by the gateway at WARN (message `commercial alert`, with `
 | `unpriced_usage` | model ID | With `allow_unpriced_models` on, some usage was charged at the fallback rate |
 | `wallet_negative` | `balance_below_zero` | A balance went below zero after settlement (one request cost more than its reservation); the user's next requests are refused |
 | `settings_decrypt_failed` | `runtime_settings` | Secrets in the runtime settings cannot be decrypted: wrong or lost master key (section 8) |
-| `channel_credentials` | `undecryptable` | Some channel credentials cannot be decrypted; the payload has their number and the ERROR log their IDs (section 8) |
+| `channel_credentials` | `undecryptable`, `sync_failed` | `undecryptable`: some channel credentials cannot be decrypted; the payload has their number and the ERROR log their IDs (section 8). `sync_failed`: the sync after startup that converts stored credentials to the current encryption mode failed, with the error in the payload; it runs again after waits from 1 minute, doubling up to 1 hour, until it succeeds |
 | `payment_callback_rejected` | provider | A payment callback failed signature verification or could not be parsed and was turned away (at most 60 recorded per provider per minute). Anyone can post to the callback URL, so an occasional one can be ignored; if they keep coming, check the verification secrets: Alipay public key, WeChat Pay APIv3 key and public key, Stripe `whsec_` |
 | `payment_settle_failed` | provider | The provider reports a payment, but the order is unknown, does not match it (amount, currency or provider), can no longer be credited, or crediting failed; the order was not credited and needs a manual check, possibly a refund |
 | `payment_callback_missed` | provider | A query found a paid order without a valid callback and credited it. Check the callback URL and the network |
