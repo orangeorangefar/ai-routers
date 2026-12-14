@@ -268,6 +268,17 @@ func TestModerationBlocksBeforeRateCounting(t *testing.T) {
 	require.Equal(t, http.StatusTooManyRequests, f.chat("another harmless question", "member").Code)
 }
 
+func TestModerationHitsOfAUserAreCappedPerMinute(t *testing.T) {
+	f := newModerationFixture(t)
+	saveSettings(t, f.svc, func(rs *RuntimeSettings) { rs.ModerationEnabled, rs.ModerationKeywords = true, "forbidden" })
+	for range moderationHitsPerMinute + 5 {
+		require.Equal(t, http.StatusBadRequest, f.chat("a forbidden word", "member").Code, "blocked all the same")
+	}
+	_, total, err := f.svc.store.ListModerationHits(context.Background(), 1, 0)
+	require.NoError(t, err)
+	require.EqualValues(t, moderationHitsPerMinute, total)
+}
+
 func TestModerationRulesFollowSettings(t *testing.T) {
 	f := newModerationFixture(t)
 	saveSettings(t, f.svc, func(rs *RuntimeSettings) { rs.ModerationEnabled, rs.ModerationKeywords = true, "alpha" })

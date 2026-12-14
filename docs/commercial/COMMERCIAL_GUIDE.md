@@ -329,7 +329,7 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 
 ### 关键词审核
 - 设置 `moderation_enabled`、`moderation_keywords`（每行一条：普通行按不区分大小写的子串匹配，`re:` 开头的行是 Go 正则）和 `moderation_action`（`block` 或 `log`，默认 `block`）。
-- 只检查请求里的文本输入。`block` 命中时返回 400 `content_blocked`，不预扣、不扣费；`log` 只记录。命中记录不含原文，见 `GET /admin/commercial/manage/moderation/hits`，同时告警 `moderation_hit`。
+- 只检查请求里的文本输入。`block` 命中时返回 400 `content_blocked`，不预扣、不扣费；`log` 只记录。命中记录不含原文，见 `GET /admin/commercial/manage/moderation/hits`，同时告警 `moderation_hit`。每个用户每分钟最多记 30 条，超出的照样拦截、不再记录。
 - 系统 Owner、`enforce_billing: false`、无需鉴权的 API Key 不审核，WebSocket/Realtime 连接建立后的消息也不审核。关键词挡不住编码、拆字、谐音、图片里的文字等绕过，不能代替正式的内容安全服务。
 
 ### 租户可见范围
@@ -376,7 +376,7 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 
 ### Keyword moderation
 - Settings: `moderation_enabled`, `moderation_keywords` (one rule per line: plain lines match as case-insensitive substrings, lines starting with `re:` are Go regular expressions) and `moderation_action` (`block` or `log`, default `block`).
-- Only the text input of requests is checked. A `block` match answers 400 `content_blocked` with nothing reserved or charged; `log` only records it. Hits are recorded without the text at `GET /admin/commercial/manage/moderation/hits` and raise the `moderation_hit` alert.
+- Only the text input of requests is checked. A `block` match answers 400 `content_blocked` with nothing reserved or charged; `log` only records it. Hits are recorded without the text at `GET /admin/commercial/manage/moderation/hits` and raise the `moderation_hit` alert. At most 30 hits a minute are recorded per user; requests past that are blocked all the same but not recorded.
 - System Owners, `enforce_billing: false` and no-auth API keys are not moderated, and neither are messages on an established WebSocket/Realtime connection. Keywords cannot stop encodings, split characters, homophones, text in images and similar tricks, so they do not replace a real content safety service.
 
 ### What tenants can see

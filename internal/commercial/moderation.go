@@ -14,6 +14,7 @@
 //   请求体按 Content-Encoding 解压后再看；解不开、超过 64MB 或 JSON 不合法时，入站处理器本来就会拒绝，这里不拦（JSON 不合法时退回整段原文匹配）。
 //   关键词按小写子串匹配，re: 开头的行按 Go 正则匹配原文（忽略大小写请写 (?i)）；编码、拆字、谐音、图片里的文字之类的绕过挡不住。
 //   编译好的规则按设置原文缓存，设置变化后的第一个请求重建。
+//   被拦截的请求不计 RPM、也不要求余额，所以命中记录按用户限量（每分钟 moderationHitsPerMinute 条），超出的照样拦截、不再写库。
 
 package commercial
 
@@ -29,6 +30,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -198,7 +200,13 @@ func (s *Service) moderateRequest(c *gin.Context, rs *RuntimeSettings, userID in
 	return true
 }
 
+// moderationHitsPerMinute caps the hits one user files a minute: blocked requests use no rate budget or balance.
+const moderationHitsPerMinute = 30
+
 func (s *Service) recordModerationHit(ctx context.Context, hit ModerationHit) {
+	if ok, _, err := s.rateLimiter.Allow(ctx, "moderation_hit:"+strconv.Itoa(hit.UserID), moderationHitsPerMinute, time.Minute); !ok && err == nil {
+		return
+	}
 	hit.CreatedAt = time.Now().UTC()
 	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 	defer cancel()
