@@ -46,6 +46,10 @@ type Config struct {
 	InviteRebatePercent float64 `conf:"invite_rebate_percent" yaml:"invite_rebate_percent" json:"invite_rebate_percent"`
 	InviteRebateFixed   int64   `conf:"invite_rebate_fixed_micro_usd" yaml:"invite_rebate_fixed_micro_usd" json:"invite_rebate_fixed_micro_usd"`
 
+	// MigrationTimeout bounds the commercial schema migrations at startup; zero means 30 minutes. A migration
+	// cut off by it rolls back and runs again on the next start, so it must cover the largest table's DDL.
+	MigrationTimeout time.Duration `conf:"migration_timeout" yaml:"migration_timeout" json:"migration_timeout"`
+
 	// EnableSandboxPayment exposes a deterministic test payment gateway for local dev / CI.
 	// Always keep false in production: false locks sandbox payment off whatever the runtime settings say.
 	EnableSandboxPayment bool `conf:"enable_sandbox_payment" yaml:"enable_sandbox_payment" json:"enable_sandbox_payment"`
@@ -103,6 +107,7 @@ func DefaultConfig() Config {
 		InviteRebatePercent:      10.0,
 		InviteRebateFixed:        0,
 		EnableSandboxPayment:     false,
+		MigrationTimeout:         30 * time.Minute,
 
 		// Work-stream regions: each stream appends only under its own heading.
 		// billing

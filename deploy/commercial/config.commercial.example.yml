@@ -136,6 +136,8 @@ commercial:
   register_rate_limit_per_hour: 5
   # 沙箱支付的服务器锁。生产环境必须保持 false：为 false 时，后台无论怎么设置都不能开启沙箱支付。
   enable_sandbox_payment: false
+  # 启动时商业表迁移的总时限。超时的迁移回滚、下次启动重跑；表很大时调高，并放宽编排平台的启动探针。
+  migration_timeout: "30m"
 
   # 加密数据库里支付密钥、告警密钥、SMTP 密码等设置，以及渠道凭证的主密钥。
   # 不要写在本文件里：用 .env 的 AXONHUB_COMMERCIAL_SECRET_KEY 提供（openssl rand -hex 32），

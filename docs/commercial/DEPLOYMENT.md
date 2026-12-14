@@ -249,6 +249,7 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_commercial_rebates_invitee ON commer
 | `reconcile_window` | `48h` | 对账只回看这个时间窗口内的用量 |
 | `inflight_ttl` | `5m` | 预扣在 Redis 里的存活时间，进程崩溃时未释放的预扣到期自动归还；WebSocket/Realtime 至少 30 分钟 |
 | `register_rate_limit_per_hour` | `5` | 每个 IP 每小时最多注册几次 |
+| `migration_timeout` | `30m` | 启动时商业表迁移的总时限（不含其他启动步骤）。超时的迁移回滚，下次启动重跑；大表升级前按表的大小调高，并放宽编排平台的启动探针 |
 
 小于等于 0 的值按默认值处理；`commercial.enabled: false` 时对账任务不启动。多副本时对账任务靠数据库租约保证同一时刻只有一个副本在跑。
 
@@ -627,6 +628,7 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_commercial_rebates_invitee ON commer
 | `reconcile_window` | `48h` | How far back the reconcile job looks |
 | `inflight_ttl` | `5m` | How long a reservation lives in Redis, so reservations of a crashed process expire; at least 30 minutes for WebSocket/Realtime |
 | `register_rate_limit_per_hour` | `5` | Sign-ups per IP per hour |
+| `migration_timeout` | `30m` | Time limit for the commercial schema migrations at startup, apart from the other startup steps. A migration that runs out of time rolls back and runs again on the next start; raise it for large tables, together with the orchestrator's startup probe |
 
 Values of 0 or less mean the default; with `commercial.enabled: false` the reconcile job does not start. With several replicas, a database lease makes sure only one of them runs the reconcile job at a time.
 

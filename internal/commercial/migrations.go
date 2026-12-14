@@ -10,6 +10,8 @@
 //   MySQL 的 DDL 会隐式提交，失败的迁移可能留下部分变更，所以 Up 必须可重入（IF NOT EXISTS / addColumnIfNotExists）。
 //   PostgreSQL 的 DDL 表锁持有到迁移事务提交：建索引走 createIndexIfNotExists（已存在时不锁表），一个迁移只改一张
 //   业务表，否则滚动发布时可能与旧副本的多表写事务死锁。
+//   启动时全部迁移共用 commercial.migration_timeout（默认 30 分钟），不与启动的其他步骤共用 30 秒；超时的迁移回滚，下次启动重跑，
+//   所以大表的回填要能分批重入。MySQL 等锁的时间取这个超时的剩余时间。
 
 package commercial
 
@@ -21,6 +23,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/looplj/axonhub/internal/log"
 )
 
 type migration struct {
@@ -71,7 +75,7 @@ var migrations = []migration{
 const (
 	migrationPGLockKey     int64 = 0x4149_524f_5554 // "AIROUT": app-wide advisory lock id for commercial migrations
 	migrationMySQLLockName       = "axonhub_commercial_migrations"
-	migrationMySQLLockWait       = 30 // seconds; startup itself is bounded by a 30s context
+	migrationMySQLLockWait       = 30 // seconds, when ctx has no deadline
 )
 
 // anyDialect is the ddlByDialect key used for dialects without their own entry.
@@ -100,7 +104,7 @@ func (s *Store) migrate(ctx context.Context, list []migration) error {
 
 	if s.dialect == "mysql" {
 		var got sql.NullInt64
-		if err := conn.QueryRowContext(ctx, "SELECT GET_LOCK(?, ?)", migrationMySQLLockName, migrationMySQLLockWait).Scan(&got); err != nil {
+		if err := conn.QueryRowContext(ctx, "SELECT GET_LOCK(?, ?)", migrationMySQLLockName, migrationLockWait(ctx)).Scan(&got); err != nil {
 			return fmt.Errorf("acquire commercial migration lock: %w", err)
 		}
 		if got.Int64 != 1 {
@@ -131,6 +135,7 @@ func (s *Store) migrate(ctx context.Context, list []migration) error {
 			if applied > 0 {
 				return nil
 			}
+			log.Info(ctx, "applying commercial migration", log.String("id", m.ID))
 			if err := m.Up(ctx, tx, s.dialect); err != nil {
 				return err
 			}
@@ -141,6 +146,14 @@ func (s *Store) migrate(ctx context.Context, list []migration) error {
 		}
 	}
 	return nil
+}
+
+// migrationLockWait is how many seconds another instance's migrations may hold the MySQL lock: what is left of ctx.
+func migrationLockWait(ctx context.Context) int {
+	if deadline, ok := ctx.Deadline(); ok {
+		return max(1, int(time.Until(deadline).Seconds()))
+	}
+	return migrationMySQLLockWait
 }
 
 // inMigrationTx runs fn in one transaction on conn; on PostgreSQL the transaction first takes the

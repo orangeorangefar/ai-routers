@@ -442,6 +442,7 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("commercial.invite_rebate_percent", cd.InviteRebatePercent)
 	v.SetDefault("commercial.invite_rebate_fixed_micro_usd", cd.InviteRebateFixed)
 	v.SetDefault("commercial.enable_sandbox_payment", cd.EnableSandboxPayment)
+	v.SetDefault("commercial.migration_timeout", cd.MigrationTimeout.String())
 	v.SetDefault("commercial.secret_key", "")
 
 	// Work-stream regions: each stream appends only under its own heading.

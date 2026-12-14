@@ -47,14 +47,20 @@ func provideCommercialStore(params ModuleParams) (*Store, error) {
 		sqlDB.SetMaxOpenConns(1)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-
-	store, err := NewStore(ctx, sqlDB, dialectName)
+	timeout := params.Config.MigrationTimeout
+	if timeout <= 0 {
+		timeout = 30 * time.Minute
+	}
+	migrateCtx, cancelMigrate := context.WithTimeout(context.Background(), timeout)
+	defer cancelMigrate()
+	store, err := NewStore(migrateCtx, sqlDB, dialectName)
 	if err != nil {
 		_ = sqlDB.Close()
 		return nil, err
 	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
 	if err := store.SeedDefaultPlans(ctx); err != nil {
 		log.Warn(ctx, "failed to seed default commercial plans", log.Cause(err))
 	}

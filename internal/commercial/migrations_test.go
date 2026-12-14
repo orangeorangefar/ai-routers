@@ -398,3 +398,13 @@ func TestMigrationHelpers_AreIdempotent(t *testing.T) {
 	defer func() { _ = tx.Rollback() }()
 	require.ErrorContains(t, addColumnIfNotExists(ctx, tx, store.dialect, "commercial_orders", "x", map[dialect]string{"oracle": "TEXT"}), "no DDL")
 }
+
+func TestMigrationLockWaitFollowsTheMigrationDeadline(t *testing.T) {
+	require.Equal(t, migrationMySQLLockWait, migrationLockWait(context.Background()))
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	defer cancel()
+	require.InDelta(t, 1800, migrationLockWait(ctx), 2, "waits as long as the migrations may run, not the old 30s")
+	expired, cancelExpired := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancelExpired()
+	require.Equal(t, 1, migrationLockWait(expired))
+}
