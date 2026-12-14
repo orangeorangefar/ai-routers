@@ -293,7 +293,7 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 
 ### 注册
 - 注册模式 `registration_mode`：`open`（默认）、`invite_only`（必须填有效的邀请码）或 `closed`。`allow_self_registration: false` 或关闭商业模块时，无论模式如何都视为关闭。
-- 注册赠金 `welcome_credit_micro_usd` 默认 0；每个 IP 每小时最多注册 `register_rate_limit_per_hour`（默认 5）次。
+- 注册赠金 `welcome_credit_micro_usd` 默认 0；每个 IP（IPv6 按 /64 计）每小时最多注册 `register_rate_limit_per_hour`（默认 5）次。
 - 已被占用的邮箱注册时，与其他失败一样返回 400 `registration_failed`，不透露账号是否存在。密码 7 个字符到 72 字节。
 - 项目邀请（上游的 `/auth/invitations/<令牌>/register`）：有系统级 `write_users` 的用户随时可以发出邀请；项目管理员只能在注册没有关闭时发出。
 
@@ -340,7 +340,7 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 
 ### Sign-up
 - `registration_mode` is `open` (the default), `invite_only` (a valid invite code is required) or `closed`. With `allow_self_registration: false` or the commercial module off, sign-up is closed whatever the mode says.
-- The sign-up credit `welcome_credit_micro_usd` defaults to 0; each IP may sign up `register_rate_limit_per_hour` (default 5) times per hour.
+- The sign-up credit `welcome_credit_micro_usd` defaults to 0; each IP (IPv6 per /64) may sign up `register_rate_limit_per_hour` (default 5) times per hour.
 - Signing up with an email already in use answers 400 `registration_failed`, like any other failure, so it does not reveal that the account exists. Passwords are 7 characters to 72 bytes.
 - Project invitations (upstream's `/auth/invitations/<token>/register`): holders of the system-level `write_users` scope can invite at any time; project administrators only while sign-up is not closed.
 
