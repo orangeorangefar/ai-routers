@@ -48,7 +48,7 @@ const partialGrant = (overrides) =>
 
 function render(resets, locale = 'en') {
   setLocale(locales[locale]);
-  return renderToStaticMarkup(React.createElement(ClaudeResetCredits, { channelID: 'ch', resets }))
+  return renderToStaticMarkup(React.createElement(ClaudeResetCredits, { channelID: 'ch', resets, now: Date.now() }))
     .replace(/&#x27;/g, "'")
     .replace(/&amp;/g, '&');
 }
