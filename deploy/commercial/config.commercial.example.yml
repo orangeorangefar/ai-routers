@@ -28,8 +28,9 @@ server:
     - "10.0.0.0/8"
     - "172.16.0.0/12"
     - "192.168.0.0/16"
-  # 管理员配置的出站 URL（渠道 Base URL、拉取模型列表、告警 webhook 等）能否访问回环和内网地址。
-  # 云元数据和链路本地地址始终拒绝。所有上游和 webhook 都在公网时建议改为 false。
+  # 管理员配置的出站 URL（渠道 Base URL、拉取模型列表、额度查询、通知 webhook）能否访问回环和内网地址。
+  # 云元数据和链路本地地址始终拒绝。所有上游都在公网时建议改为 false。
+  # 商业告警 webhook（alert_webhook_url）不受这一项影响，始终允许内网地址。
   outbound_allow_private_networks: true
   # GraphQL 内省（__schema / __type）。前端不需要；只有用 GraphQL Playground 浏览 schema 时才临时打开。
   graphql_introspection: false
