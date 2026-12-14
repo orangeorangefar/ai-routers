@@ -34,11 +34,6 @@ export function useVersionCheck() {
       const data = await graphqlRequest<{ checkForUpdate: VersionCheck }>(CHECK_FOR_UPDATE_QUERY, { includeBeta: false });
       return data.checkForUpdate;
     },
-    //@ts-ignore
-    onSuccess: () => {
-      // Store the timestamp after successful check
-      localStorage.setItem(VERSION_CHECK_TIMESTAMP_KEY, Date.now().toString());
-    },
     enabled: shouldCheckVersion(),
     retry: false,
     staleTime: Infinity,
