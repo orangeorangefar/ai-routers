@@ -6,7 +6,8 @@
 // 注意事项:
 //   每次余额变动都要在同一事务内调用 insertLedgerTx 记录 balance_after，流水只追加不修改。
 //   EnsureWallet 只在首次建钱包时发放欢迎赠金，其余调用方一律传 0。
-//   流水金额都是微美元，insertLedgerTx 一律记 currency=USD，忽略调用方传入的币种；旧库里的充值流水可能仍是 CNY。
+//   流水金额都是微美元，insertLedgerTx 一律记 currency=USD，忽略调用方传入的币种；
+//   早期订单入账（充值、套餐购买）的流水按支付币种标成了 CNY，金额本来就是微美元，迁移 billing_0012 只改标签。
 
 package commercial
 
@@ -285,6 +286,13 @@ func (s *Store) insertLedgerTx(ctx context.Context, tx *sql.Tx, e LedgerEntry) e
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`), e.UserID, e.EntryType, e.DeltaMicro, e.BalanceAfterMicro, e.UpstreamCostMicro, e.RetailChargeMicro,
 		e.Currency, e.RefID, e.ModelID, e.RequestID, e.UsageLogID, e.Note, e.CreatedAt)
+	return err
+}
+
+// migrateLedgerCurrencyUSD relabels ledger rows recorded before every row was USD: paid orders carried the
+// payment currency (CNY), though their amounts were micro-USD already. Only the label changes.
+func migrateLedgerCurrencyUSD(ctx context.Context, tx *sql.Tx, _ dialect) error {
+	_, err := tx.ExecContext(ctx, `UPDATE commercial_ledger_entries SET currency = 'USD' WHERE currency <> 'USD'`)
 	return err
 }
 
