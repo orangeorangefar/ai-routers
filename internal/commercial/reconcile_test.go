@@ -1,5 +1,5 @@
-// 职责: 测试对账任务：补结算请求路径漏掉的 usage_log（跳过豁免、零成本、窗口外和宽限期内的），补扣到期估算，
-//   水位停在失败行之前、失败三次后告警并跳过，以及只有租约持有者能跑和写水位。
+// 职责: 测试对账任务：补结算请求路径漏掉的 usage_log（含没有价格按兜底价收的；跳过豁免、零成本、窗口外和宽限期内的），补扣到期估算，
+//   水位停在失败行之前、失败三次后跳过并按轮合并告警、货币配置错误时一直保留，以及只有租约持有者能跑和写水位。
 // 关联文件:
 //   internal/commercial/reconcile.go
 //   internal/commercial/billing.go
@@ -136,6 +136,22 @@ func TestReconcile_SettlesWhatTheRequestPathMissed(t *testing.T) {
 	require.EqualValues(t, 1_000_000-41_000, walletBalance(t, e.store, tenant.ID))
 }
 
+func TestReconcile_ChargesUnpricedUsageAtTheFallbackRate(t *testing.T) {
+	e := newReconcileEnv(t)
+	ctx := context.Background()
+	tenant := e.user("tenant@x", false)
+	fund(t, e.store, tenant.ID, 1_000_000)
+	unpriced := e.usage(e.key(tenant), nil, 0, 10*time.Minute)
+	unpriced = e.db.UsageLog.UpdateOne(unpriced).ClearTotalCost().SetTotalTokens(10_000).SaveX(e.ctx)
+	rs, err := e.svc.GetSettings(ctx)
+	require.NoError(t, err)
+	require.Positive(t, rs.FallbackPer1KMicroUSD)
+
+	require.NoError(t, e.r.reconcile(ctx))
+	require.True(t, settlementExists(t, e.store, unpriced.ID))
+	require.EqualValues(t, 1_000_000-fallbackRetailMicro(10_000, rs.FallbackPer1KMicroUSD), walletBalance(t, e.store, tenant.ID))
+}
+
 func TestReconcile_FailuresHoldTheWatermarkThenAlert(t *testing.T) {
 	e := newReconcileEnv(t)
 	ctx := context.Background()
@@ -172,12 +188,31 @@ func TestReconcile_FailuresHoldTheWatermarkThenAlert(t *testing.T) {
 				continue
 			}
 			require.Equal(t, "settlement_failed", msg.Kind)
-			require.EqualValues(t, failing.ID, msg.Payload["usage_log_id"])
+			require.Equal(t, []any{float64(failing.ID)}, msg.Payload["usage_log_ids"], "one alert lists every usage log a run gave up on")
 			return
 		case <-deadline:
 			t.Fatal("no settlement_failed/reconcile alert")
 		}
 	}
+}
+
+func TestReconcile_HoldsUsageThroughACurrencyMisconfiguration(t *testing.T) {
+	e := newReconcileEnv(t)
+	ctx := context.Background()
+	tenant := e.user("tenant@x", false)
+	fund(t, e.store, tenant.ID, 1_000_000)
+	ul := e.usage(e.key(tenant), nil, 0.01, 10*time.Minute)
+
+	useSystemCurrency(e.svc, "EUR")
+	for range reconcileMaxFailures + 1 {
+		require.NoError(t, e.r.reconcile(ctx))
+	}
+	require.EqualValues(t, ul.ID-1, e.watermark(t), "held, not given up on")
+
+	useSystemCurrency(e.svc, "USD")
+	require.NoError(t, e.r.reconcile(ctx))
+	require.True(t, settlementExists(t, e.store, ul.ID), "settled once the currency is fixed")
+	require.EqualValues(t, ul.ID, e.watermark(t))
 }
 
 func TestReconcile_RetriesWhenThePlaygroundUserLookupFails(t *testing.T) {

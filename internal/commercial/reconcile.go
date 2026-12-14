@@ -5,10 +5,13 @@
 //   internal/commercial/store_charges.go
 //   internal/commercial/fx_module.go
 // 注意事项:
-//   只扫最近 reconcile_window（默认 48h）内 total_cost > 0、没有结算记录、写入已超过宽限期的 usage_log；
+//   只扫最近 reconcile_window（默认 48h）内要收费（total_cost > 0，或没有价格、total_cost 为 NULL 而有 token 按兜底价收）、
+//   没有结算记录、写入已超过宽限期的 usage_log；
 //   结算走与请求路径相同的 settleUsageLog（付款人、豁免、白名单口径一致），SettleUsage 按 usage_log_id 幂等。
-//   水位存在 commercial_job_state，停在第一条结算失败的 usage_log 之前；同一条连续失败 3 次后告警 settlement_failed/reconcile
-//   并跳过它；整轮连续失败 3 次也告警。失败计数在内存里，重启后重新计。
+//   水位存在 commercial_job_state，停在第一条结算失败的 usage_log 之前；同一条连续失败 3 次后跳过它，一轮里跳过的合成一条
+//   settlement_failed/reconcile 告警，列出全部 ID；整轮连续失败 3 次也告警。失败计数在内存里，重启后重新计。
+//   系统货币或汇率配置错误（ErrUnsupportedCurrency）对每条日志都一样、自己会告警，不计次数：日志一直留着，配置修好后补结算，
+//   超出窗口才放弃。停机取消的失败也不计。
 //   usage_logs.created_at 由 ent 按 UTC 写入，SQLite 按字符串比较时间，所以时间参数一律用 UTC。
 //   租约期为两个周期，按进程级 holder 续期；租约被别的实例拿走后，本实例写水位不生效。
 //   是否拿到租约靠读回 holder 判断，不看 RowsAffected：MySQL 只数值真正变化的行，同一秒内续期一行都不变。
@@ -95,12 +98,12 @@ func (s *Store) usageLogIDBounds(ctx context.Context, since, until time.Time) (f
 	return first, last, nil
 }
 
-// unsettledUsageLogIDs lists, in id order, usage logs in (after, upTo] written since `since` that cost something
-// and have no settlement.
+// unsettledUsageLogIDs lists, in id order, usage logs in (after, upTo] written since `since` that cost something,
+// or have tokens and no price to charge at the fallback rate, and have no settlement.
 func (s *Store) unsettledUsageLogIDs(ctx context.Context, after, upTo int64, since time.Time, limit int) ([]int, error) {
 	rows, err := s.db.QueryContext(ctx, s.rebind(`
 		SELECT u.id FROM usage_logs u
-		WHERE u.id > ? AND u.id <= ? AND u.created_at >= ? AND u.total_cost > 0
+		WHERE u.id > ? AND u.id <= ? AND u.created_at >= ? AND (u.total_cost > 0 OR (u.total_cost IS NULL AND u.total_tokens > 0))
 		  AND NOT EXISTS (SELECT 1 FROM commercial_usage_settlements st WHERE st.usage_log_id = u.id)
 		ORDER BY u.id LIMIT ?`), after, upTo, since, limit)
 	if err != nil {
@@ -254,6 +257,15 @@ func (r *reconciler) reconcile(ctx context.Context) error {
 	}
 
 	next, blocked := cursor, false
+	var gaveUp []int
+	var gaveUpErr error
+	defer func() {
+		if len(gaveUp) > 0 {
+			r.svc.alerter.Notify(ctx, "settlement_failed", "reconcile", map[string]any{
+				"usage_log_ids": gaveUp, "count": len(gaveUp), "failures": reconcileMaxFailures, "error": gaveUpErr.Error(),
+			})
+		}
+	}()
 	for range reconcileMaxPages {
 		ids, err := s.store.unsettledUsageLogIDs(ctx, cursor, last, since, batch)
 		if err != nil {
@@ -275,7 +287,10 @@ func (r *reconciler) reconcile(ctx context.Context) error {
 		for _, id := range ids {
 			done := true
 			if ul := byID[id]; ul != nil {
-				done = r.settle(ctx, ul)
+				var err error
+				if done, err = r.settle(ctx, ul); err != nil {
+					gaveUp, gaveUpErr = append(gaveUp, id), err
+				}
 			}
 			if !done {
 				blocked = true
@@ -295,21 +310,22 @@ func (r *reconciler) reconcile(ctx context.Context) error {
 }
 
 // settle settles one usage log; done is false when it failed and should be retried, true once it settled or its
-// failures ran out (alerted and skipped).
-func (r *reconciler) settle(ctx context.Context, ul *ent.UsageLog) (done bool) {
+// failures ran out, when it returns the last error for the caller to alert. A currency misconfiguration fails every
+// usage log alike and alerts itself, so it holds them until fixed instead of using up their failures.
+func (r *reconciler) settle(ctx context.Context, ul *ent.UsageLog) (done bool, gaveUp error) {
 	err := r.svc.settleUsageLog(ctx, ul)
 	if err == nil {
 		delete(r.failures, ul.ID)
-		return true
+		return true, nil
+	}
+	if errors.Is(err, ErrUnsupportedCurrency) || ctx.Err() != nil {
+		return false, nil
 	}
 	r.failures[ul.ID]++
 	if r.failures[ul.ID] < reconcileMaxFailures {
-		return false
+		return false, nil
 	}
 	delete(r.failures, ul.ID)
 	log.Error(ctx, "commercial reconcile gave up on a usage log", log.Int("usage_log_id", ul.ID), log.Cause(err))
-	r.svc.alerter.Notify(ctx, "settlement_failed", "reconcile", map[string]any{
-		"usage_log_id": ul.ID, "failures": reconcileMaxFailures, "error": err.Error(),
-	})
-	return true
+	return true, err
 }

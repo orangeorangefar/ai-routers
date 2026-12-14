@@ -342,7 +342,7 @@ Stripe：
 
 | kind | key | 含义 |
 | --- | --- | --- |
-| `settlement_failed` | `resolve_user`、`settings_unavailable`、`request_model`、`system_currency_unavailable`、`settle_usage`、`estimate`、`estimate_charge`、`per_call_charge`、`reconcile` | 用量扣费失败。对账任务会在 `reconcile_window` 内重试；同一条用量连续失败 3 次后告警 `reconcile` 并跳过它，这时按 payload 里的错误人工处理 |
+| `settlement_failed` | `resolve_user`、`settings_unavailable`、`request_model`、`system_currency_unavailable`、`settle_usage`、`estimate`、`estimate_charge`、`per_call_charge`、`reconcile` | 用量扣费失败。对账任务会在 `reconcile_window` 内重试；同一条用量连续失败 3 次后跳过它，一轮里跳过的合成一条 `reconcile` 告警（payload 的 `usage_log_ids` 列出全部 ID），这时按 payload 里的错误人工处理。系统货币或汇率配置错误不计次数，配置修好后自动补扣 |
 | `billing_unavailable` | `reservation_store` | Redis 预扣失败，计费请求返回 503（第 9 节） |
 | `rate_limiter_unavailable` | `rpm`、`register` | 限流计数不可用，对应请求返回 503 |
 | `billing_currency_unsupported` | `system_currency` | 系统货币不是 USD 或 CNY，或 `cny_per_usd` 无效，计费请求返回 503（第 11 节） |
@@ -721,7 +721,7 @@ Every alert is logged by the gateway at WARN (message `commercial alert`, with `
 
 | kind | key | Meaning |
 | --- | --- | --- |
-| `settlement_failed` | `resolve_user`, `settings_unavailable`, `request_model`, `system_currency_unavailable`, `settle_usage`, `estimate`, `estimate_charge`, `per_call_charge`, `reconcile` | Charging usage failed. The reconcile job retries within `reconcile_window`; after 3 failures in a row on the same usage record it alerts with key `reconcile` and skips the record, which then needs a manual look at the error in the payload |
+| `settlement_failed` | `resolve_user`, `settings_unavailable`, `request_model`, `system_currency_unavailable`, `settle_usage`, `estimate`, `estimate_charge`, `per_call_charge`, `reconcile` | Charging usage failed. The reconcile job retries within `reconcile_window`; after 3 failures in a row on the same usage record it skips the record, and one alert with key `reconcile` per run lists every record skipped (`usage_log_ids` in the payload), which then need a manual look at the error in the payload. A misconfigured system currency or exchange rate uses up no failures: the records are charged once it is fixed |
 | `billing_unavailable` | `reservation_store` | Reserving in Redis failed and metered requests get 503 (section 9) |
 | `rate_limiter_unavailable` | `rpm`, `register` | The rate-limit counters are unavailable and those requests get 503 |
 | `billing_currency_unsupported` | `system_currency` | The system currency is not USD or CNY, or `cny_per_usd` is invalid, and metered requests get 503 (section 11) |
