@@ -1,4 +1,4 @@
-// 职责: 验证商业模式下租户不能用 where 过滤条件反推隐藏数据：上游成本，以及经由共享渠道、数据存储连到的其他项目记录。
+// 职责: 验证商业模式下租户不能用 where 过滤条件反推隐藏数据：上游成本、执行记录的上游 URL 和模型名，以及经由共享渠道、数据存储连到的其他项目记录。
 // 关联文件:
 //   internal/server/gql/costmask/costmask.go
 //   internal/commercial/cost_visibility.go
@@ -32,6 +32,9 @@ func TestTenantFiltersCannotProbeHiddenData(t *testing.T) {
 		"victim via variables":    `query($w: RequestWhereInput) { requests(first: 5, where: $w) { totalCount } }`,
 		"victim via storage":      `{ usageLogs(first: 5, where: {hasRequestWith: [{hasDataStorageWith: [{hasRequestsWith: [{hasProjectWith: [{name: "Victim Co"}]}]}]}]}) { totalCount } }`,
 		"member's other projects": `{ users(first: 5, where: {hasProjectsWith: [{name: "Victim Co"}]}) { totalCount } }`,
+		"upstream URL":            `{ requests(first: 5, where: {hasExecutionsWith: [{requestURLContains: "api.openai"}]}) { totalCount } }`,
+		"mapped model":            `{ requests(first: 5, where: {hasExecutionsWith: [{modelIDHasPrefix: "gpt"}]}) { totalCount } }`,
+		"reported model":          `{ requests(first: 5, where: {hasExecutionsWith: [{upstreamModelIDNotNil: true}]}) { totalCount } }`,
 	}
 	vars := map[string]any{"w": map[string]any{"hasChannelWith": []any{map[string]any{"hasRequestsWith": []any{map[string]any{
 		"hasProjectWith": []any{map[string]any{"hasUsersWith": []any{map[string]any{"email": victimEmail}}}},
