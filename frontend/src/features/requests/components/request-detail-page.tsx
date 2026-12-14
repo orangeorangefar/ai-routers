@@ -120,6 +120,22 @@ async function readPreviewStream(
   }
 }
 
+/**
+ * Numeric id to stream a live preview for, or null when the preview must not
+ * start: the request is finished or not streamed, the static fallback already
+ * answered, or there is no project or session token. Render and the preview
+ * effect share this check so they agree on whether a stream is running.
+ */
+function getLivePreviewRequestId(
+  requestData: Request | undefined,
+  previewFallbackActive: boolean,
+  selectedProjectId: string | null
+): string | null {
+  if (!requestData || requestData.status !== 'processing' || !requestData.stream) return null;
+  if (previewFallbackActive || !selectedProjectId || !getTokenFromStorage()) return null;
+  return extractNumberID(requestData.id) || null;
+}
+
 /** Request detail page with live preview streaming. */
 export default function RequestDetailPage() {
   const { t } = useTranslation();
@@ -136,7 +152,6 @@ export default function RequestDetailPage() {
   const [previewFallbackActive, setPreviewFallbackActive] = useState(false);
   const previewCompletedRef = useRef(false);
   const previewChunkCountRef = useRef(0);
-  const previousRequestIdRef = useRef<string | null>(null);
 
   const { data: requestData, refetch: refetchRequest } = useRequest(requestId, {
     projectId: selectedProjectId,
@@ -145,66 +160,62 @@ export default function RequestDetailPage() {
 
   const request = previewRequest ?? requestData;
 
-  useEffect(() => {
+  // Settle the preview while rendering whenever the request record changes: a
+  // finished request keeps the chunks this page already streamed for it, any
+  // other change drops the preview.
+  const [prevRequestData, setPrevRequestData] = useState(requestData);
+  if (requestData !== prevRequestData) {
+    setPrevRequestData(requestData);
     if (!requestData) {
       setPreviewRequest(null);
       setPreviewFallbackActive(false);
-      previousRequestIdRef.current = null;
-      return;
-    }
-
-    const isSameRequest = previousRequestIdRef.current === requestData.id;
-    previousRequestIdRef.current = requestData.id;
-
-    if (requestData.status !== 'processing' || !requestData.stream) {
+    } else if (requestData.status !== 'processing' || !requestData.stream) {
+      const isSameRequest = prevRequestData?.id === requestData.id;
+      setIsPreviewStreaming(false);
+      setPreviewFallbackActive(false);
       if (isSameRequest && previewRequest?.responseChunks?.length) {
-        setIsPreviewStreaming(false);
-        setPreviewFallbackActive(false);
-        setPreviewRequest((current) => {
-          if (!current) return null;
-          return {
-            ...requestData,
-            responseChunks: current.responseChunks,
-          };
-        });
+        setPreviewRequest((current) => (current ? { ...requestData, responseChunks: current.responseChunks } : null));
       } else {
         setPreviewRequest(null);
-        setIsPreviewStreaming(false);
-        setPreviewFallbackActive(false);
       }
-      previewCompletedRef.current = false;
-      previewChunkCountRef.current = 0;
     }
-  }, [requestData]);
+  }
 
-  useEffect(() => {
+  // The preview effect below only connects. The state a stream starts or stops
+  // with is set here, while rendering, each time one of that effect's
+  // dependencies changes (and on mount), so the two always move together.
+  const previewDeps = [isLivePreviewEnabled, previewFallbackActive, requestData, refetchRequest, selectedProjectId];
+  const [prevPreviewDeps, setPrevPreviewDeps] = useState<unknown[] | null>(null);
+  if (!prevPreviewDeps || previewDeps.some((dep, index) => !Object.is(dep, prevPreviewDeps[index]))) {
+    setPrevPreviewDeps(previewDeps);
     if (!isLivePreviewEnabled) {
       setPreviewRequest(null);
       setIsPreviewStreaming(false);
       setPreviewFallbackActive(false);
+    } else if (requestData && getLivePreviewRequestId(requestData, previewFallbackActive, selectedProjectId)) {
+      setIsPreviewStreaming(true);
+      setPreviewRequest({
+        ...requestData,
+        responseChunks: [],
+      });
+    } else {
+      // Any stream that was running has just been torn down by the effect cleanup.
+      setIsPreviewStreaming(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!isLivePreviewEnabled) {
       previewCompletedRef.current = false;
       previewChunkCountRef.current = 0;
       return;
     }
 
-    if (!requestData || requestData.status !== 'processing' || !requestData.stream) {
+    if (!requestData || !selectedProjectId) {
       return;
     }
 
-    if (previewFallbackActive) {
-      return;
-    }
-
-    if (!selectedProjectId) {
-      return;
-    }
-
-    const token = getTokenFromStorage();
-    if (!token) {
-      return;
-    }
-
-    const requestIdNumber = extractNumberID(requestData.id);
+    const requestIdNumber = getLivePreviewRequestId(requestData, previewFallbackActive, selectedProjectId);
     if (!requestIdNumber) {
       return;
     }
@@ -215,12 +226,6 @@ export default function RequestDetailPage() {
     let reconnectAttempt = 0;
 
     previewCompletedRef.current = false;
-    setIsPreviewStreaming(true);
-    setPreviewFallbackActive(false);
-    setPreviewRequest({
-      ...requestData,
-      responseChunks: [],
-    });
     previewChunkCountRef.current = 0;
 
     const clearReconnectTimer = () => {
@@ -362,7 +367,6 @@ export default function RequestDetailPage() {
 
     return () => {
       isDisposed = true;
-      setIsPreviewStreaming(false);
       clearReconnectTimer();
       controller.abort();
     };

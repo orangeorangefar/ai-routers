@@ -79,23 +79,6 @@ export function RequestBodyDrawer({
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
 
-  // Reset when the drawer is (re)opened for a different request.
-  const prevOpenRef = useRef(false);
-  const isOpeningBeforeStateSync = open && !prevOpenRef.current;
-  useEffect(() => {
-    const justOpened = open && !prevOpenRef.current;
-    prevOpenRef.current = open;
-    if (justOpened) {
-      setAllRequests(initialRequests);
-      setNavPageInfo(initialPageInfo);
-      setCurrentIndex(initialIndex);
-    }
-  }, [open, initialRequests, initialPageInfo, initialIndex]);
-
-  const visibleRequests = isOpeningBeforeStateSync ? initialRequests : allRequests;
-  const visibleCurrentIndex = isOpeningBeforeStateSync ? initialIndex : currentIndex;
-  const currentRequestId = visibleRequests[visibleCurrentIndex]?.id ?? initialRequestId;
-
   // ── toggle for expanding/collapsing all string values ────────────────────
   const [globalExpanded, setGlobalExpanded] = useState(false);
 
@@ -103,14 +86,35 @@ export function RequestBodyDrawer({
   // large request bodies. Query parsing and JSON tree rendering can both block
   // the main thread enough to make the slide-in animation stutter.
   const [canRenderBody, setCanRenderBody] = useState(false);
-  useEffect(() => {
-    if (!open) {
-      setCanRenderBody(false);
-      setGlobalExpanded(false);
-      return;
-    }
 
+  // Keep previous request data visible while loading the next one.
+  const [displayedRequest, setDisplayedRequest] = useState<Request | null>(null);
+
+  // Open/close and target changes adjust state while rendering, so the first
+  // committed frame after (re)opening already belongs to the clicked request.
+  const [prevOpen, setPrevOpen] = useState(open);
+  const [prevInitialRequestId, setPrevInitialRequestId] = useState(initialRequestId);
+  const isOpening = open && !prevOpen;
+  if (open !== prevOpen || initialRequestId !== prevInitialRequestId) {
+    setPrevOpen(open);
+    setPrevInitialRequestId(initialRequestId);
+    // The timer effect below releases the body once the enter animation is done.
     setCanRenderBody(false);
+    if (isOpening) {
+      // Reset when the drawer is (re)opened for a different request.
+      setAllRequests(initialRequests);
+      setNavPageInfo(initialPageInfo);
+      setCurrentIndex(initialIndex);
+    }
+    if (!open) {
+      setGlobalExpanded(false);
+      if (prevOpen) setDisplayedRequest(null);
+    }
+  }
+
+  useEffect(() => {
+    if (!open) return;
+
     const timeoutId = setTimeout(() => setCanRenderBody(true), OPEN_ANIMATION_DELAY_MS);
 
     return () => {
@@ -118,21 +122,18 @@ export function RequestBodyDrawer({
     };
   }, [open, initialRequestId]);
 
+  // The state reset above lands on the next pass of this render; until then use the initial props.
+  const visibleRequests = isOpening ? initialRequests : allRequests;
+  const visibleCurrentIndex = isOpening ? initialIndex : currentIndex;
+  const currentRequestId = visibleRequests[visibleCurrentIndex]?.id ?? initialRequestId;
+
   // ── fetch detail for current request ──────────────────────────────────────
   const { data: request, isLoading, isFetching } = useRequest(currentRequestId ?? '', {
     projectId: effectiveProjectId,
     enabled: open && canRenderBody && !!currentRequestId,
   });
 
-  // Keep previous request data visible while loading the next one.
-  const displayedRequestRef = useRef<Request | null>(null);
-  useEffect(() => {
-    if (!open) {
-      displayedRequestRef.current = null;
-    }
-  }, [open]);
-  if (request) displayedRequestRef.current = request;
-  const displayedRequest = displayedRequestRef.current;
+  if (request && request !== displayedRequest) setDisplayedRequest(request);
 
   // ── active tab ─────────────────────────────────────────────────────────────
   const [activeTab, setActiveTab] = useState('request');

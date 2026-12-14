@@ -34,6 +34,29 @@ function draftKey(key: MetricColorKey, index: number): string {
   return `${key}:${index}`;
 }
 
+/** Dashed guides start at each input's centre, as a percentage of its metric row's width. */
+function measureGuideStarts(
+  groups: Partial<Record<MetricColorKey, HTMLDivElement | null>>,
+  boxesByKey: Partial<Record<MetricColorKey, (HTMLDivElement | null)[]>>
+): Partial<Record<MetricColorKey, number[]>> {
+  const next: Partial<Record<MetricColorKey, number[]>> = {};
+  for (const key of METRIC_COLOR_KEYS) {
+    const group = groups[key];
+    const boxes = boxesByKey[key] ?? [];
+    if (!group) continue;
+
+    const host = group.getBoundingClientRect();
+    if (!host.width) continue;
+
+    next[key] = boxes.map((box) => {
+      if (!box) return 0;
+      const rect = box.getBoundingClientRect();
+      return ((rect.left + rect.width / 2 - host.left) / host.width) * 100;
+    });
+  }
+  return next;
+}
+
 function roundCut(key: MetricColorKey, value: number): number {
   const { max } = metricColorRange(key, getMetricColorSettingsSnapshot()[key]);
   // Latency is the only metric where half seconds are meaningful at the low end.
@@ -71,23 +94,9 @@ export function MetricColorDialog({ open, onOpenChange }: MetricColorDialogProps
   }, []);
 
   // Dashed guides start at each input's centre and end on the boundary it owns.
+  // The measurement is read from the DOM refs, so the layout effect may store it before paint.
   const measureGuides = useCallback(() => {
-    const next: Partial<Record<MetricColorKey, number[]>> = {};
-    for (const key of METRIC_COLOR_KEYS) {
-      const group = groupRefs.current[key];
-      const boxes = boxRefs.current[key] ?? [];
-      if (!group) continue;
-
-      const host = group.getBoundingClientRect();
-      if (!host.width) continue;
-
-      next[key] = boxes.map((box) => {
-        if (!box) return 0;
-        const rect = box.getBoundingClientRect();
-        return ((rect.left + rect.width / 2 - host.left) / host.width) * 100;
-      });
-    }
-    setGuideStarts(next);
+    setGuideStarts(measureGuideStarts(groupRefs.current, boxRefs.current));
   }, []);
 
   useLayoutEffect(() => {

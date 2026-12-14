@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Loader2, FileSearch, List, GitBranch, Waypoints, Maximize2, Minimize2, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -34,18 +34,16 @@ export function TraceDrawer({ open, onOpenChange, traceId }: TraceDrawerProps) {
     return parseRawRootSegment(trace.rawRootSegment);
   }, [trace]);
 
-  // Auto-select first span when trace loads
-  useEffect(() => {
-    if (effectiveRootSegment && !selectedSpan) {
-      const firstSpan = effectiveRootSegment.requestSpans?.[0] || effectiveRootSegment.responseSpans?.[0];
-      if (firstSpan) {
-        const spanType = effectiveRootSegment.requestSpans?.[0] ? 'request' : 'response';
-        setSelectedTrace(effectiveRootSegment);
-        setSelectedSpan(firstSpan);
-        setSelectedSpanType(spanType);
-      }
+  // Auto-select first span when trace loads; runs only while nothing is selected
+  if (effectiveRootSegment && !selectedSpan) {
+    const firstSpan = effectiveRootSegment.requestSpans?.[0] || effectiveRootSegment.responseSpans?.[0];
+    if (firstSpan) {
+      const spanType = effectiveRootSegment.requestSpans?.[0] ? 'request' : 'response';
+      setSelectedTrace(effectiveRootSegment);
+      setSelectedSpan(firstSpan);
+      setSelectedSpanType(spanType);
     }
-  }, [effectiveRootSegment, selectedSpan]);
+  }
 
   const handleSpanSelect = (parentTrace: Segment, span: Span, type: 'request' | 'response') => {
     setSelectedTrace(parentTrace);
@@ -53,8 +51,10 @@ export function TraceDrawer({ open, onOpenChange, traceId }: TraceDrawerProps) {
     setSelectedSpanType(type);
   };
 
-  // Reset state when drawer closes
-  useEffect(() => {
+  // Reset state when drawer closes (adjusted while rendering, on the close transition)
+  const [prevOpen, setPrevOpen] = useState(open);
+  if (open !== prevOpen) {
+    setPrevOpen(open);
     if (!open) {
       setSelectedTrace(null);
       setSelectedSpan(null);
@@ -62,7 +62,7 @@ export function TraceDrawer({ open, onOpenChange, traceId }: TraceDrawerProps) {
       setViewMode('flow');
       setIsFullscreen(false);
     }
-  }, [open]);
+  }
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>

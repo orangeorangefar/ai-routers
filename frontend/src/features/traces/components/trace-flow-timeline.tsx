@@ -23,7 +23,7 @@ import { Button } from '@/components/ui/button';
 import { formatDuration } from '../../../utils/format-duration';
 import type { Segment, Span } from '../data/schema';
 import { getSpanDisplayLabels, normalizeSpanType } from '../utils/span-display';
-import { getSpanIcon } from './constant';
+import { SpanTypeIcon } from './constant';
 
 type SpanKind = 'request' | 'response';
 
@@ -240,7 +240,6 @@ function SegmentNode({ data, selected }: NodeProps<SegmentFlowNode>) {
             {data.spans.map((info) => {
               const spanDisplay = getSpanDisplayLabels(info.span, t);
               const normalizedType = normalizeSpanType(info.span.type);
-              const SpanIcon = getSpanIcon(normalizedType);
               const isActive = data.selectedSpanId === info.span.id;
 
               return (
@@ -256,7 +255,7 @@ function SegmentNode({ data, selected }: NodeProps<SegmentFlowNode>) {
                     data.onSelectSpan(seg, info.span, info.kind);
                   }}
                 >
-                  <SpanIcon className='text-muted-foreground h-3 w-3 flex-shrink-0' />
+                  <SpanTypeIcon spanType={normalizedType} className='text-muted-foreground h-3 w-3 flex-shrink-0' />
                   <span className='truncate text-[11px] font-medium'>
                     {spanDisplay?.primary || info.span.type}
                   </span>
