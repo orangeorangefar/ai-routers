@@ -66,7 +66,8 @@ export function ApiKeysEditDialog() {
       });
 
       closeDialog('edit');
-    } catch (error) {
+    } catch {
+      // The mutation hook already reports the failure.
     } finally {
       setIsSubmitting(false);
     }

@@ -65,7 +65,8 @@ export function ApiKeysCreateDialog() {
       closeDialog('create');
       setSelectedApiKey(result.createAPIKey);
       openDialog('view', result.createAPIKey);
-    } catch (error) {
+    } catch {
+      // The mutation hook already reports the failure.
     } finally {
       setIsSubmitting(false);
     }

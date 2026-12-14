@@ -20,7 +20,8 @@ export function ApiKeysBulkEnableDialog() {
       resetRowSelection();
       setSelectedApiKeys([]);
       closeDialog();
-    } catch (error) {
+    } catch {
+      // The mutation hook already reports the failure.
     }
   };
 
