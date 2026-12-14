@@ -285,7 +285,8 @@ export interface CleanupOption {
 export interface UpdateBrandSettingsInput {
   brandName?: string;
   brandLogo?: string;
-  title?: string;
+  // null leaves the stored title unchanged, the same as omitting it.
+  title?: string | null;
 }
 
 export interface UpdateStoragePolicyInput {

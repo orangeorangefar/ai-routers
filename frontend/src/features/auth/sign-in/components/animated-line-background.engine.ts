@@ -122,8 +122,8 @@ export function initParticles(canvasWidth: number, canvasHeight: number, bounds:
   }
 
   for (let i = 0; i < rightSideCount; i++) {
-    let x = 0;
-    let y = 0;
+    let x: number;
+    let y: number;
     let attempts = 0;
 
     do {
@@ -238,12 +238,13 @@ export function renderParticles(
     ctx.fill();
   }
 
-  const hasMouseArea = mouseArea.x !== null && mouseArea.y !== null;
+  const { x: mouseX, y: mouseY } = mouseArea;
+  const hasMouseArea = mouseX !== null && mouseY !== null;
   for (let index = 0; index < particles.length; index += 1) {
     const dot = particles[index];
 
     if (hasMouseArea) {
-      drawConnection(ctx, canvasWidth, bounds, dot, mouseArea.x, mouseArea.y, mouseArea.max);
+      drawConnection(ctx, canvasWidth, bounds, dot, mouseX, mouseY, mouseArea.max);
     }
 
     for (let nextIndex = index + 1; nextIndex < particles.length; nextIndex += 1) {

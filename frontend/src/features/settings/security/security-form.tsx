@@ -65,7 +65,6 @@ export default function SecurityForm() {
       toast.success(t('security.messages.passwordChangeSuccess'));
       form.reset();
     } catch (error: any) {
-      console.error('Failed to change password:', error);
       toast.error(
         t('security.messages.passwordChangeError', {
           error: error.response?.errors?.[0]?.message || error.message || t('common.errors.unknownError'),

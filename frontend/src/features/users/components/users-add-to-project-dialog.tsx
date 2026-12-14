@@ -112,7 +112,7 @@ export function UsersAddToProjectDialog({ currentRow, open, onOpenChange }: Prop
 
           const projectIds = response.node.projectUsers?.map((pu) => pu.projectID) || [];
           setUserProjectIds(projectIds);
-        } catch (error) {
+        } catch {
           setUserProjectIds([]);
         }
       };
@@ -149,7 +149,7 @@ export function UsersAddToProjectDialog({ currentRow, open, onOpenChange }: Prop
         };
 
         setRoles(rolesResponse.roles.edges.map((edge) => edge.node));
-      } catch (error) {
+      } catch {
         toast.error(t('common.errors.userLoadFailed'));
       } finally {
         setLoading(false);

@@ -12,12 +12,8 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 const colorSchemes = ['blue', 'green', 'purple', 'orange', 'red', 'black', 'cream'] as const;
 
 const appearanceFormSchema = z.object({
-  theme: z.enum(['light', 'dark'], {
-    required_error: 'Please select a theme.',
-  }),
-  colorScheme: z.enum(colorSchemes, {
-    required_error: 'Please select a color scheme.',
-  }),
+  theme: z.enum(['light', 'dark']),
+  colorScheme: z.enum(colorSchemes),
 });
 
 type AppearanceFormValues = z.infer<typeof appearanceFormSchema>;
@@ -28,7 +24,8 @@ export function AppearanceForm() {
   // This can come from your database or API.
   const defaultValues: Partial<AppearanceFormValues> = {
     theme: theme as 'light' | 'dark',
-    colorScheme,
+    // The theme context also allows schemes this select does not offer (such as the default 'vercel'); they pass through as is.
+    colorScheme: colorScheme as AppearanceFormValues['colorScheme'],
   };
 
   const form = useForm<AppearanceFormValues>({

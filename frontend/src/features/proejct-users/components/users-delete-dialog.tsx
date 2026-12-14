@@ -33,7 +33,7 @@ export function UsersDeleteDialog({ open, onOpenChange, currentRow }: Props) {
       toast.success(t('users.messages.removeFromProjectSuccess'));
       onOpenChange(false);
       setConfirmText('');
-    } catch (error) {
+    } catch {
       toast.error(t('common.errors.somethingWentWrong'));
     }
   };

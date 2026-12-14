@@ -226,20 +226,21 @@ const AnimatedLineBackground: FC = () => {
     const { sizeChanged, boundsChanged } = resize();
 
     const nextCanvasSize = { width: canvas.width, height: canvas.height };
+    let initialParticles = diagnosticsInitialParticlesRef.current;
     const needsNewInitialParticles =
       sizeChanged ||
       boundsChanged ||
-      diagnosticsInitialParticlesRef.current === null ||
       diagnosticsCanvasSizeRef.current?.width !== nextCanvasSize.width ||
       diagnosticsCanvasSizeRef.current?.height !== nextCanvasSize.height;
 
-    if (needsNewInitialParticles) {
+    if (needsNewInitialParticles || initialParticles === null) {
       const formBounds = formBoundsRef.current ?? getFormBounds(nextCanvasSize.width, nextCanvasSize.height);
-      diagnosticsInitialParticlesRef.current = initParticles(nextCanvasSize.width, nextCanvasSize.height, formBounds);
+      initialParticles = initParticles(nextCanvasSize.width, nextCanvasSize.height, formBounds);
+      diagnosticsInitialParticlesRef.current = initialParticles;
       diagnosticsCanvasSizeRef.current = nextCanvasSize;
     }
 
-    particlesRef.current = cloneParticles(diagnosticsInitialParticlesRef.current);
+    particlesRef.current = cloneParticles(initialParticles);
     renderFrame();
     renderCountRef.current = 0;
   }, [renderFrame, resize, resetFrameTimingState]);

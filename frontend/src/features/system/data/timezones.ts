@@ -1,11 +1,13 @@
-import { getTimeZones as tzGetTimeZones } from '@vvo/tzdb';
+import { getTimeZones as tzGetTimeZones, type TimeZone } from '@vvo/tzdb';
 
-const utcTimezone = {
+const utcTimezone: TimeZone = {
   name: 'UTC',
   alternativeName: 'Coordinated Universal Time (UTC)',
   abbreviation: 'UTC',
+  currentAbbreviation: 'UTC',
   group: ['UTC', 'ETC/UTC', 'ETC/UCT'],
   countryName: '',
+  countryCode: '',
   continentCode: '',
   continentName: '',
   mainCities: [''],
@@ -16,7 +18,6 @@ const utcTimezone = {
 };
 
 const ALL_VALID_TIMEZONES = tzGetTimeZones();
-// @ts-ignore
 ALL_VALID_TIMEZONES.push(utcTimezone);
 
 export const getTimeZones = () => {
