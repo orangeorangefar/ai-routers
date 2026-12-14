@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Loader2, Save } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
@@ -26,11 +26,13 @@ export function StorageSettings() {
   const [selectedDataStorageID, setSelectedDataStorageID] = useState<string | undefined>(defaultDataStorageID || undefined);
 
   // Update selected data storage when loaded
-  React.useEffect(() => {
+  const [prevDefaultDataStorageID, setPrevDefaultDataStorageID] = useState(defaultDataStorageID);
+  if (defaultDataStorageID !== prevDefaultDataStorageID) {
+    setPrevDefaultDataStorageID(defaultDataStorageID);
     if (defaultDataStorageID) {
       setSelectedDataStorageID(defaultDataStorageID);
     }
-  }, [defaultDataStorageID]);
+  }
 
   const handleSaveDefaultDataStorage = async () => {
     if (!selectedDataStorageID) return;

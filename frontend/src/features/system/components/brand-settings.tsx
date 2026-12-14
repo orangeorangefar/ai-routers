@@ -23,13 +23,15 @@ export function BrandSettings() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Update local state when settings are loaded
-  React.useEffect(() => {
+  const [prevSettings, setPrevSettings] = useState<typeof settings>();
+  if (settings !== prevSettings) {
+    setPrevSettings(settings);
     if (settings) {
       setBrandName(settings.brandName ?? '');
       setTitle(settings.title ?? '');
       setBrandLogo(settings.brandLogo ?? '');
     }
-  }, [settings]);
+  }
 
   const handleFileUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];

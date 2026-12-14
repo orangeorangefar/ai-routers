@@ -19,7 +19,17 @@ export function SystemSettingsTabs({ page, initialTab }: SystemSettingsTabsProps
   const { isOwner } = usePermissions();
   const tabs = useMemo(() => SYSTEM_PAGES[page].tabs.filter((tab) => isOwner || !tab.ownerOnly), [page, isOwner]);
   const defaultTab = tabs[0].key;
-  const [activeTab, setActiveTab] = useState<SystemTabKey>(defaultTab);
+  const isAvailableTab = useCallback((value: string | undefined): value is SystemTabKey => tabs.some((tab) => tab.key === value), [tabs]);
+  const requestedTab = isAvailableTab(initialTab) ? initialTab : defaultTab;
+  const [activeTab, setActiveTab] = useState<SystemTabKey>(requestedTab);
+
+  // Follow the requested tab again whenever it or the visible tab set changes.
+  const [prevTabSource, setPrevTabSource] = useState({ initialTab, tabs });
+  if (prevTabSource.initialTab !== initialTab || prevTabSource.tabs !== tabs) {
+    setPrevTabSource({ initialTab, tabs });
+    setActiveTab(requestedTab);
+  }
+
   const tabListRef = useRef<HTMLDivElement>(null);
   const horizontalScrollRef = useHorizontalScroll<HTMLDivElement>();
   const setTabListRef = useCallback(
@@ -29,12 +39,6 @@ export function SystemSettingsTabs({ page, initialTab }: SystemSettingsTabsProps
     },
     [horizontalScrollRef]
   );
-
-  const isAvailableTab = useCallback((value: string | undefined): value is SystemTabKey => tabs.some((tab) => tab.key === value), [tabs]);
-
-  useEffect(() => {
-    setActiveTab(isAvailableTab(initialTab) ? initialTab : defaultTab);
-  }, [initialTab, defaultTab, isAvailableTab]);
 
   useEffect(() => {
     const tabList = tabListRef.current;

@@ -38,15 +38,18 @@ export function VideoStorageSettings() {
     scanLimit: settings?.scanLimit ?? 50,
   });
 
-  React.useEffect(() => {
-    if (!settings) return;
-    setForm({
-      enabled: settings.enabled,
-      dataStorageID: settings.dataStorageID,
-      scanIntervalMinutes: settings.scanIntervalMinutes,
-      scanLimit: settings.scanLimit,
-    });
-  }, [settings]);
+  const [prevSettings, setPrevSettings] = React.useState<typeof settings>();
+  if (settings !== prevSettings) {
+    setPrevSettings(settings);
+    if (settings) {
+      setForm({
+        enabled: settings.enabled,
+        dataStorageID: settings.dataStorageID,
+        scanIntervalMinutes: settings.scanIntervalMinutes,
+        scanLimit: settings.scanLimit,
+      });
+    }
+  }
 
   const canSave = React.useMemo(() => {
     if (!settings) return false;
