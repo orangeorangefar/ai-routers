@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { format } from 'date-fns';
 import { useParams, useNavigate, useRouterState } from '@tanstack/react-router';
 import { ArrowLeft, Copy, FileText } from 'lucide-react';
@@ -252,7 +252,7 @@ export default function RequestDetailPage() {
       }, delay);
     };
 
-    async function connectPreview() {
+    const connectPreview = async () => {
       try {
         const currentToken = await ensureFreshAccessToken();
         if (!currentToken) {
@@ -342,7 +342,7 @@ export default function RequestDetailPage() {
 
           scheduleReconnect();
         }
-      } catch (error) {
+      } catch {
         if (controller.signal.aborted || isDisposed) {
           return;
         }
@@ -356,7 +356,7 @@ export default function RequestDetailPage() {
           setPreviewFallbackActive(true);
         }
       }
-    }
+    };
 
     void connectPreview();
 

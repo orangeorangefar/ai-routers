@@ -175,7 +175,7 @@ function clearRequestFilterSearch(draft: Record<string, unknown>) {
 }
 
 function RequestsContent() {
-  const navigate = useNavigate();
+  const navigate = useNavigate({ from: '/project/requests/' });
   const currentSearch = useRouterState({
     select: (state) => (state.location.search ?? {}) as Record<string, unknown>,
   });

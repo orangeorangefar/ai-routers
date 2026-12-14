@@ -15,7 +15,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { JsonViewer } from '@/components/json-tree-view';
 import { useGeneralSettings } from '@/features/system/data/system';
-import { getTokenFromStorage } from '@/stores/authStore';
 import { ensureFreshAccessToken } from '@/lib/auth-session';
 import { useUsageLogs } from '../data/usage-logs';
 import { type Request, useRequest, useRequestExecutions } from '../data';
@@ -49,7 +48,7 @@ export function RequestDetailContent({ requestId, projectId, previewRequest, isP
 
   const [showResponseChunks, setShowResponseChunks] = useState(false);
   const [showExecutionChunks, setShowExecutionChunks] = useState(false);
-  const [selectedResponseChunks, setSelectedResponseChunks] = useState<any[]>([]);
+  const [, setSelectedResponseChunks] = useState<any[]>([]);
   const [selectedExecutionChunks, setSelectedExecutionChunks] = useState<any[]>([]);
   const [showCurlPreview, setShowCurlPreview] = useState(false);
   const [curlCommand, setCurlCommand] = useState('');
@@ -185,7 +184,7 @@ export function RequestDetailContent({ requestId, projectId, previewRequest, isP
     }
 
     const contentDisposition = resp.headers.get('Content-Disposition') || '';
-    const filenameMatch = contentDisposition.match(/filename=\"?([^\";]+)\"?/i);
+    const filenameMatch = contentDisposition.match(/filename="?([^";]+)"?/i);
     // Return empty string when the header is absent so callers can apply their own
     // extension-aware fallback (e.g. .mp4 for video, .mp3 for audio). A non-empty
     // generic fallback here would silently shadow those defaults.

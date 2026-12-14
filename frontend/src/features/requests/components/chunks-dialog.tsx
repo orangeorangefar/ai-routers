@@ -39,8 +39,8 @@ export function ChunksDialog({ open, onOpenChange, chunks, title, isLive }: Chun
       await copyTextToClipboard(JSON.stringify(chunks, null, 2));
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
-    } catch (err) {
-      console.error('Failed to copy:', err);
+    } catch {
+      // Copying is best-effort; the button stays in its idle state.
     }
   };
 
@@ -55,8 +55,8 @@ export function ChunksDialog({ open, onOpenChange, chunks, title, isLive }: Chun
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
-    } catch (err) {
-      console.error('Failed to download:', err);
+    } catch {
+      // Downloading is best-effort; a failure leaves the dialog as it was.
     }
   };
 

@@ -13,7 +13,7 @@ interface ChunkItemProps {
 
 export function ChunkItem({ chunk, index }: ChunkItemProps) {
   const { t } = useTranslation();
-  const [copied, setCopied] = useState(false);
+  const [, setCopied] = useState(false);
 
   const formatJson = (data: any) => {
     if (!data) return '';

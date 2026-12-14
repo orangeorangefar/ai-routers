@@ -23,8 +23,8 @@ export function CurlPreviewDialog({ open, onOpenChange, curlCommand, title }: Cu
       await copyTextToClipboard(curlCommand);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
-    } catch (err) {
-      console.error('Failed to copy:', err);
+    } catch {
+      // Copying is best-effort; the button stays in its idle state.
     }
   }, [curlCommand]);
 
@@ -41,8 +41,8 @@ export function CurlPreviewDialog({ open, onOpenChange, curlCommand, title }: Cu
       await copyTextToClipboard(modified);
       setNonStreamCopied(true);
       setTimeout(() => setNonStreamCopied(false), 2000);
-    } catch (err) {
-      console.error('Failed to copy non-stream curl:', err);
+    } catch {
+      // Copying is best-effort; the button stays in its idle state.
     }
   }, [curlCommand]);
 

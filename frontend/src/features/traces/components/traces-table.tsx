@@ -24,7 +24,6 @@ import { DataTableToolbar } from './data-table-toolbar';
 import { DEFAULT_TRACES_COLUMN_VISIBILITY, parseTracesColumnVisibility, useTracesColumns } from './traces-columns';
 
 const MotionTableRow = motion.create(TableRow);
-const MotionExpandedRow = motion.create(TableRow);
 
 const COLUMN_VISIBILITY_STORAGE_KEY = 'traces-table-column-visibility';
 
