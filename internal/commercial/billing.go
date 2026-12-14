@@ -11,8 +11,9 @@
 //   图片、音频、视频、审核、搜索端点按次计费（billing_percall.go）：预扣按次价格，响应 2xx 后才扣费，预扣留到扣费之后再释放。
 //   中间件通过 contexts.WithRequestRecordObserver 拿到 orchestrator 持久化的请求 ID，作为请求级扣费的幂等键。
 //   2xx 结束却没有用量结算的请求按估算记待扣（billing_estimate.go），准入时可用额度要减去待扣估算。
-//   准入顺序：识别计费用户 → 读一次请求体 → 内容审核（moderation.go，被拦的请求不计 RPM、不预扣）→ default_rpm_per_user 限流 → 钱包与预扣；
-//   每日消费上限（billing_limits.go）的余量和余额一样约束预扣，两者超限都返回 429。
+//   准入顺序：识别计费用户 → Owner 豁免 → 付款人已停用则 403 account_disabled → 读一次请求体 → 内容审核（moderation.go，被拦的请求不计 RPM、不预扣）
+//   → default_rpm_per_user 限流 → 钱包为负（欠费）则 402 wallet_in_debt，套餐额度再多也不放行 → 预扣；
+//   每日消费上限（billing_limits.go）的余量约束预扣，超限返回 429；余额与套餐额度不够返回 402。
 //   无论请求正常完成、上游失败还是流式中断，defer 与结算钩子通过 atomic.Bool 并发安全、幂等地释放预扣槽位。
 //   准入依赖（设置、计费用户、钱包、取价、预扣存储）出错一律 503，不放行未计量的请求；结算时查不到付款人只告警，不猜。
 //   取价与套餐白名单都按用户请求的模型经 API Key 映射后的名字（即路由用的模型），结算沿用同一个名字，不用渠道映射后的 ModelID。
@@ -246,6 +247,7 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 		var (
 			userID  int
 			isOwner bool
+			active  = true // JWT sessions: upstream checks the user's status on every request
 		)
 		projID, _ := contexts.GetProjectID(ctx)
 		apiKey, _ := contexts.GetAPIKey(ctx)
@@ -254,17 +256,18 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 				c.Next()
 				return
 			}
-			userID, isOwner, err = svc.ResolveAPIKeyOwner(ctx, apiKey, projID)
+			payer, err := svc.resolveKeyPayer(ctx, apiKey, projID)
 			if err != nil {
 				log.Error(ctx, "commercial billing resolve api key owner failed; failing closed", log.Cause(err))
 				abortBillingUnavailable(c)
 				return
 			}
-			if userID <= 0 {
+			if payer.userID <= 0 {
 				log.Warn(ctx, "commercial billing could not resolve api key owner; failing closed")
 				abortInsufficientBalance(c)
 				return
 			}
+			userID, isOwner, active = payer.userID, payer.isOwner, payer.active
 		} else if u, ok := contexts.GetUser(ctx); ok && u != nil {
 			// JWT-authenticated inference route (e.g. POST /admin/playground/chat).
 			userID = u.ID
@@ -275,6 +278,12 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 		}
 		if isOwner && !rs.EnforceForOwners {
 			c.Next()
+			return
+		}
+		// Upstream API key auth does not check who created the key: a deactivated account's keys stop here.
+		if !active {
+			abortBilling(c, http.StatusForbidden, "permission_error", "account_disabled",
+				"This account has been disabled. Please contact the administrator.")
 			return
 		}
 
@@ -324,6 +333,12 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 		if err != nil {
 			log.Error(ctx, "commercial billing ensure wallet failed; failing closed", log.Cause(err))
 			abortBillingUnavailable(c)
+			return
+		}
+		// A debt is paid off before anything else runs, plan quota left or not; a plan with the wallet at 0 runs.
+		if wallet.BalanceMicro < 0 {
+			abortBilling(c, http.StatusPaymentRequired, "insufficient_quota", "wallet_in_debt",
+				"This account's wallet balance is negative (in debt). Please top up to clear the debt before sending more requests.")
 			return
 		}
 
@@ -672,14 +687,15 @@ func (s *Service) settleUsageLog(ctx context.Context, ul *ent.UsageLog) error {
 
 	if state != nil && state.keepUntilClose && state.cancel != nil {
 		// Enforce per-turn balance termination for long-lived WebSocket / Realtime sessions so a
-		// single connection cannot continue issuing unbounded turns after exhausting balance & quota.
+		// single connection cannot continue issuing unbounded turns after exhausting balance & quota,
+		// or once the wallet is in debt, as admission refuses new requests then.
 		if w, wErr := s.store.GetWallet(settleCtx, userID); wErr == nil && w != nil {
 			sub, _ := s.store.GetActiveSubscription(settleCtx, userID, quotaLocation(rs))
 			subRemain := SubscriptionRemainingMicro(sub)
 			if sub != nil && !PlanAllowsModel(sub.AllowedModels, requestModel) {
 				subRemain = 0
 			}
-			if w.BalanceMicro+subRemain <= 0 {
+			if w.BalanceMicro < 0 || w.BalanceMicro+subRemain <= 0 {
 				log.Warn(settleCtx, "terminating long-lived websocket/realtime session after balance exhaustion",
 					log.Int("user_id", userID),
 					log.Int64("balance_micro", w.BalanceMicro),
