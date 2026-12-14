@@ -46,15 +46,18 @@
 - `GET /commercial/public/brand`：`support_email` 为空时不返回；`allow_self_registration` 等于「生效的注册模式不是 closed」。
 - `POST /commercial/auth/register`：邮箱已被占用时由 409 改为 400 `registration_failed`；密码 7 个字符到 72 字节；注册限流器故障时返回 503。
 - `POST /admin/auth/signin`：同一邮箱 15 分钟内失败 5 次或同一 IP 失败 20 次后返回 429（带 `Retry-After`）；只能 OIDC 登录的账号由 500 改为 401；开启两步验证的账号返回 401 `mfa_required` / `mfa_invalid`。
+- `POST /commercial/auth/reset-password`：没有配置 SMTP 时返回 503 `email_not_configured`（以前是 400 `invalid_email_code`）。
+- 计费请求：钱包余额为负时返回 402 `wallet_in_debt`，有套餐额度也一样，充值补上欠款后恢复；API Key 的付款账户被停用后返回 403 `account_disabled`（最多延迟 60 秒），以前停用账号的 API Key 照常可用。API Key 超出成本配额时的报错固定为 `cost quota exceeded`，不再带金额。
 - 会话吊销：本人改密后其他会话失效，管理员改他人密码或用户找回密码后该用户全部会话失效，被吊销的会话在所有 JWT 接口返回 401。
-- `GET /admin/commercial/ledger`：删除 `upstream_cost_micro`；新流水的 `currency` 一律为 `USD`（旧的 CNY 充值流水不迁移）。会出现以前没有写入过的流水类型 `plan_refund`、`refund`、`rebate_reversal` 和 `account_closure`。
-- 订单：新增状态 `cancelled`、`failed`、`partially_refunded`、`refunded`；新增字段 `refunded_micro`、`subscription_id`、`payment`。过期、取消或失败的订单在渠道确认到账后照样入账（以前过期超过 24 小时会拒绝）；渠道在后台被关闭后，只要验签密钥还在，回调照常入账。`sandbox-pay` 对已过期订单返回 410。
+- `GET /admin/commercial/ledger`：删除 `upstream_cost_micro`；流水的 `currency` 一律为 `USD`（迁移 `20261213_billing_0012_ledger_currency_usd` 把旧的 CNY 流水改标为 USD，金额本来就是微美元，不变）。会出现以前没有写入过的流水类型 `plan_refund`、`refund`、`rebate_reversal` 和 `account_closure`。
+- 订单：新增状态 `cancelled`、`failed`、`partially_refunded`、`refunded`；新增字段 `refunded_micro`、`subscription_id`、`payment`。过期、取消或失败的订单在渠道确认到账后照样入账（以前过期超过 24 小时会拒绝）；渠道在后台被关闭后，只要验签密钥还在，回调照常入账。`sandbox-pay` 对已过期订单返回 410。已注销账号的订单到账后照常入账并告警 `payment_for_closed_account`；邀请人已注销或被停用时不返佣。
 - 套餐：持有其他有效套餐时购买返回 409 `plan_switch_blocked`（以前直接作废旧套餐）；再买同一套餐为续费；订阅改为购买时的条款快照；Plan 新增 `period_days`、`period_quota_micro`。
 
 管理端：
 
-- `GET /admin/commercial/manage/overview`：收入改为钱包实付的用量加套餐销售，套餐额度支付的用量不再计入；`total_retail_charge_micro` 等旧字段名保留但含义随之改变。
-- `PUT /admin/commercial/manage/settings`：以 `enc:v1:` 开头的密钥值返回 400；库里的密钥解不开时，设置接口返回 500、计费请求返回 503。
+- `GET /admin/commercial/manage/overview`：收入改为钱包实付的用量加套餐销售，套餐额度支付的用量不再计入；`total_retail_charge_micro` 等旧字段名保留但含义随之改变。套餐销售额减去的退款记在退款当天，单日可能为负；新增 `topup_refunds_micro`、`forfeited_micro`；`paid_orders`、`topup_micro` 包含之后退款的订单。`reports/export` 的 CSV 末尾新增 `topup_refund_usd`、`forfeited_usd` 两列，并多出订单退款（`refund`）和注销放弃余额（`account_closure`）的行。
+- `PUT /admin/commercial/manage/settings`：以 `enc:v1:` 开头的密钥值返回 400；库里的密钥解不开时，设置接口返回 500、计费请求返回 503。`alert_webhook_url` 改为密钥字段：读取时返回 `***`，原样提交即保留原值，保存时加密。
+- `POST /admin/commercial/manage/redeem-codes/batch`：`expires_in_days` 超过 3650 返回 400。
 - `POST /admin/invitations`：没有系统级 `write_users` 时，需要对该项目有 `write_users`，并且注册没有关闭。
 - 渠道 OAuth 辅助接口（`/admin/{codex,xai,claudecode,antigravity,copilot}/...`）需要系统级 `write_channels`；Playground 指定 `channel_id` 需要系统级 `read_channels`。
 
@@ -65,7 +68,10 @@ GraphQL：
 - 看板和分析查询需要系统级 `read_dashboard`，不再向租户返回全站数据或零值。
 - `addUserToProject` 只允许系统 Owner 或持有系统级 `write_users` 的用户调用。
 - 商业模块开启且调用方既没有 `read_channels` 也没有 `read_dashboard` 时，成本字段返回 null 或 0，用成本、渠道或数据存储做过滤条件的查询被拒绝；项目成员看到的渠道摘要不含备注、错误信息和大部分设置。
-- `checkForUpdate` 改为读取 `orangeorangefar/ai-routers` 的 Release。
+- `checkForUpdate` 改为读取 `orangeorangefar/ai-routers` 的 Release，并且需要 `read_settings`；`checkProviderQuotas` 需要 `write_channels`；`previewPromptProtectionRule` 需要 `read_channels`。
+- 请求执行记录（`RequestExecution`，包括 `node(id)` 和关联查询）按所属请求的读取规则过滤，渠道探测（`ChannelProbe`）需要 `read_channels`。
+- 商业模块开启且调用方既没有 `read_channels` 也没有 `read_dashboard` 时，给 API Key 或 Key 配置模板设置成本配额返回 403。
+- `updateMyPassword`：同一账号 15 分钟内旧密码校验失败 5 次后返回错误码 `TOO_MANY_ATTEMPTS`。
 
 ### 4. 部署变化
 
@@ -78,7 +84,7 @@ GraphQL：
 
 网关启动时自动执行以下迁移，已执行过的会跳过：
 
-`20261212_base_0001_baseline`、`20261212_base_0002_audit_logs`、`20261213_billing_0001_settlement_cost_unknown` 至 `20261213_billing_0011_settlement_user_index`、`20261213_payments_0001_payment_events` 至 `20261213_payments_0006_webhook_events`、`20261213_security_0001_user_mfa`、`20261213_accounts_0001_email_codes` 至 `20261213_accounts_0006_moderation_hits`。
+`20261212_base_0001_baseline`、`20261212_base_0002_audit_logs`、`20261213_billing_0001_settlement_cost_unknown` 至 `20261213_billing_0012_ledger_currency_usd`、`20261213_payments_0001_payment_events` 至 `20261213_payments_0006_webhook_events`、`20261213_security_0001_user_mfa`、`20261213_accounts_0001_email_codes` 至 `20261213_accounts_0006_moderation_hits`。
 
 迁移只会前进。回滚到旧版本时，同时恢复升级前的数据库转储（升级之后写入的数据会丢失）；回滚前先按 DEPLOYMENT.md 第 8 节把渠道凭证解回明文。
 
@@ -126,15 +132,18 @@ Public and user endpoints:
 - `GET /commercial/public/brand`: `support_email` is left out while empty; `allow_self_registration` means "the effective registration mode is not closed".
 - `POST /commercial/auth/register`: an email already in use answers 400 `registration_failed` instead of 409; passwords are 7 characters to 72 bytes; a failing sign-up limiter answers 503.
 - `POST /admin/auth/signin`: 5 failures per email or 20 per IP within 15 minutes answer 429 (with `Retry-After`); OIDC-only accounts get 401 instead of 500; accounts with two-factor authentication get 401 `mfa_required` / `mfa_invalid`.
+- `POST /commercial/auth/reset-password`: without SMTP the answer is 503 `email_not_configured` (it used to be 400 `invalid_email_code`).
+- Metered requests: a negative wallet balance answers 402 `wallet_in_debt`, plan quota or not, until a top-up clears the debt; an API key whose paying account is deactivated answers 403 `account_disabled` (within 60 seconds), where such keys used to keep working. An API key over its cost quota gets the fixed message `cost quota exceeded`, without amounts.
 - Session revocation: changing your own password ends your other sessions, an administrator changing someone's password or a password reset ends all of that user's sessions, and revoked sessions get 401 on every JWT endpoint.
-- `GET /admin/commercial/ledger`: `upstream_cost_micro` is gone; new entries always have `currency` `USD` (older CNY top-up entries are not migrated). Entries of types never written before now appear: `plan_refund`, `refund`, `rebate_reversal` and `account_closure`.
-- Orders: new states `cancelled`, `failed`, `partially_refunded` and `refunded`; new fields `refunded_micro`, `subscription_id` and `payment`. Expired, cancelled and failed orders are credited when the provider confirms the money (expired orders older than 24 hours used to be refused), and callbacks are credited even after a provider is switched off in the console, as long as its verification secrets are kept. `sandbox-pay` answers 410 for expired orders.
+- `GET /admin/commercial/ledger`: `upstream_cost_micro` is gone; entries always have `currency` `USD` (migration `20261213_billing_0012_ledger_currency_usd` relabels older CNY entries as USD; their amounts were micro-USD all along and stay as they are). Entries of types never written before now appear: `plan_refund`, `refund`, `rebate_reversal` and `account_closure`.
+- Orders: new states `cancelled`, `failed`, `partially_refunded` and `refunded`; new fields `refunded_micro`, `subscription_id` and `payment`. Expired, cancelled and failed orders are credited when the provider confirms the money (expired orders older than 24 hours used to be refused), and callbacks are credited even after a provider is switched off in the console, as long as its verification secrets are kept. `sandbox-pay` answers 410 for expired orders. An order of a deleted account is still credited when paid and raises `payment_for_closed_account`; an inviter whose account is deleted or deactivated earns no rebate.
 - Plans: buying while another plan is active answers 409 `plan_switch_blocked` (the old plan used to be dropped silently); buying the same plan again renews it; subscriptions keep a snapshot of the terms at purchase; plans gain `period_days` and `period_quota_micro`.
 
 Admin endpoints:
 
-- `GET /admin/commercial/manage/overview`: revenue is now usage paid from wallets plus plan sales, and usage paid from plan quota no longer counts; old field names such as `total_retail_charge_micro` stay but follow the new meaning.
-- `PUT /admin/commercial/manage/settings`: secret values starting with `enc:v1:` answer 400; when stored secrets cannot be decrypted, the settings endpoints answer 500 and metered requests 503.
+- `GET /admin/commercial/manage/overview`: revenue is now usage paid from wallets plus plan sales, and usage paid from plan quota no longer counts; old field names such as `total_retail_charge_micro` stay but follow the new meaning. Refunds come off plan sales on the day refunded, so a day's plan sales can be negative; `topup_refunds_micro` and `forfeited_micro` are new; `paid_orders` and `topup_micro` include orders refunded since. The `reports/export` CSV gains two last columns, `topup_refund_usd` and `forfeited_usd`, and rows for order refunds (`refund`) and forfeited balances (`account_closure`).
+- `PUT /admin/commercial/manage/settings`: secret values starting with `enc:v1:` answer 400; when stored secrets cannot be decrypted, the settings endpoints answer 500 and metered requests 503. `alert_webhook_url` is a secret now: it reads as `***`, sending `***` back keeps the stored value, and it is encrypted when saved.
+- `POST /admin/commercial/manage/redeem-codes/batch`: `expires_in_days` above 3650 answers 400.
 - `POST /admin/invitations`: without the system-level `write_users` scope, the caller needs `write_users` on the project and sign-up must not be closed.
 - Channel OAuth helpers (`/admin/{codex,xai,claudecode,antigravity,copilot}/...`) need system-level `write_channels`; choosing a `channel_id` in the Playground needs system-level `read_channels`.
 
@@ -145,7 +154,10 @@ GraphQL:
 - Dashboard and analytics queries need system-level `read_dashboard` and no longer return site-wide data or zeros to tenants.
 - `addUserToProject` is limited to the System Owner and holders of system-level `write_users`.
 - With the commercial module on and a caller holding neither `read_channels` nor `read_dashboard`, cost fields return null or 0, filters on cost, channels or data storages are refused, and channel summaries for project members omit remarks, error messages and most settings.
-- `checkForUpdate` reads the releases of `orangeorangefar/ai-routers`.
+- `checkForUpdate` reads the releases of `orangeorangefar/ai-routers` and needs `read_settings`; `checkProviderQuotas` needs `write_channels`; `previewPromptProtectionRule` needs `read_channels`.
+- Request executions (`RequestExecution`, through `node(id)` and edges too) follow the read rules of their request, and channel probes (`ChannelProbe`) need `read_channels`.
+- With the commercial module on, a caller holding neither `read_channels` nor `read_dashboard` gets 403 when setting a cost quota on an API key or a key profile template.
+- `updateMyPassword`: after 5 failed old-password checks for one account within 15 minutes it answers with error code `TOO_MANY_ATTEMPTS`.
 
 ### 4. Deployment changes
 
@@ -158,6 +170,6 @@ GraphQL:
 
 The gateway runs these migrations at startup and skips the ones already applied:
 
-`20261212_base_0001_baseline`, `20261212_base_0002_audit_logs`, `20261213_billing_0001_settlement_cost_unknown` to `20261213_billing_0011_settlement_user_index`, `20261213_payments_0001_payment_events` to `20261213_payments_0006_webhook_events`, `20261213_security_0001_user_mfa`, and `20261213_accounts_0001_email_codes` to `20261213_accounts_0006_moderation_hits`.
+`20261212_base_0001_baseline`, `20261212_base_0002_audit_logs`, `20261213_billing_0001_settlement_cost_unknown` to `20261213_billing_0012_ledger_currency_usd`, `20261213_payments_0001_payment_events` to `20261213_payments_0006_webhook_events`, `20261213_security_0001_user_mfa`, and `20261213_accounts_0001_email_codes` to `20261213_accounts_0006_moderation_hits`.
 
 Migrations only go forward. To roll back to an earlier version, also restore the pre-upgrade database dump (data written after the upgrade is lost), and decrypt the channel credentials first as described in section 8 of DEPLOYMENT.md.

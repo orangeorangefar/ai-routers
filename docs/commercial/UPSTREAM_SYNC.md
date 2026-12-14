@@ -12,11 +12,11 @@ This project is built on **`looplj/axonhub`** (Apache-2.0). Commercial capabilit
 | Area | Location | Upstream Conflict Risk |
 | --- | --- | --- |
 | Commercial Go backend | `internal/commercial/**` | None (own package) |
-| Commercial SQL tables | `commercial_*` tables created by the versioned migrations in `internal/commercial/migrations.go` and `store_*.go` | None (no changes to `internal/ent/`) |
+| Commercial SQL tables | `commercial_*` tables created by the versioned migrations in `internal/commercial/migrations.go` and `store_*.go` | None (they are not Ent schemas) |
 | Commercial frontend | `frontend/src/features/commercial/**`, `frontend/src/config/brand.ts` | None (own feature folder) |
 | Commercial i18n | `frontend/src/locales/en/commercial.json`, `frontend/src/locales/zh-CN/commercial.json` | None (loaded by `import.meta.glob`) |
 | Production deploy stack | `deploy/commercial/**`, `docs/commercial/**` | None |
-| Hook seams in AxonHub code | Grouped by purpose in [DESIGN_SPEC.md section 2](DESIGN_SPEC.md#upstream-touchpoints); every changed file is listed in [MODIFIED_UPSTREAM_FILES.md](../MODIFIED_UPSTREAM_FILES.md) | Expect conflicts there: config, startup wiring, auth and sessions, scopes, GraphQL, initialization, the outbound guard in `llm/httpclient`, branding and release files |
+| Hook seams in AxonHub code | Grouped by purpose in [DESIGN_SPEC.md section 2](DESIGN_SPEC.md#upstream-touchpoints); every changed file is listed in [MODIFIED_UPSTREAM_FILES.md](../MODIFIED_UPSTREAM_FILES.md) | Expect conflicts there: config, startup wiring, auth and sessions, scopes, the Ent privacy policies of `request_execution.go` and `channel_probe.go`, GraphQL, initialization, the outbound guard in `llm/httpclient`, branding and release files |
 
 ## Syncing Upstream Releases
 
@@ -30,14 +30,17 @@ git checkout -b sync/upstream-$(date +%Y%m%d)
 # 3. Merge the target upstream release tag (or upstream/unstable)
 git merge upstream/unstable
 
-# 4. Verify backend + commercial unit & race tests (llm/ is a separate module)
+# 4. If generated code under internal/ent/ or internal/server/gql/ conflicts, resolve the schema files only, then regenerate it
+make generate
+
+# 5. Verify backend + commercial unit & race tests (llm/ is a separate module)
 GOTOOLCHAIN=auto go test -race ./internal/commercial/... ./internal/server/...
 (cd llm && GOTOOLCHAIN=auto go test ./...)
 
-# 5. Verify frontend i18n + build
+# 6. Verify frontend i18n + build
 (cd frontend && ./src/locales/check_translation_keys.sh && pnpm vite build)
 
-# 6. Regenerate the list of modified upstream files and commit it with the merge
+# 7. Regenerate the list of modified upstream files and commit it with the merge
 scripts/list-modified-upstream-files.sh --markdown > docs/MODIFIED_UPSTREAM_FILES.md
 ```
 
@@ -47,6 +50,6 @@ The script compares `HEAD` with its merge base on `upstream/main`, or on `upstre
 
 - Retain `LICENSE` and `NOTICE` at the repository root in all source distributions, container images and binary releases. Release archives and images also ship `docs/MODIFIED_UPSTREAM_FILES.md`, `llm/LICENSE`, `llm/COPYING` (the GPLv3 text that the LGPL-3.0 builds on), `llm/bedrock/NOTICE` and `frontend/NOTICE` (`.goreleaser.yml`, `Dockerfile`).
 - When upstream adds a NOTICE entry, merge it into the AxonHub part of `NOTICE` unchanged.
-- Apache-2.0 §4(b) asks modified files to carry prominent notices. `NOTICE` points to `docs/MODIFIED_UPSTREAM_FILES.md`, which lists them; regenerate it before every release (step 6 above) instead of editing headers of upstream files.
+- Apache-2.0 §4(b) asks modified files to carry prominent notices. `NOTICE` points to `docs/MODIFIED_UPSTREAM_FILES.md`, which lists them; regenerate it before every release (step 7 above) instead of editing headers of upstream files.
 - `llm/` is LGPL-3.0: changes to it stay under the LGPL, and distributing the statically linked binary or image obliges you to provide the `llm/` source, including changes, and the means to relink (see the README license section).
 - All commercial customizations are copyright their respective authors and remain separated in `internal/commercial/` and `frontend/src/features/commercial/`.

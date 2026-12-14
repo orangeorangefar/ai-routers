@@ -159,7 +159,7 @@ docker compose -f docker-compose.prod.yml ps
 - 生成：`openssl rand -hex 32`（64 位 hex），也接受 32 字节的 base64。其他字符串只做一次不加盐的 SHA-256，短于 32 个字符时启动告警；不要用口令。
 - 保管：离线备份（如密码管理器或离线介质），不要和数据库转储放在同一处，转储加上密钥就等于明文。所有副本必须用同一个值。
 - 加密范围：
-  - 运行时设置里的密钥字段：`payment.easypay_key`、`payment.alipay_private_key`、`payment.alipay_public_key`、`payment.wechat_apiv3_key`、`payment.wechat_private_key`、`payment.wechat_platform_pub`、`payment.wechat_public_key`、`payment.stripe_secret_key`、`payment.stripe_webhook_secret`、`alert_webhook_secret`、`smtp_password`、`turnstile_secret_key`。在后台保存设置时加密，库里以 `enc:v1:` 开头。配置主密钥之前保存的明文要在后台再保存一次才会加密（密钥字段显示为 `***`，原样保存即可）。
+  - 运行时设置里的密钥字段：`payment.easypay_key`、`payment.alipay_private_key`、`payment.alipay_public_key`、`payment.wechat_apiv3_key`、`payment.wechat_private_key`、`payment.wechat_platform_pub`、`payment.wechat_public_key`、`payment.stripe_secret_key`、`payment.stripe_webhook_secret`、`alert_webhook_url`、`alert_webhook_secret`、`smtp_password`、`turnstile_secret_key`。在后台保存设置时加密，库里以 `enc:v1:` 开头。配置主密钥之前保存的明文要在后台再保存一次才会加密（密钥字段显示为 `***`，原样保存即可）。
   - 渠道凭证（API Key、OAuth 令牌、服务账号 JSON 等），由 `commercial.encrypt_channel_credentials` 控制，见下文。代理密码、覆盖请求头等渠道设置不在加密范围内。
 - 主密钥不对或丢失时：
   - 运行时设置读不出来：设置接口返回 500，所有计费请求返回 503，并告警 `settings_decrypt_failed`。
@@ -358,12 +358,14 @@ Stripe：
 | `payment_refund_conflict` | 渠道名 | 渠道对一笔已有结果的退款给出了相反的答复，需要 Owner 处理 |
 | `payment_refund_unmatched` | 渠道名 | 渠道通知的退款在本站找不到，或 Stripe 的累计退款多于本站记账；不会自动扣款 |
 | `payment_dispute` | 渠道名 | Stripe 争议（拒付），不会自动扣款 |
+| `payment_for_closed_account` | 订单号 | 已注销账号的订单付款到账，已照常入账到该账号的钱包，需要 Owner 退款 |
 | `captcha_unavailable` | `turnstile` | 连不上 Cloudflare Turnstile 的校验接口，相关请求返回 503 |
 | `email_delivery_failed` | `lookup_user`、`store_code`、`smtp` | 验证码邮件没发出去，可用 `POST /admin/commercial/manage/smtp/test` 排查 |
 | `legal_acceptance_failed` | `register` | 注册成功，但记录条款同意版本失败 |
 | `moderation_hit` | `block`、`log` | 关键词审核命中，记录见 `GET /admin/commercial/manage/moderation/hits` |
 | `session_revocations_stale` | `reload` | 本进程刷新会话吊销列表失败，继续用旧列表，吊销可能延迟生效 |
 | `session_revoke_failed` | `password_change`、`account_delete` | 改密或注销后吊销会话失败 |
+| `account_cleanup_failed` | `mfa` | 注销后删除两步验证失败；账号已匿名化并停用，可用 `DELETE /admin/commercial/manage/mfa/<用户 ID>` 删除 |
 
 ### 14. 上线前检查清单
 
@@ -535,7 +537,7 @@ The master key is `commercial.secret_key`. Provide it only through the `AXONHUB_
 - Generate it with `openssl rand -hex 32` (64 hex characters); the base64 of 32 bytes works too. Any other string is hashed once with unsalted SHA-256, and one shorter than 32 characters logs a warning at startup; do not use a passphrase.
 - Keep it offline (for example in a password manager or on offline media) and away from the database dumps: a dump together with the key is as good as plaintext. Every replica must use the same value.
 - What it encrypts:
-  - The secret fields of the runtime settings: `payment.easypay_key`, `payment.alipay_private_key`, `payment.alipay_public_key`, `payment.wechat_apiv3_key`, `payment.wechat_private_key`, `payment.wechat_platform_pub`, `payment.wechat_public_key`, `payment.stripe_secret_key`, `payment.stripe_webhook_secret`, `alert_webhook_secret`, `smtp_password` and `turnstile_secret_key`. They are encrypted when the settings are saved and stored with an `enc:v1:` prefix. Plaintext saved before the master key was configured is encrypted only after the settings are saved again in the console (secret fields show as `***`; save them unchanged).
+  - The secret fields of the runtime settings: `payment.easypay_key`, `payment.alipay_private_key`, `payment.alipay_public_key`, `payment.wechat_apiv3_key`, `payment.wechat_private_key`, `payment.wechat_platform_pub`, `payment.wechat_public_key`, `payment.stripe_secret_key`, `payment.stripe_webhook_secret`, `alert_webhook_url`, `alert_webhook_secret`, `smtp_password` and `turnstile_secret_key`. They are encrypted when the settings are saved and stored with an `enc:v1:` prefix. Plaintext saved before the master key was configured is encrypted only after the settings are saved again in the console (secret fields show as `***`; save them unchanged).
   - Channel credentials (API keys, OAuth tokens, service-account JSON and so on), controlled by `commercial.encrypt_channel_credentials` as described below. Proxy passwords, override headers and other channel settings are not encrypted.
 - With a wrong or lost master key:
   - The runtime settings cannot be read: the settings endpoints return 500, every metered request gets 503, and a `settings_decrypt_failed` alert goes out.
@@ -734,12 +736,14 @@ Every alert is logged by the gateway at WARN (message `commercial alert`, with `
 | `payment_refund_conflict` | provider | The provider answered the opposite of a refund's settled result; the Owner has to sort it out |
 | `payment_refund_unmatched` | provider | The provider reported a refund this site does not know, or Stripe's refunded total exceeds what this site booked; nothing is deducted automatically |
 | `payment_dispute` | provider | A Stripe dispute (chargeback); nothing is deducted automatically |
+| `payment_for_closed_account` | order number | An order of a deleted account was paid and credited to that account's wallet as usual; the Owner has to refund it |
 | `captcha_unavailable` | `turnstile` | The Cloudflare Turnstile verification API is unreachable and the protected requests get 503 |
 | `email_delivery_failed` | `lookup_user`, `store_code`, `smtp` | A verification email was not sent; `POST /admin/commercial/manage/smtp/test` helps narrow it down |
 | `legal_acceptance_failed` | `register` | Sign-up succeeded, but recording the accepted document versions failed |
 | `moderation_hit` | `block`, `log` | Keyword moderation matched; the records are at `GET /admin/commercial/manage/moderation/hits` |
 | `session_revocations_stale` | `reload` | This process failed to reload the session revocation list and keeps the old one, so revocations may apply late |
 | `session_revoke_failed` | `password_change`, `account_delete` | Revoking sessions after a password change or account deletion failed |
+| `account_cleanup_failed` | `mfa` | Deleting the two-factor settings of a deleted account failed; the account is already anonymized and disabled, and `DELETE /admin/commercial/manage/mfa/<user id>` removes them |
 
 ### 14. Pre-launch checklist
 

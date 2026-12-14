@@ -18,7 +18,7 @@ The Owner endpoints named here live under `/admin/commercial/manage` and need a 
 2. **计费**
    - 金额一律用整数微美元（`int64`，1 USD = 1,000,000）记账，每次余额变动都在同一事务里写入流水（`commercial_ledger_entries`）。
    - 转发上游之前，按价格估算这次请求最多花多少钱并原子预扣（配置了 Redis 时在 Redis 中执行，各副本共享；否则在进程内存中），同时限制每个用户的在途请求数。Redis、运行时设置或系统货币不可用时拒绝请求（503），不放行。
-   - 预扣只是估算：单个请求的实际费用仍可能超过预扣，余额会变成负数（告警 `wallet_negative`），之后该用户的请求被拒绝，直到充值。
+   - 预扣只是估算：单个请求的实际费用仍可能超过预扣，余额会变成负数（告警 `wallet_negative`），之后该用户的请求返回 402 `wallet_in_debt`，直到充值补上欠款。
    - 用量优先扣有效套餐的日额度和周期额度，不够的部分扣钱包余额。图片、音频、视频、审核、搜索等端点按 Owner 配置的按次价格收费。
 3. **支付**
    - 易支付、支付宝（电脑网站支付、手机网站支付）、微信支付 APIv3（Native、H5）、Stripe Checkout，以及仅供本地联调的沙箱支付（默认关闭，并受服务器配置锁定）。
@@ -40,7 +40,7 @@ English:
 2. **Billing**
    - Money is kept in integer micro-USD (`int64`, 1 USD = 1,000,000), and every balance change writes ledger entries (`commercial_ledger_entries`) in the same transaction.
    - Before a request goes upstream, the highest cost it can reach is estimated from prices and reserved atomically (in Redis, shared by all replicas, when Redis is configured; in process memory otherwise), and each user's in-flight requests are capped. If Redis, the runtime settings or the system currency are unavailable, requests are refused (503) rather than let through.
-   - A reservation is an estimate: one request can still cost more than it reserved and push the balance below zero (alert `wallet_negative`); the user's later requests are then refused until they top up.
+   - A reservation is an estimate: one request can still cost more than it reserved and push the balance below zero (alert `wallet_negative`); the user's later requests then get 402 `wallet_in_debt` until a top-up clears the debt.
    - Usage is paid from the active plan's daily and period quotas first, then from the wallet. Endpoints such as images, audio, video, moderation and search are charged the per-call prices the Owner sets.
 3. **Payments**
    - EasyPay, Alipay (desktop and mobile website payment), WeChat Pay APIv3 (Native and H5), Stripe Checkout, and a sandbox for local testing only (off by default and locked by the server config).
@@ -180,18 +180,19 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 ## 六、计费与套餐 / Billing and Plans
 
 ### 计费流程
-- 计费中间件挂在所有调用上游的路由上（OpenAI、Anthropic、Gemini 等兼容接口，Codex，Realtime/WebSocket，Playground）。准入依次检查：识别付款用户 → 关键词审核 → 每分钟请求数 → 系统货币 → 模型价格 → 预扣（含在途请求数上限）→ 每日消费上限。
+- 计费中间件挂在所有调用上游的路由上（OpenAI、Anthropic、Gemini 等兼容接口，Codex，Realtime/WebSocket，Playground）。准入依次检查：识别付款用户 → 付款账户是否停用 → 关键词审核 → 每分钟请求数 → 系统货币 → 钱包是否欠费 → 模型价格 → 预扣（含在途请求数上限）→ 每日消费上限。
 - 预扣额：按模型每条路由的价格估算这次请求最多花多少（输入 token 按请求体字节数 / 3 估算，输出按请求里的输出上限，没写时按 `default_max_output_tokens`），取最高的一条，乘零售倍率，且不低于 `min_reserve_micro_usd`。
-- 拒绝时的响应：402 `insufficient_balance`（余额加套餐额度不够预扣）、429 `too_many_inflight`、429 `rate_limit_exceeded`、429 `daily_spend_cap_exceeded`、403 `model_not_priced`、400 `content_blocked`、503（计费依赖不可用）。
+- 拒绝时的响应：403 `account_disabled`（付款账户已被停用；API Key 的付款人缓存 60 秒，停用后最多再放行 60 秒）、402 `wallet_in_debt`（钱包余额为负，有套餐额度也要先充值补上欠款）、402 `insufficient_balance`（余额加套餐额度不够预扣）、429 `too_many_inflight`、429 `rate_limit_exceeded`、429 `daily_spend_cap_exceeded`、403 `model_not_priced`、400 `content_blocked`、503（计费依赖不可用）。
 - 结算：上游回报用量后按实际用量扣费，先扣套餐额度、再扣钱包，同一条用量只扣一次。请求结束 `settlement_grace`（默认 2 分钟）后还没有用量的，按预扣时的估算扣费，真实用量之后到达时按差额调整；对账任务每 `reconcile_interval` 补结算漏掉的用量。
 - 系统 Owner 默认不计费、不限流（`enforce_for_owners: false`），他们的用量不写结算记录，也不进报表。其他管理员角色照常计费。
 - 用户可以查自己的扣费明细：`GET /admin/commercial/charges`（不含上游成本）。
 - 价格、按次价格、在途上限、每日消费上限等配置见 DEPLOYMENT.md 第 11 节。
 
 ### 收入与毛利
-- 后台看板 `GET /admin/commercial/manage/overview?from=YYYY-MM-DD&to=YYYY-MM-DD` 按 `quota_timezone` 划分日期。收入 = 钱包余额支付的用量（含按次和估算扣费）+ 套餐销售额（购买和续费的实付，减去按天数的退款，记在购买当天）。用套餐额度支付的用量不再计入收入；充值到账时不计收入，花掉时才计。
+- 后台看板 `GET /admin/commercial/manage/overview?from=YYYY-MM-DD&to=YYYY-MM-DD` 按 `quota_timezone` 划分日期。收入 = 钱包余额支付的用量（含按次和估算扣费）+ 套餐销售额（购买和续费的实付记在购买当天；按天退到钱包的金额和开通了套餐的订单经渠道退的款记在退款当天，所以单日套餐销售额可能为负）。用套餐额度支付的用量不再计入收入；充值到账时不计收入，花掉时才计。
+- 充值订单（以及付款时转入钱包的套餐订单）的退款和注销时放弃的余额都不是收入，看板分别列为 `topup_refunds_micro` 和 `forfeited_micro`；失败的退款不计。已付订单数和金额（`paid_orders`、`topup_micro`）按付款时间统计，之后退款的订单仍计入。
 - 毛利 = 收入 − 已知上游成本。按兜底价收费、没有用量的按次扣费和估算扣费的上游成本未知，单独计数。
-- 明细导出：`GET /admin/commercial/manage/reports/export?from=...&to=...`（CSV），各列求和与看板一致。
+- 明细导出：`GET /admin/commercial/manage/reports/export?from=...&to=...`（CSV），逐笔列出用量、套餐销售、订单退款和注销放弃的余额，末尾两列是 `topup_refund_usd` 和 `forfeited_usd`；各列求和与看板一致。
 
 ### 套餐
 - 套餐按天计期：有效期 `period_days` 天（旧字段名 `duration_days`），周期额度 `period_quota_micro`（旧字段名 `monthly_quota_micro`），日额度 `daily_quota_micro` 在 `quota_timezone` 的零点重置，可用 `allowed_models` 限定模型。
@@ -203,18 +204,19 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 - 首次启动且套餐表为空时会写入几个示例套餐，默认未启用；定价后再启用。
 
 ### Billing flow
-- The billing middleware covers every route that calls upstream (the OpenAI, Anthropic, Gemini and other compatible APIs, Codex, Realtime/WebSocket and the Playground). Admission checks, in order: who pays → keyword moderation → requests per minute → system currency → model price → reservation (with the in-flight cap) → daily spend cap.
+- The billing middleware covers every route that calls upstream (the OpenAI, Anthropic, Gemini and other compatible APIs, Codex, Realtime/WebSocket and the Playground). Admission checks, in order: who pays → whether the paying account is disabled → keyword moderation → requests per minute → system currency → whether the wallet is in debt → model price → reservation (with the in-flight cap) → daily spend cap.
 - The reservation is the highest cost estimated across the model's routes (input tokens estimated as request body bytes / 3, output from the request's output limit or `default_max_output_tokens` when it sets none), multiplied by the sell multiplier and never below `min_reserve_micro_usd`.
-- Refusals: 402 `insufficient_balance` (balance plus plan quota cannot cover the reservation), 429 `too_many_inflight`, 429 `rate_limit_exceeded`, 429 `daily_spend_cap_exceeded`, 403 `model_not_priced`, 400 `content_blocked`, and 503 when a billing dependency is unavailable.
+- Refusals: 403 `account_disabled` (the paying account is deactivated; an API key's payer is cached for 60 seconds, so its keys keep working for up to 60 seconds), 402 `wallet_in_debt` (the wallet balance is negative: a top-up must clear the debt first, plan quota or not), 402 `insufficient_balance` (balance plus plan quota cannot cover the reservation), 429 `too_many_inflight`, 429 `rate_limit_exceeded`, 429 `daily_spend_cap_exceeded`, 403 `model_not_priced`, 400 `content_blocked`, and 503 when a billing dependency is unavailable.
 - Settlement: once upstream reports usage, it is charged, plan quota first and then the wallet, and each usage record is charged once. A request without usage `settlement_grace` (default 2 minutes) after it ends is charged by the estimate made at reservation and adjusted by the difference if real usage arrives later; the reconcile job settles missed usage every `reconcile_interval`.
 - System Owners are neither charged nor limited by default (`enforce_for_owners: false`); their usage writes no settlement and stays out of the reports. Other admin roles are charged as usual.
 - Users can list their own charges at `GET /admin/commercial/charges` (without upstream cost).
 - Prices, per-call prices, the in-flight cap, daily spend caps and related settings are described in section 11 of DEPLOYMENT.md.
 
 ### Revenue and gross profit
-- The console overview `GET /admin/commercial/manage/overview?from=YYYY-MM-DD&to=YYYY-MM-DD` counts days in `quota_timezone`. Revenue = usage paid from wallet balances (per-call and estimated charges included) + plan sales (what purchases and renewals paid, less day-based refunds, counted on the purchase day). Usage paid from plan quota no longer counts as revenue, and a top-up counts only when it is spent.
+- The console overview `GET /admin/commercial/manage/overview?from=YYYY-MM-DD&to=YYYY-MM-DD` counts days in `quota_timezone`. Revenue = usage paid from wallet balances (per-call and estimated charges included) + plan sales (what purchases and renewals paid, on the purchase day, less refunds on the day refunded: days left refunded to the wallet, and provider refunds of orders that started a plan; a day's plan sales can be negative). Usage paid from plan quota no longer counts as revenue, and a top-up counts only when it is spent.
+- Refunds of top-up orders (and of plan orders that were paid into the wallet) and balances forfeited on account deletion are not revenue; the overview lists them as `topup_refunds_micro` and `forfeited_micro`. Failed refunds count for nothing. Paid orders (`paid_orders`, `topup_micro`) count by payment time, orders refunded since included.
 - Gross profit = revenue − known upstream cost. Charges at the fallback rate, per-call charges without usage and estimated charges have unknown upstream cost and are counted separately.
-- Detail export: `GET /admin/commercial/manage/reports/export?from=...&to=...` (CSV); its column totals match the overview.
+- Detail export: `GET /admin/commercial/manage/reports/export?from=...&to=...` (CSV), one row per usage charge, plan sale, order refund and forfeited balance, with `topup_refund_usd` and `forfeited_usd` as the last two columns; its column totals match the overview.
 
 ### Plans
 - Plans run for a number of days: `period_days` (formerly `duration_days`), with a period quota `period_quota_micro` (formerly `monthly_quota_micro`), a daily quota `daily_quota_micro` reset at midnight in `quota_timezone`, and optionally `allowed_models`.
@@ -234,6 +236,7 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 - 订单状态：`pending`、`paid`、`expired`、`cancelled`、`failed`（Stripe 异步付款失败）、`partially_refunded`、`refunded`。
 - 买家或 Owner 可以取消未付订单（`POST /admin/commercial/orders/<订单号>/cancel`）：先向渠道关单，渠道已收款时改为入账。
 - 新账号限额：注册不满 `new_account_days`（默认 7）天的账号，单笔订单不能超过 `new_account_max_topup_micro`（默认 $200），超出时返回 400 `topup_limit_new_account`。只限单笔、不累计，充值和套餐订单都算；设为 `0` 关闭。
+- 已注销账号的订单到账后照常入账到该账号的钱包，并告警 `payment_for_closed_account`，由 Owner 退款。
 - 排查：支付事件 `GET /admin/commercial/manage/payment-events?order_no=<订单号>`；立即查单 `POST /admin/commercial/manage/orders/<订单号>/sync`。渠道已到账但回调和查单都失败时，Owner 可以凭渠道流水号人工入账：`POST /admin/commercial/manage/orders/<订单号>/mark-paid`，请求体 `{"provider_trade_no":"...","note":"..."}`。人工入账不核对金额，由 Owner 担保；同一流水号不能入账两次。
 
 ### 退款
@@ -249,16 +252,18 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 - 每个用户有自己的邀请码，被邀请人注册时填写（`/sign-up?ref=<邀请码>`）。被邀请人的订单付款后，邀请人按比例（`invite_rebate_percent`，最多 50%）或固定金额（`invite_rebate_fixed_micro_usd`）获得返佣，由 `invite_rebate_enabled` 和 `invite_rebate_mode` 控制。
 - 默认只返被邀请人的第一笔已付订单（`rebate_first_order_only`）。`rebate_max_per_invitee_micro` 限制每个被邀请人带来的累计返佣，`rebate_fixed_cap_micro` 限制固定返佣的单笔金额，`0` 表示不限。
 - 订单退款时按比例扣回返佣；邀请人余额不够时只扣到 0，差额不再追扣。
+- 邀请人已注销或被停用时不返佣，原因写入日志。
 - 邀请人看到的被邀请人邮箱是打码的，只有系统 Owner 看到完整邮箱。
 
 ### 兑换码
-- Owner 批量生成（`POST /admin/commercial/manage/redeem-codes/batch`），用户在钱包页兑换（`POST /admin/commercial/redeem`）。每个码有使用次数上限，同一用户对同一个码只能兑换一次。
+- Owner 批量生成（`POST /admin/commercial/manage/redeem-codes/batch`），用户在钱包页兑换（`POST /admin/commercial/redeem`）。每个码有使用次数上限，同一用户对同一个码只能兑换一次。有效期 `expires_in_days` 最多 3650 天，超出返回 400。
 
 ### Orders
 - Top-up and plan orders must be paid within 30 minutes of being placed. Expired, cancelled and failed orders are still credited when the provider later confirms the money: EasyPay cannot close orders, and an Alipay cashier nobody opened can be paid until it times out.
 - Order states: `pending`, `paid`, `expired`, `cancelled`, `failed` (a Stripe asynchronous payment failed), `partially_refunded` and `refunded`.
 - The buyer or the Owner can cancel an unpaid order (`POST /admin/commercial/orders/<order no>/cancel`): the order is closed at the provider first, and credited instead if the provider has taken the money.
 - New-account limit: accounts younger than `new_account_days` (default 7) days cannot pay more than `new_account_max_topup_micro` (default $200) per order and get 400 `topup_limit_new_account` beyond it. It limits single orders, top-ups and plans alike, not their sum; `0` turns it off.
+- An order of a deleted account that gets paid is still credited to that account's wallet and raises `payment_for_closed_account`, for the Owner to refund.
 - Troubleshooting: payment events at `GET /admin/commercial/manage/payment-events?order_no=<order no>`; query at once with `POST /admin/commercial/manage/orders/<order no>/sync`. When the provider has the money but neither callbacks nor queries got it credited, the Owner can credit the order by hand with the provider's transaction number: `POST /admin/commercial/manage/orders/<order no>/mark-paid` with `{"provider_trade_no":"...","note":"..."}`. The amount is not checked, so the Owner vouches for it; one transaction number cannot be credited twice.
 
 ### Refunds
@@ -274,10 +279,11 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 - Every user has an invite code, which invitees enter at sign-up (`/sign-up?ref=<code>`). When an invitee's order is paid, the inviter earns a rebate, either a percentage (`invite_rebate_percent`, at most 50%) or a fixed amount (`invite_rebate_fixed_micro_usd`), as set by `invite_rebate_enabled` and `invite_rebate_mode`.
 - By default only the invitee's first paid order earns a rebate (`rebate_first_order_only`). `rebate_max_per_invitee_micro` caps the lifetime rebates one invitee brings, and `rebate_fixed_cap_micro` caps a single fixed-mode rebate; `0` means no cap.
 - Refunds take back the matching share of the rebate; if the inviter's balance runs out, it is taken down to 0 and the rest is not pursued.
+- An inviter whose account is deleted or deactivated earns no rebate; the reason is logged.
 - Inviters see their invitees' email addresses masked; only the System Owner sees them in full.
 
 ### Redeem codes
-- The Owner creates them in batches (`POST /admin/commercial/manage/redeem-codes/batch`) and users redeem them on the wallet page (`POST /admin/commercial/redeem`). Each code has a use limit, and a user can redeem a given code once.
+- The Owner creates them in batches (`POST /admin/commercial/manage/redeem-codes/batch`) and users redeem them on the wallet page (`POST /admin/commercial/redeem`). Each code has a use limit, and a user can redeem a given code once. `expires_in_days` is at most 3650; beyond it the answer is 400.
 
 ---
 
@@ -292,7 +298,7 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 ### 邮箱验证码与找回密码
 - 发信要先配置 SMTP：`smtp_host`、`smtp_port`、`smtp_username`、`smtp_password`、`smtp_from`、`smtp_tls_mode`（`starttls`、`tls` 或 `none`），只支持 AUTH PLAIN；用 `POST /admin/commercial/manage/smtp/test` 测试。
 - 打开 `email_verification_required` 后，注册前要先用 `POST /commercial/public/email-code`（`purpose` 为 `register`）获取验证码。
-- 找回密码：用 `purpose` 为 `reset_password` 获取验证码，再调用 `POST /commercial/auth/reset-password`；成功后该用户所有会话失效。
+- 找回密码：用 `purpose` 为 `reset_password` 获取验证码，再调用 `POST /commercial/auth/reset-password`；成功后该用户所有会话失效。没有配置 SMTP 时，申请验证码和找回密码都返回 503 `email_not_configured`。
 - 注册页目前不提交验证码，控制台的「忘记密码」页也不会发出请求：打开 `email_verification_required` 后网页注册会返回 400，找回密码只能通过接口完成。
 - 验证码 10 分钟有效，最多试 5 次；同一邮箱 60 秒 1 次、每小时 5 次，同一 IP 每小时 20 次。接口对存在和不存在的邮箱回答相同；已注册的邮箱申请注册验证码时会收到「你已有账号」提醒。
 
@@ -305,8 +311,8 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 - 本人修改密码时保留当前会话，其他会话失效；管理员修改他人密码时该用户所有会话失效。
 
 ### 数据导出与注销
-- 用户可导出自己的数据：`GET /admin/commercial/account/export`（JSON，用量按月份和模型汇总，不含 API Key 和上游成本），每人每小时 5 次。
-- 注销：`POST /admin/commercial/account/delete`，请求体 `{"password":"...","confirm_forfeit":false}`。还有余额或有效套餐时返回 409 `balance_remaining`，确认放弃（`confirm_forfeit: true`）后才注销。注销会结清钱包、归档 API Key、匿名化并停用账号、吊销全部会话；财务记录按用户 ID 保留。系统 Owner 和只用 SSO 登录、没有密码的账号不能自助注销。
+- 用户可导出自己的数据：`GET /admin/commercial/account/export`（JSON：用量按月份和模型汇总，按次和估算扣费逐条列出，另含退款、两步验证状态和每日消费上限；不含 API Key 明文、两步验证密钥、恢复码和上游成本），每人每小时 5 次。
+- 注销：`POST /admin/commercial/account/delete`，请求体 `{"password":"...","confirm_forfeit":false}`。还有余额或有效套餐时返回 409 `balance_remaining`，确认放弃（`confirm_forfeit: true`）后才注销。注销会结清钱包、归档 API Key、匿名化并停用账号、吊销全部会话、删除两步验证；财务记录按用户 ID 保留。系统 Owner 和只用 SSO 登录、没有密码的账号不能自助注销。
 
 ### 法律文档
 - 服务条款 `terms`、隐私政策 `privacy`、退款政策 `refund`、可接受使用政策 `acceptable_use` 各有中英文。Owner 用 `PUT /admin/commercial/manage/legal-docs/<slug>/<zh|en>`（`{"title":"...","body_markdown":"..."}`）编辑，每次保存生成新版本，旧版本保留。公开读取：`GET /commercial/public/legal/<slug>?locale=zh|en`。
@@ -326,6 +332,7 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 
 ### 租户可见范围
 - 只有项目角色的用户不再获得系统级权限：看不到上游成本（GraphQL 中成本字段返回 null 或 0）、全站看板和渠道详情。持有系统级 `read_channels` 或 `read_dashboard` 的用户不受影响。
+- 这类用户也不能给 API Key 或 Key 配置模板设置成本配额（返回 403）；成本配额超限的报错不带金额。请求的执行记录按所属请求的读取权限过滤，渠道探测数据需要 `read_channels`。
 
 ### Sign-up
 - `registration_mode` is `open` (the default), `invite_only` (a valid invite code is required) or `closed`. With `allow_self_registration: false` or the commercial module off, sign-up is closed whatever the mode says.
@@ -336,7 +343,7 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 ### Email codes and password reset
 - Email needs SMTP: `smtp_host`, `smtp_port`, `smtp_username`, `smtp_password`, `smtp_from` and `smtp_tls_mode` (`starttls`, `tls` or `none`); only AUTH PLAIN is supported. Test it with `POST /admin/commercial/manage/smtp/test`.
 - With `email_verification_required` on, sign-up first needs a code from `POST /commercial/public/email-code` (`purpose` `register`).
-- Password reset: request a code with `purpose` `reset_password`, then call `POST /commercial/auth/reset-password`; on success every session of that user ends.
+- Password reset: request a code with `purpose` `reset_password`, then call `POST /commercial/auth/reset-password`; on success every session of that user ends. Without SMTP, both the code request and the reset answer 503 `email_not_configured`.
 - The sign-up page does not send a code yet, and the console's "forgot password" page sends no request: with `email_verification_required` on, web sign-up answers 400, and passwords can be reset through the endpoints only.
 - Codes are valid for 10 minutes and allow 5 attempts; an address can request one every 60 seconds and 5 per hour, an IP 20 per hour. The endpoint answers the same for known and unknown addresses; a registered address that asks for a sign-up code gets an "you already have an account" email instead.
 
@@ -349,8 +356,8 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 - Changing your own password keeps the current session and ends the others; an administrator changing someone else's password ends all of that user's sessions.
 
 ### Data export and account deletion
-- Users can export their data: `GET /admin/commercial/account/export` (JSON, usage summed by month and model, without API keys or upstream cost), 5 times per hour.
-- Deletion: `POST /admin/commercial/account/delete` with `{"password":"...","confirm_forfeit":false}`. With a balance or an active plan left the answer is 409 `balance_remaining`, and the account is deleted only once the user gives them up (`confirm_forfeit: true`). Deletion settles the wallet, archives the API keys, anonymizes and disables the account and revokes every session; financial records stay, linked by user ID. The System Owner and SSO-only accounts without a password cannot delete themselves.
+- Users can export their data: `GET /admin/commercial/account/export` (JSON: usage summed by month and model, per-call and estimated charges one by one, refunds, the two-factor status and the daily spend cap; without API key values, the two-factor secret, recovery codes or upstream cost), 5 times per hour.
+- Deletion: `POST /admin/commercial/account/delete` with `{"password":"...","confirm_forfeit":false}`. With a balance or an active plan left the answer is 409 `balance_remaining`, and the account is deleted only once the user gives them up (`confirm_forfeit: true`). Deletion settles the wallet, archives the API keys, anonymizes and disables the account, revokes every session and deletes the two-factor settings; financial records stay, linked by user ID. The System Owner and SSO-only accounts without a password cannot delete themselves.
 
 ### Legal documents
 - Terms of service `terms`, privacy policy `privacy`, refund policy `refund` and acceptable use policy `acceptable_use` each exist in Chinese and English. The Owner edits them with `PUT /admin/commercial/manage/legal-docs/<slug>/<zh|en>` (`{"title":"...","body_markdown":"..."}`); every save creates a new version and older ones are kept. Public reads: `GET /commercial/public/legal/<slug>?locale=zh|en`.
@@ -370,6 +377,7 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 
 ### What tenants can see
 - Users with project roles only no longer get system-level permissions: they cannot see upstream cost (cost fields in GraphQL return null or 0), the site-wide dashboards or channel details. Holders of the system-level `read_channels` or `read_dashboard` scope are not affected.
+- Such users cannot set cost quotas on API keys or key profile templates either (403), and a cost quota error carries no amounts. Request executions follow the read rules of their request, and channel probe data needs `read_channels`.
 
 ---
 
