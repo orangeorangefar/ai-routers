@@ -1,4 +1,4 @@
-// 职责: 定义 commercial_refunds 表与订单退款列的迁移，以及退款的落账事务：发起时扣钱包、按比例回滚返佣、累计订单已退金额，渠道确认后收回套餐，渠道拒绝时整笔撤销。
+// 职责: 定义 commercial_refunds 表与订单退款列的迁移（含旧套餐订单 subscription_id 的回填），以及退款的落账事务：发起时扣钱包、按比例回滚返佣、累计订单已退金额，渠道确认后收回套餐，渠道拒绝时整笔撤销。
 // 关联文件:
 //   internal/commercial/service_refunds.go
 //   internal/commercial/store_orders.go
@@ -27,6 +27,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -129,6 +131,47 @@ func migrateOrderRefunds(ctx context.Context, tx *sql.Tx, d dialect) error {
 		return err
 	}
 	return addColumnIfNotExists(ctx, tx, d, "commercial_orders", "subscription_id", map[dialect]string{anyDialect: "BIGINT NULL"})
+}
+
+// planPurchaseSubNote finds the subscription a plan order started in the note of its plan_purchase ledger entry.
+var planPurchaseSubNote = regexp.MustCompile(`\(sub #(\d+)\)`)
+
+// migratePlanOrderSubscriptions records the subscription on plan orders settled before orders kept it, as the note of
+// their plan_purchase ledger entry names it, so a full refund takes their plan back and a prorated cancellation sees
+// the refund. Orders whose payment went to the wallet have a top-up entry instead and keep none.
+func migratePlanOrderSubscriptions(ctx context.Context, tx *sql.Tx, d dialect) error {
+	rows, err := tx.QueryContext(ctx, d.rebind(`
+		SELECT o.order_no, l.note FROM commercial_orders o
+		JOIN commercial_ledger_entries l ON l.ref_id = o.order_no AND l.user_id = o.user_id AND l.entry_type = ?
+		WHERE o.order_type = ? AND o.subscription_id IS NULL`), LedgerTypePlanPurchase, OrderTypePlan)
+	if err != nil {
+		return err
+	}
+	subs := map[string]int64{}
+	for rows.Next() {
+		var orderNo, note string
+		if err := rows.Scan(&orderNo, &note); err != nil {
+			return errors.Join(err, rows.Close())
+		}
+		if m := planPurchaseSubNote.FindStringSubmatch(note); m != nil {
+			if id, err := strconv.ParseInt(m[1], 10, 64); err == nil {
+				subs[orderNo] = id
+			}
+		}
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	for orderNo, subID := range subs {
+		if _, err := tx.ExecContext(ctx, d.rebind(`
+			UPDATE commercial_orders SET subscription_id = ?
+			WHERE order_no = ? AND subscription_id IS NULL
+			  AND user_id = (SELECT s.user_id FROM commercial_user_subscriptions s WHERE s.id = ?)
+		`), subID, orderNo, subID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 const refundColumns = `id, order_no, refund_no, provider, amount_micro, amount_cny_cents, amount_usd_cents, status,

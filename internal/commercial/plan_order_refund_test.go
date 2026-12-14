@@ -152,3 +152,31 @@ func TestPlanOrderRefund_TakesBackOnlyWhatTheOrderBought(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, gone)
 }
+
+func TestPlanOrderRefund_OrdersSettledBeforeTheyKeptTheirPlanGetIt(t *testing.T) {
+	ctx := context.Background()
+	store := newTestStore(t)
+	plan, err := store.CreatePlan(ctx, Plan{Slug: "mg-l", NameZh: "L", NameEn: "L", PriceMicro: 10_000_000, DurationDays: 30, Enabled: true})
+	require.NoError(t, err)
+	old := paidTestOrder(t, store, nil, Order{
+		OrderNo: "ORD-MG-L1", UserID: 61, OrderType: OrderTypePlan, PlanID: &plan.ID, Provider: "sandbox",
+		AmountMicro: plan.PriceMicro, PayAmountCNYCent: 7200, Currency: "CNY",
+	})
+	_, err = store.db.ExecContext(ctx, `UPDATE commercial_orders SET subscription_id = NULL`) // as an older release left it
+	require.NoError(t, err)
+	for range 2 { // re-entrant
+		tx, err := store.db.BeginTx(ctx, nil)
+		require.NoError(t, err)
+		require.NoError(t, migratePlanOrderSubscriptions(ctx, tx, store.dialect))
+		require.NoError(t, tx.Commit())
+	}
+
+	got, err := store.GetOrderByNo(ctx, old.OrderNo)
+	require.NoError(t, err)
+	require.Equal(t, old.SubscriptionID, got.SubscriptionID)
+	_, _, err = store.BeginRefund(ctx, refundStart{OrderNo: old.OrderNo, RefundNo: "RF-L1", Reason: "test", Offline: true})
+	require.NoError(t, err)
+	gone, err := store.GetActiveSubscription(ctx, 61, nil)
+	require.NoError(t, err)
+	require.Nil(t, gone, "the full refund takes the plan back")
+}
