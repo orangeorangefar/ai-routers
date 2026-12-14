@@ -1,5 +1,6 @@
 // 职责: 测试余额见底：结算可以把钱包扣成负数并发 wallet_negative 告警，余额 ≤ 0 时准入拦住新请求，
-//   钱包欠费时套餐额度再多也返回 wallet_in_debt，长连接在下一轮结算时断开。
+//   钱包欠费时套餐额度再多也返回 wallet_in_debt，长连接在下一轮结算时断开；
+//   准入读完余额、预扣之前另一请求结算时，按重读的余额核对。
 // 关联文件:
 //   internal/commercial/billing.go
 //   internal/commercial/store_settlement.go
@@ -12,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -114,6 +116,62 @@ func TestAdmission_WalletInDebtBlocksPlanUsers(t *testing.T) {
 	require.Equal(t, http.StatusPaymentRequired, w.Code, "the plan still has quota, but the debt is paid off first")
 	require.Equal(t, "wallet_in_debt", gjson.Get(w.Body.String(), "error.code").String())
 	require.Equal(t, "insufficient_quota", gjson.Get(w.Body.String(), "error.type").String())
+}
+
+// settleBeforeReserve runs settle, once, before the next reservation: a request of the user settling and letting go of
+// its reservation after admission read the funds of another, before that one reserves.
+type settleBeforeReserve struct {
+	*MemoryReservationStore
+	settle func()
+}
+
+func (s *settleBeforeReserve) ReserveCapped(ctx context.Context, userID int, requestID string, reserveMicro, availableMicro int64, maxInflight int, ttl time.Duration) (bool, int64, error) {
+	if settle := s.settle; settle != nil {
+		s.settle = nil
+		settle()
+	}
+	return s.MemoryReservationStore.ReserveCapped(ctx, userID, requestID, reserveMicro, availableMicro, maxInflight, ttl)
+}
+
+func TestAdmission_ChecksAgainstWhatARequestSettlingMeanwhileLeft(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ctx := context.Background()
+	store := newTestStore(t)
+	reservations := &settleBeforeReserve{MemoryReservationStore: NewMemoryReservationStore()}
+	svc := NewService(DefaultConfig(), store, reservations, nil, nil, nil, nil, "")
+	useSystemCurrency(svc, "USD")
+	updateSettings(t, svc, func(rs *RuntimeSettings) { rs.MinReserveMicroUSD = 900_000 })
+	router := gin.New()
+	router.POST("/v1/chat/completions", asUser(84), BillingMiddleware(svc), func(c *gin.Context) { c.Status(http.StatusOK) })
+	// Request "a" holds $0.90 when the next request reads the funds, then settles at balanceAfter before it reserves.
+	serveWhileSettling := func(balance, balanceAfter int64) *httptest.ResponseRecorder {
+		setBalance(t, store, 84, balance)
+		ok, _, err := reservations.ReserveCapped(ctx, 84, "a", 900_000, balance, 0, time.Minute)
+		require.NoError(t, err)
+		require.True(t, ok)
+		reservations.settle = func() {
+			setBalance(t, store, 84, balanceAfter)
+			require.NoError(t, reservations.Release(ctx, 84, "a"))
+		}
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, chatRequest(`{"model":"m"}`))
+		active, err := reservations.ActiveSum(ctx, 84)
+		require.NoError(t, err)
+		require.Zero(t, active, "nothing is left reserved")
+		return w
+	}
+	_, err := store.EnsureWallet(ctx, 84, 0, nil)
+	require.NoError(t, err)
+
+	w := serveWhileSettling(1_000_000, 100_000)
+	require.Equal(t, http.StatusPaymentRequired, w.Code, "$0.10 is left, not the $1 read before the settlement")
+	require.Equal(t, "insufficient_balance", gjson.Get(w.Body.String(), "error.code").String())
+
+	w = serveWhileSettling(1_000_000, -50_000)
+	require.Equal(t, http.StatusPaymentRequired, w.Code)
+	require.Equal(t, "wallet_in_debt", gjson.Get(w.Body.String(), "error.code").String(), "the settlement overdrew the wallet")
+
+	require.Equal(t, http.StatusOK, serveWhileSettling(2_000_000, 1_100_000).Code, "what is left still covers the request")
 }
 
 func TestRealtimeSessionEndsOnceTheWalletIsInDebt(t *testing.T) {

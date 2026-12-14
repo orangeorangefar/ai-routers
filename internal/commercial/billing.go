@@ -13,6 +13,7 @@
 //   2xx 结束却没有用量结算的请求按估算记待扣（billing_estimate.go），准入时可用额度要减去待扣估算。
 //   准入顺序：识别计费用户 → Owner 豁免 → 付款人已停用则 403 account_disabled → 读一次请求体 → 内容审核（moderation.go，被拦的请求不计 RPM、不预扣）
 //   → default_rpm_per_user 限流 → 钱包为负（欠费）则 402 wallet_in_debt，套餐额度再多也不放行 → 预扣；
+//   余额在预扣之前读取：读之前已在途的请求可能在这期间结算并释放预扣，预扣后剩余空间不足以覆盖它们时，要重读余额再核对一次。
 //   每日消费上限（billing_limits.go）的余量约束预扣，超限返回 429；余额与套餐额度不够返回 402。
 //   无论请求正常完成、上游失败还是流式中断，defer 与结算钩子通过 atomic.Bool 并发安全、幂等地释放预扣槽位。
 //   准入依赖（设置、计费用户、钱包、取价、预扣存储）出错一律 503，不放行未计量的请求；结算时查不到付款人只告警，不猜。
@@ -24,6 +25,8 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -328,52 +331,27 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 			return
 		}
 
-		// Ensure wallet exists (fail closed on DB errors to prevent unmetered traffic).
-		wallet, err := svc.Store().EnsureWallet(ctx, userID, 0, nil)
-		if err != nil {
-			log.Error(ctx, "commercial billing ensure wallet failed; failing closed", log.Cause(err))
-			abortBillingUnavailable(c)
-			return
-		}
-		// A debt is paid off before anything else runs, plan quota left or not; a plan with the wallet at 0 runs.
-		if wallet.BalanceMicro < 0 {
-			abortBilling(c, http.StatusPaymentRequired, "insufficient_quota", "wallet_in_debt",
-				"This account's wallet balance is negative (in debt). Please top up to clear the debt before sending more requests.")
-			return
-		}
-
 		if breq.model != "" {
 			// Price and check the plan whitelist against what the gateway routes: the API key's model mapping applied.
 			breq.model = orchestrator.NewModelMapper().MapModel(ctx, apiKey, breq.model)
 		}
 
-		// A plan pays only for models its whitelist covers; a whitelist does not cover an unknown model.
-		sub, err := svc.Store().GetActiveSubscription(ctx, userID, quotaLocation(rs))
+		// What the user has in flight before the funds are read; see the second look after the reservation.
+		inflightBefore, err := svc.Reservations().ActiveSum(ctx, userID)
 		if err != nil {
-			log.Warn(ctx, "commercial billing load subscription failed", log.Cause(err))
+			inflightBefore = math.MaxInt64 // not knowing means looking again; reserving fails closed if the store is down
 		}
-		subRemain := SubscriptionRemainingMicro(sub)
-		if sub != nil && !PlanAllowsModel(sub.AllowedModels, breq.model) {
-			subRemain = 0
-		}
-		if !isPerCallEndpoint(c.Request) {
-			subRemain = sub.retailCovered(subRemain, multiplierPPM(rs)) // token prices follow the sell multiplier
-		}
-		// Estimates waiting for their grace period hold their amount like in-flight reservations, and count
-		// toward today's spend with what was charged.
 		now := time.Now()
-		usage, err := svc.Store().dailyUsage(ctx, userID, quotaDay(rs, now))
+		funds, err := svc.admissionFunds(ctx, rs, userID, breq.model, isPerCallEndpoint(c.Request), now)
 		if err != nil {
-			log.Error(ctx, "commercial billing load daily usage failed; failing closed", log.Cause(err))
+			log.Error(ctx, "commercial billing read the funds failed; failing closed", log.Cause(err))
 			abortBillingUnavailable(c)
 			return
 		}
-		effectiveAvailable := wallet.BalanceMicro + subRemain - usage.pendingMicro
-		// A daily spend cap bounds what in-flight requests may reserve, as the balance does.
-		capLeft := usage.capMicro(rs) - usage.spentMicro - usage.pendingMicro
-		capBinds := usage.capMicro(rs) > 0 && capLeft < effectiveAvailable
-		if capBinds {
-			effectiveAvailable = capLeft
+		// A debt is paid off before anything else runs, plan quota left or not; a plan with the wallet at 0 runs.
+		if funds.balanceMicro < 0 {
+			abortWalletInDebt(c)
+			return
 		}
 
 		// Endpoints without reliable token usage reserve and charge their per-call price; the rest quote by tokens.
@@ -414,7 +392,7 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 		}
 
 		reqID := uuid.NewString()
-		allowed, activeInflight, err := svc.Reservations().ReserveCapped(ctx, userID, reqID, reserveMicro, effectiveAvailable, rs.maxInflightOrDefault(), ttl)
+		allowed, activeInflight, err := svc.Reservations().ReserveCapped(ctx, userID, reqID, reserveMicro, funds.availableMicro, rs.maxInflightOrDefault(), ttl)
 		if errors.Is(err, ErrTooManyInflight) {
 			c.Header("Retry-After", "1")
 			abortBilling(c, http.StatusTooManyRequests, "rate_limit_error", "too_many_inflight",
@@ -428,8 +406,27 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 			abortBillingUnavailable(c)
 			return
 		}
-		if !allowed && capBinds {
-			if capLeft <= 0 {
+		// A request of the user that settled while the funds were read has let go of its reservation, yet its charge
+		// may be missing from them. Only what was in flight before can have settled: unless the room left covers all
+		// of it, look again now that this request holds its reservation.
+		if allowed && funds.availableMicro-activeInflight-reserveMicro < inflightBefore {
+			funds, err = svc.admissionFunds(ctx, rs, userID, breq.model, isPerCallEndpoint(c.Request), now)
+			if err != nil || funds.balanceMicro < 0 || funds.availableMicro-activeInflight < reserveMicro {
+				_ = svc.Reservations().Release(ctx, userID, reqID)
+				allowed = false
+			}
+			switch {
+			case err != nil:
+				log.Error(ctx, "commercial billing read the funds failed; failing closed", log.Cause(err))
+				abortBillingUnavailable(c)
+				return
+			case funds.balanceMicro < 0:
+				abortWalletInDebt(c)
+				return
+			}
+		}
+		if !allowed && funds.capBinds {
+			if funds.capLeftMicro <= 0 {
 				c.Header("Retry-After", strconv.Itoa(max(int(untilNextQuotaDay(rs, now).Seconds()), 1)))
 			}
 			abortBilling(c, http.StatusTooManyRequests, "insufficient_quota", "daily_spend_cap_exceeded",
@@ -439,8 +436,8 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 		if !allowed {
 			log.Info(ctx, "commercial request rejected due to insufficient balance",
 				log.Int("user_id", userID),
-				log.Int64("balance_micro", wallet.BalanceMicro),
-				log.Int64("sub_remain_micro", subRemain),
+				log.Int64("balance_micro", funds.balanceMicro),
+				log.Int64("sub_remain_micro", funds.subRemainMicro),
 				log.Int64("inflight_micro", activeInflight),
 				log.Int64("reserve_micro", reserveMicro),
 			)
@@ -497,6 +494,52 @@ func (s *Service) releaseReservation(state *inflightBillingState) {
 	if err := s.reservations.Release(ctx, state.userID, state.requestID); err != nil {
 		log.Warn(ctx, "commercial release inflight reservation failed", log.Cause(err))
 	}
+}
+
+// admissionFunds is what a request may reserve against: the wallet and the plan quota, less the estimates waiting
+// to be charged, bounded by what the daily spend cap leaves.
+type admissionFunds struct {
+	balanceMicro, subRemainMicro, availableMicro, capLeftMicro int64
+	capBinds                                                   bool
+}
+
+// admissionFunds reads the funds of userID for a request of model; the wallet is created if missing.
+func (s *Service) admissionFunds(ctx context.Context, rs *RuntimeSettings, userID int, model string, perCall bool, now time.Time) (admissionFunds, error) {
+	wallet, err := s.store.EnsureWallet(ctx, userID, 0, nil)
+	if err != nil {
+		return admissionFunds{}, fmt.Errorf("ensure wallet: %w", err)
+	}
+	// A plan pays only for models its whitelist covers; a whitelist does not cover an unknown model.
+	sub, err := s.store.GetActiveSubscription(ctx, userID, quotaLocation(rs))
+	if err != nil {
+		log.Warn(ctx, "commercial billing load subscription failed", log.Cause(err))
+	}
+	subRemain := SubscriptionRemainingMicro(sub)
+	if sub != nil && !PlanAllowsModel(sub.AllowedModels, model) {
+		subRemain = 0
+	}
+	if !perCall {
+		subRemain = sub.retailCovered(subRemain, multiplierPPM(rs)) // token prices follow the sell multiplier
+	}
+	// Estimates waiting for their grace period hold their amount like in-flight reservations, and count
+	// toward today's spend with what was charged.
+	usage, err := s.store.dailyUsage(ctx, userID, quotaDay(rs, now))
+	if err != nil {
+		return admissionFunds{}, fmt.Errorf("load daily usage: %w", err)
+	}
+	f := admissionFunds{balanceMicro: wallet.BalanceMicro, subRemainMicro: subRemain}
+	f.availableMicro = wallet.BalanceMicro + subRemain - usage.pendingMicro
+	// A daily spend cap bounds what in-flight requests may reserve, as the balance does.
+	f.capLeftMicro = usage.capMicro(rs) - usage.spentMicro - usage.pendingMicro
+	if f.capBinds = usage.capMicro(rs) > 0 && f.capLeftMicro < f.availableMicro; f.capBinds {
+		f.availableMicro = f.capLeftMicro
+	}
+	return f, nil
+}
+
+func abortWalletInDebt(c *gin.Context) {
+	abortBilling(c, http.StatusPaymentRequired, "insufficient_quota", "wallet_in_debt",
+		"This account's wallet balance is negative (in debt). Please top up to clear the debt before sending more requests.")
 }
 
 func abortBilling(c *gin.Context, status int, errType, code, message string) {
