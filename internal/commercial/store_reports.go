@@ -8,8 +8,11 @@
 // 遵循的 Rules:
 //   .agents/rules/database-indexes.md
 // 注意事项:
-//   收入只算现金：钱包实付的用量（结算与仍有效的按次/估算扣费）加套餐销售（购买与续费的实付减按比例退款，记在购买当天）；
-//   套餐额度支付的用量不再按零售价计入收入。毛利 = 收入 - 已知上游成本；兜底价、无用量的按次扣费与估算的上游成本未知，单独计数。
+//   收入只算现金：钱包实付的用量（结算与仍有效的按次/估算扣费）加套餐销售；套餐额度支付的用量不再按零售价计入收入。
+//   套餐销售 = 购买与续费的实付（记在购买当天）减退款：按比例退回钱包的和开通了套餐的订单经渠道退的（wallet_deducted_micro = 0），都记在退款当天。
+//   退回钱包额度的订单退款（充值，以及付款时转入钱包的套餐订单）不是收入，单列 topup_refunds；注销放弃的余额单列 forfeited，也不是收入。
+//   失败的退款已经撤销，不计；已付订单数和金额按付款时间计，之后退款的订单仍算。
+//   毛利 = 收入 - 已知上游成本；兜底价、无用量的按次扣费与估算的上游成本未知，单独计数。
 //   按日分桶在 Go 里算出各天零点的 UTC 时刻，SQL 只做时刻比较（二分 CASE），不用方言日期函数，也不依赖数据库会话时区。
 
 package commercial
@@ -160,10 +163,20 @@ func (s *Store) GetProfitOverview(ctx context.Context, r reportRange) (*ProfitOv
 				f.EstimatedCharges += v[5]
 				f.EstimatedRetailMicro += v[6]
 			}},
-		{"commercial_ledger_entries", "created_at", fmt.Sprintf(`entry_type IN (%s, %s)`, lit(LedgerTypePlanPurchase), lit(LedgerTypePlanRefund)),
-			fmt.Sprintf(`COALESCE(SUM(CASE WHEN entry_type = %s THEN retail_charge_micro ELSE -delta_micro END), 0)`, lit(LedgerTypePlanPurchase)),
-			func(f *ReportFigures, v []int64) { f.PlanSalesMicro += v[0] }},
-		{"commercial_orders", "paid_at", fmt.Sprintf(`status = %s`, lit(OrderStatusPaid)), `COUNT(*), COALESCE(SUM(amount_micro), 0)`,
+		{"commercial_ledger_entries", "created_at",
+			fmt.Sprintf(`entry_type IN (%s, %s, %s)`, lit(LedgerTypePlanPurchase), lit(LedgerTypePlanRefund), lit(LedgerTypeAccountClosure)),
+			fmt.Sprintf(`COALESCE(SUM(CASE WHEN entry_type = %s THEN retail_charge_micro WHEN entry_type = %s THEN -delta_micro ELSE 0 END), 0),
+				COALESCE(SUM(CASE WHEN entry_type = %s THEN -delta_micro ELSE 0 END), 0)`,
+				lit(LedgerTypePlanPurchase), lit(LedgerTypePlanRefund), lit(LedgerTypeAccountClosure)),
+			func(f *ReportFigures, v []int64) { f.PlanSalesMicro += v[0]; f.ForfeitedMicro += v[1] }},
+		// A refund of an order that started a plan deducted no wallet: it takes back plan sales. The rest gave back
+		// credits bought, which were never revenue.
+		{"commercial_refunds", "created_at", fmt.Sprintf(`status <> %s`, lit(RefundStatusFailed)),
+			`COALESCE(SUM(CASE WHEN wallet_deducted_micro = 0 THEN amount_micro ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN wallet_deducted_micro = 0 THEN 0 ELSE amount_micro END), 0)`,
+			func(f *ReportFigures, v []int64) { f.PlanSalesMicro -= v[0]; f.TopupRefundsMicro += v[1] }},
+		{"commercial_orders", "paid_at", fmt.Sprintf(`status IN (%s, %s, %s)`, lit(OrderStatusPaid), lit(OrderStatusPartiallyRefunded), lit(OrderStatusRefunded)),
+			`COUNT(*), COALESCE(SUM(amount_micro), 0)`,
 			func(f *ReportFigures, v []int64) { f.PaidOrders += v[0]; f.TopupMicro += v[1] }},
 		{"commercial_rebates", "created_at", "", `COALESCE(SUM(rebate_amount_micro), 0)`,
 			func(f *ReportFigures, v []int64) { f.RebatesMicro += v[0] }},

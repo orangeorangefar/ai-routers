@@ -1,4 +1,5 @@
-// 职责: 测试运行时设置的密钥落库加密：库里是密文、读回是明文，旧明文下次保存后变密文，密钥错误时报错并告警。
+// 职责: 测试运行时设置的密钥落库加密：库里是密文、读回是明文，旧明文下次保存后变密文，密钥错误时报错并告警；
+//   告警 Webhook 地址也按密钥处理（读取打码、回存 *** 保留原值、发告警用明文），密钥字段都是值字段。
 // 关联文件:
 //   internal/commercial/service_settings.go
 //   internal/commercial/secretbox.go
@@ -10,6 +11,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -157,6 +159,62 @@ func TestSettingsUndecryptableSecretFailsAndAlerts(t *testing.T) {
 	require.Equal(t, "settings_decrypt_failed", msg.Kind)
 	require.Equal(t, "runtime_settings", msg.Key)
 	require.NotContains(t, msg.Payload["error"], "sk_")
+}
+
+// Chat webhooks carry their token in the URL: the console sees it masked, and saving the mask back keeps it.
+func TestAlertWebhookURLIsASecret(t *testing.T) {
+	ctx := context.Background()
+	srv, hits := newWebhookServer(t, func(int) int { return http.StatusOK })
+	store := newTestStore(t)
+	svc := newKeyedService(store, testSecretKey)
+	updateSettings(t, svc, func(rs *RuntimeSettings) { rs.AlertWebhookURL = srv.URL + "/hook?token=plain_value" })
+	require.NotContains(t, rawStoredSettings(t, store), "plain_value", "encrypted at rest")
+
+	router := ownerRouter(svc)
+	w := serveJSON(router, http.MethodGet, "/admin/commercial/manage/settings", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.NotContains(t, w.Body.String(), "plain_value")
+	var view map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &view))
+	require.Equal(t, secretMaskPlaceholder, view["alert_webhook_url"])
+
+	view["brand_name"] = "Renamed"
+	body, err := json.Marshal(view)
+	require.NoError(t, err)
+	w = serveJSON(router, http.MethodPut, "/admin/commercial/manage/settings", string(body))
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	got, err := newKeyedService(store, testSecretKey).GetSettings(ctx)
+	require.NoError(t, err)
+	require.Equal(t, srv.URL+"/hook?token=plain_value", got.AlertWebhookURL, "saving the mask back keeps the URL")
+	require.Equal(t, "Renamed", got.BrandName)
+
+	svc.Alerter().Notify(ctx, "settlement_failed", "settle_usage", map[string]any{"usage_log_id": 1})
+	var msg alertMessage
+	require.NoError(t, json.Unmarshal(waitHit(t, hits).body, &msg), "alerts go to the decrypted URL")
+	require.Equal(t, "settlement_failed", msg.Kind)
+
+	view["alert_webhook_url"] = ""
+	body, err = json.Marshal(view)
+	require.NoError(t, err)
+	w = serveJSON(router, http.MethodPut, "/admin/commercial/manage/settings", string(body))
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	got, err = svc.GetSettings(ctx)
+	require.NoError(t, err)
+	require.Empty(t, got.AlertWebhookURL, "an empty URL still switches alerts off")
+}
+
+// saveSettings encrypts a shallow copy: a secret held behind a pointer would come back encrypted to the caller,
+// whose settings the cache then serves.
+func TestSecretFieldsAreValueFields(t *testing.T) {
+	svc := newKeyedService(newTestStore(t), testSecretKey)
+	var rs RuntimeSettings
+	for i, f := range rs.secretFields() {
+		*f = fmt.Sprintf("secret-%d", i)
+	}
+	require.NoError(t, svc.saveSettings(context.Background(), &rs))
+	for i, f := range rs.secretFields() {
+		require.Equal(t, fmt.Sprintf("secret-%d", i), *f)
+	}
 }
 
 func TestUpdateSettingsRejectsCiphertextShapedSecret(t *testing.T) {

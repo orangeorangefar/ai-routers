@@ -8,6 +8,7 @@
 //   上限要读付款人之前的订单和返佣，必须在付款人钱包行已被本事务加锁之后读，同一付款人的并发核销才能看到彼此；
 //   CompleteOrderPaid 为此在 PostgreSQL/MySQL 上用 READ COMMITTED 开事务。
 //   rebate_first_order_only 是指针：旧设置 JSON 和旧前端都不带这个键，nil 按默认 true 处理，不能把 nil 当 false。
+//   邀请人注销或被停用时不返佣：核销前由 Service.completeOrderPaid 查账户状态并记原因；事务内只按钱包的 CLOSED 邀请码兜住并发注销。
 
 package commercial
 
@@ -100,13 +101,13 @@ func (s *Store) payRebateTx(ctx context.Context, tx *sql.Tx, order *Order, rs *R
 	res, err := tx.ExecContext(ctx, s.rebind(`
 		UPDATE commercial_wallets
 		SET balance_micro = balance_micro + ?, total_bonus_micro = total_bonus_micro + ?, updated_at = ?
-		WHERE user_id = ?
-	`), rebate, rebate, now, inviterID)
+		WHERE user_id = ? AND invite_code NOT LIKE ?
+	`), rebate, rebate, now, inviterID, closedInviteCodePrefix+"%")
 	if err != nil {
 		return err
 	}
 	if n, err := res.RowsAffected(); err != nil || n == 0 {
-		return err // no wallet: the inviter's account is gone, nobody to pay
+		return err // no wallet, or the inviter deleted the account: nobody to pay
 	}
 	if _, err := tx.ExecContext(ctx, s.rebind(`
 		INSERT INTO commercial_rebates

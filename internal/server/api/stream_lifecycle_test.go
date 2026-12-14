@@ -177,6 +177,7 @@ func TestRawOpenAIChatStreamLifecyclePersistsAndWritesProtocolOutcomes(t *testin
 			var cancel context.CancelFunc
 			if tt.cancelBeforeEOF || tt.cancelAfter != "" {
 				streamCtx, cancel = context.WithCancel(baseCtx)
+				defer cancel()
 				if tt.cancelBeforeEOF {
 					cancel()
 				}

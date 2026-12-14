@@ -1,4 +1,5 @@
-// 职责: 测试用户数据导出（内容完整、不含 Key 值和成本价）与注销账号（密码确认、余额与套餐须确认放弃、钱包结清、Key 归档、匿名化、会话吊销、邮箱可重新注册、审计）。
+// 职责: 测试用户数据导出（内容完整、含按次与估算扣费、退款、两步验证状态和每日上限，不含 Key 值、成本价和两步验证密钥）
+//   与注销账号（密码确认、余额与套餐须确认放弃、钱包结清、Key 归档、匿名化、会话吊销、删除两步验证、邮箱可重新注册、审计）。
 // 关联文件:
 //   internal/commercial/account_data.go
 //   internal/commercial/sessions.go
@@ -15,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
 
 	"github.com/looplj/axonhub/internal/authz"
@@ -125,6 +127,79 @@ func TestExportAccountData(t *testing.T) {
 	}, got.UsageSummary, "the plan quota covers the first 1 USD of gpt-a")
 }
 
+// enableTestMFA turns two-factor authentication on for userID with secret and one recovery code hash.
+func enableTestMFA(t *testing.T, store *Store, userID int, secret, codeHash string) {
+	t.Helper()
+	ctx, now := context.Background(), time.Now().UTC()
+	saved, err := store.SaveUserMFASetup(ctx, userID, secret, now)
+	require.NoError(t, err)
+	require.True(t, saved)
+	enabled, err := store.EnableUserMFA(ctx, userID, secret, 1, []recoveryCode{{Hash: codeHash}}, now)
+	require.NoError(t, err)
+	require.True(t, enabled)
+}
+
+func TestExportAccountData_ChargesRefundsMFAAndDailyCap(t *testing.T) {
+	f := newAccountDataFixture(t)
+	ctx := context.Background()
+	u := f.user(t, "charged@example.com", false)
+	other := f.user(t, "other@example.com", false)
+	store := f.svc.store
+	fund(t, store, u.ID, 10_000_000)
+
+	_, _, err := store.ChargeRequest(ctx, RequestCharge{Key: "req:301", Kind: chargeKindPerCall, RequestID: 301, UserID: u.ID,
+		ModelID: "img", Units: 1, RetailChargeMicro: 70_000})
+	require.NoError(t, err)
+	id, _, err := store.InsertPendingEstimate(ctx, RequestCharge{Key: "req:302", RequestID: 302, UserID: u.ID, ModelID: "m",
+		RetailChargeMicro: 90_000}, time.Now())
+	require.NoError(t, err)
+	_, charged, err := store.ChargeDueEstimate(ctx, id, "", nil)
+	require.NoError(t, err)
+	require.True(t, charged)
+	_, _, err = store.InsertPendingEstimate(ctx, RequestCharge{Key: "req:303", RequestID: 303, UserID: u.ID, ModelID: "m",
+		RetailChargeMicro: 50_000}, time.Now().Add(time.Hour))
+	require.NoError(t, err) // not charged yet: not exported
+
+	for _, o := range []Order{
+		{OrderNo: "ORD-EXP-RF-1", UserID: u.ID, Provider: "sandbox", AmountMicro: 2_000_000, Currency: "USD"},
+		{OrderNo: "ORD-EXP-RF-2", UserID: other.ID, Provider: "sandbox", AmountMicro: 2_000_000, Currency: "USD"},
+	} {
+		ord := paidTestOrder(t, store, nil, o)
+		_, _, err = store.BeginRefund(ctx, refundStart{OrderNo: ord.OrderNo, RefundNo: "RF-" + ord.OrderNo, AmountMicro: 500_000,
+			Reason: "asked by the user", Offline: true, CreatedBy: 1})
+		require.NoError(t, err)
+	}
+	enableTestMFA(t, store, u.ID, "enc:v1:TOTPSECRETVALUE", "RECOVERYHASHVALUE")
+	require.NoError(t, store.SetDailySpendCap(ctx, u.ID, lo.ToPtr(int64(3_000_000))))
+
+	w := serveJSONValue(t, newContentRouter(f.svc, u), http.MethodGet, "/admin/commercial/account/export", nil)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.NotContains(t, w.Body.String(), "TOTPSECRETVALUE", "the second factor's secret is never exported")
+	require.NotContains(t, w.Body.String(), "RECOVERYHASHVALUE")
+	var got AccountExport
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &got))
+
+	require.Len(t, got.RequestCharges, 2)
+	require.Equal(t, chargeKindPerCall, got.RequestCharges[0].Type)
+	require.EqualValues(t, 301, got.RequestCharges[0].RequestID)
+	require.Equal(t, int64(70_000), got.RequestCharges[0].WalletPaidMicro)
+	require.Equal(t, "wallet", got.RequestCharges[0].PaidFrom)
+	require.Equal(t, chargeKindEstimate, got.RequestCharges[1].Type)
+	require.True(t, got.RequestCharges[1].Estimated)
+
+	require.Len(t, got.Refunds, 1, "only the refunds of the user's own orders")
+	require.Equal(t, "RF-ORD-EXP-RF-1", got.Refunds[0].RefundNo)
+	require.Equal(t, int64(500_000), got.Refunds[0].AmountMicro)
+	require.Equal(t, RefundStatusSucceeded, got.Refunds[0].Status)
+	require.NotContains(t, w.Body.String(), "rebate_reversed_micro")
+
+	require.True(t, got.MFA.Enabled)
+	require.Equal(t, 1, got.MFA.RecoveryCodesRemaining)
+	require.NotNil(t, got.DailySpendCap)
+	require.Equal(t, lo.ToPtr(int64(3_000_000)), got.DailySpendCap.DailySpendCapMicro)
+	require.Equal(t, int64(3_000_000), got.DailySpendCap.EffectiveDailySpendCapMicro)
+}
+
 func TestDeleteAccount(t *testing.T) {
 	f := newAccountDataFixture(t)
 	ctx := context.Background()
@@ -142,6 +217,8 @@ func TestDeleteAccount(t *testing.T) {
 	require.NoError(t, err)
 	_, err = f.svc.authService.AuthenticateAPIKey(ctx, userKey.Key)
 	require.NoError(t, err, "the key works and is now cached")
+	enableTestMFA(t, store, u.ID, "enc:v1:LEAVERSECRET", "LEAVERHASH")
+	enableTestMFA(t, store, other.ID, "enc:v1:STAYSSECRET", "STAYSHASH")
 
 	router := newContentRouter(f.svc, u)
 	deleteAccount := func(body map[string]any) (int, map[string]any) {
@@ -194,6 +271,11 @@ func TestDeleteAccount(t *testing.T) {
 		_, err := f.svc.authService.AuthenticateAPIKey(ctx, userKey.Key)
 		return err != nil
 	}, 5*time.Second, 10*time.Millisecond, "the cached key stops working")
+
+	_, err = store.GetUserMFA(ctx, u.ID)
+	require.ErrorIs(t, err, ErrNotFound, "the second factor's secret and recovery codes are deleted")
+	_, err = store.GetUserMFA(ctx, other.ID)
+	require.NoError(t, err)
 
 	revocations, err := store.ListSessionRevocations(ctx, time.Time{})
 	require.NoError(t, err)

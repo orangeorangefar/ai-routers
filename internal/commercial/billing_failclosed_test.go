@@ -1,4 +1,5 @@
-// 职责: 测试计费失败即拒绝：查询计费用户、Redis 预扣与注册限流出错时请求被拒绝（503）且不会漏过未计量的请求，结算时查不到付款人不会猜。
+// 职责: 测试计费失败即拒绝：查询计费用户、Redis 预扣与注册限流出错时请求被拒绝（503）且不会漏过未计量的请求，结算时查不到付款人不会猜；
+//   付款人账户已停用时它的 Key 返回 403 account_disabled。
 // 关联文件:
 //   internal/commercial/billing.go
 //   internal/commercial/service_users.go
@@ -20,12 +21,14 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 
 	"github.com/looplj/axonhub/internal/authz"
 	"github.com/looplj/axonhub/internal/contexts"
 	"github.com/looplj/axonhub/internal/ent"
 	"github.com/looplj/axonhub/internal/ent/apikey"
 	"github.com/looplj/axonhub/internal/ent/enttest"
+	"github.com/looplj/axonhub/internal/ent/user"
 )
 
 // ownerProjectFixture is a tenant's API key in a project owned by the system Owner: if the tenant cannot be
@@ -84,6 +87,43 @@ func TestResolveAPIKeyOwner_FailsInsteadOfFallingBackToProjectOwner(t *testing.T
 	fresh.ID = 9 // not cached
 	_, _, err = svc.ResolveAPIKeyOwner(ctx, &fresh, fresh.ProjectID)
 	require.Error(t, err, "a failed lookup must not fall back to the (exempt) project owner")
+}
+
+// Upstream API key auth checks the key and its project, not the account that created the key.
+func TestBillingMiddleware_RefusesDisabledAccountKeys(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	f := newOwnerProjectFixture(t)
+	store := newTestStore(t)
+	svc := NewService(DefaultConfig(), store, NewMemoryReservationStore(), f.db, nil, nil, nil, "")
+	useSystemCurrency(svc, "USD")
+	fund(t, store, f.tenant.ID, 100_000_000)
+	f.db.User.UpdateOneID(f.tenant.ID).SetStatus(user.StatusDeactivated).
+		ExecX(authz.WithTestBypass(ent.NewContext(context.Background(), f.db)))
+
+	serve := func(key *ent.APIKey) (*httptest.ResponseRecorder, bool) {
+		reached := false
+		router := gin.New()
+		router.POST("/v1/chat/completions", func(c *gin.Context) {
+			ctx := contexts.WithAPIKey(c.Request.Context(), key)
+			c.Request = c.Request.WithContext(contexts.WithProjectID(ctx, key.ProjectID))
+		}, BillingMiddleware(svc), func(c *gin.Context) {
+			reached = true
+			c.Status(http.StatusOK)
+		})
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, chatRequest(`{"model":"m"}`))
+		return w, reached
+	}
+
+	w, reached := serve(f.key)
+	require.Equal(t, http.StatusForbidden, w.Code, "money in the wallet does not matter")
+	require.Equal(t, "account_disabled", gjson.Get(w.Body.String(), "error.code").String())
+	require.False(t, reached)
+
+	ownerKey := &ent.APIKey{ID: 10, UserID: f.owner.ID, ProjectID: f.key.ProjectID, Type: apikey.TypeUser}
+	w, reached = serve(ownerKey)
+	require.Equal(t, http.StatusOK, w.Code, "the system Owner is still exempt from billing")
+	require.True(t, reached)
 }
 
 func TestBillingMiddleware_FailsClosed(t *testing.T) {

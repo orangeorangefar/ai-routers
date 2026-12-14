@@ -1,10 +1,11 @@
-// 职责: 为商业层查询 AxonHub 用户：批量补充邮箱、校验用户存在，以及带缓存地解析 API Key 的计费用户。
+// 职责: 为商业层查询 AxonHub 用户：批量补充邮箱、校验用户存在，以及带缓存地解析 API Key 的计费用户及其账户状态。
 // 关联文件:
 //   internal/commercial/billing.go
 //   internal/commercial/service_wallet.go
 //   internal/commercial/service_orders.go
 // 注意事项:
-//   ResolveAPIKeyOwner 按 APIKey ID 缓存 60 秒，满 10000 条时整表清空；Key 创建者不存在时回落到项目 Owner。
+//   resolveKeyPayer 按 APIKey ID 缓存 60 秒，满 10000 条时整表清空；Key 创建者不存在时回落到项目 Owner。
+//   缓存里带着付款人是否 activated：管理员停用账户后，它的 Key 最多再用 60 秒。
 //   查询出错时返回错误、不回落也不缓存：回落到属于系统 Owner 的项目会让请求被豁免计费。
 
 package commercial
@@ -23,9 +24,15 @@ import (
 )
 
 type cachedOwner struct {
-	userID    int
-	isOwner   bool
+	keyPayer
 	expiresAt time.Time
+}
+
+// keyPayer is who pays for the requests of an API key.
+type keyPayer struct {
+	userID  int
+	isOwner bool
+	active  bool // the account is activated; upstream API key auth does not check it
 }
 
 func (s *Service) lookupEmails(ctx context.Context, userIDs []int) map[int]string {
@@ -44,6 +51,24 @@ func (s *Service) lookupEmails(ctx context.Context, userIDs []int) map[int]strin
 		out[u.ID] = u.Email
 	}
 	return out
+}
+
+// accountActive reports whether userID's account is activated; a missing user row is not. Without an ent client
+// (standalone unit tests) every account is.
+func (s *Service) accountActive(ctx context.Context, userID int) (bool, error) {
+	if s.entClient == nil {
+		return true, nil
+	}
+	u, err := authz.RunWithSystemBypass(ctx, "commercial-account-status", func(bctx context.Context) (*ent.User, error) {
+		return s.entClient.User.Query().Where(user.IDEQ(userID)).Only(bctx)
+	})
+	if ent.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return u.Status == user.StatusActivated, nil
 }
 
 // UserExists reports whether targetUserID exists in the AxonHub users table.
@@ -69,40 +94,42 @@ func (s *Service) EnrichRebates(ctx context.Context, records []RebateRecord) []R
 	return records
 }
 
-// ResolveAPIKeyOwner resolves the billing user ID and owner flag for an API key or project,
-// using a short-lived bounded in-memory cache keyed by APIKey ID to keep the gateway hot path fast.
-// A key whose creator no longer exists bills the project owner; a failed lookup returns an error.
+// ResolveAPIKeyOwner resolves the billing user ID and owner flag for an API key or project (see resolveKeyPayer).
 func (s *Service) ResolveAPIKeyOwner(ctx context.Context, apiKey *ent.APIKey, projectID int) (userID int, isOwner bool, err error) {
+	p, err := s.resolveKeyPayer(ctx, apiKey, projectID)
+	return p.userID, p.isOwner, err
+}
+
+// resolveKeyPayer resolves who pays for an API key's requests, using a short-lived bounded in-memory cache keyed by
+// APIKey ID to keep the gateway hot path fast. A key whose creator no longer exists bills the project owner; a
+// failed lookup returns an error. Without an ent client (unit tests) the key's creator pays and is active.
+func (s *Service) resolveKeyPayer(ctx context.Context, apiKey *ent.APIKey, projectID int) (keyPayer, error) {
 	if s.entClient == nil {
 		if apiKey != nil {
-			return apiKey.UserID, false, nil
+			return keyPayer{userID: apiKey.UserID, active: true}, nil
 		}
-		return 0, false, nil
+		return keyPayer{}, nil
 	}
 
 	if apiKey != nil && apiKey.ID > 0 {
 		s.ownerCacheMu.RLock()
 		if entry, ok := s.ownerCache[apiKey.ID]; ok && time.Now().Before(entry.expiresAt) {
 			s.ownerCacheMu.RUnlock()
-			return entry.userID, entry.isOwner, nil
+			return entry.keyPayer, nil
 		}
 		s.ownerCacheMu.RUnlock()
 	}
 
-	cacheResult := func(uid int, owner bool) (int, bool, error) {
-		if apiKey != nil && apiKey.ID > 0 && uid > 0 {
+	cacheResult := func(p keyPayer) (keyPayer, error) {
+		if apiKey != nil && apiKey.ID > 0 && p.userID > 0 {
 			s.ownerCacheMu.Lock()
 			if len(s.ownerCache) >= 10000 {
 				s.ownerCache = make(map[int]cachedOwner)
 			}
-			s.ownerCache[apiKey.ID] = cachedOwner{
-				userID:    uid,
-				isOwner:   owner,
-				expiresAt: time.Now().Add(60 * time.Second),
-			}
+			s.ownerCache[apiKey.ID] = cachedOwner{keyPayer: p, expiresAt: time.Now().Add(60 * time.Second)}
 			s.ownerCacheMu.Unlock()
 		}
-		return uid, owner, nil
+		return p, nil
 	}
 
 	if apiKey != nil && apiKey.UserID > 0 {
@@ -110,10 +137,10 @@ func (s *Service) ResolveAPIKeyOwner(ctx context.Context, apiKey *ent.APIKey, pr
 			return s.entClient.User.Query().Where(user.IDEQ(apiKey.UserID)).Only(bctx)
 		})
 		if err == nil {
-			return cacheResult(u.ID, u.IsOwner)
+			return cacheResult(payerOf(u))
 		}
 		if !ent.IsNotFound(err) {
-			return 0, false, fmt.Errorf("resolve api key user %d: %w", apiKey.UserID, err)
+			return keyPayer{}, fmt.Errorf("resolve api key user %d: %w", apiKey.UserID, err)
 		}
 	}
 
@@ -122,7 +149,7 @@ func (s *Service) ResolveAPIKeyOwner(ctx context.Context, apiKey *ent.APIKey, pr
 		pid = apiKey.ProjectID
 	}
 	if pid <= 0 {
-		return 0, false, nil
+		return keyPayer{}, nil
 	}
 
 	up, err := authz.RunWithSystemBypass(ctx, "commercial-resolve-project-owner", func(bctx context.Context) (*ent.UserProject, error) {
@@ -132,13 +159,17 @@ func (s *Service) ResolveAPIKeyOwner(ctx context.Context, apiKey *ent.APIKey, pr
 			First(bctx)
 	})
 	if ent.IsNotFound(err) {
-		return 0, false, nil
+		return keyPayer{}, nil
 	}
 	if err != nil {
-		return 0, false, fmt.Errorf("resolve project %d owner: %w", pid, err)
+		return keyPayer{}, fmt.Errorf("resolve project %d owner: %w", pid, err)
 	}
 	if up.Edges.User != nil {
-		return cacheResult(up.Edges.User.ID, up.Edges.User.IsOwner)
+		return cacheResult(payerOf(up.Edges.User))
 	}
-	return cacheResult(up.UserID, false)
+	return cacheResult(keyPayer{userID: up.UserID, active: true}) // the owner's row did not load: billed as before
+}
+
+func payerOf(u *ent.User) keyPayer {
+	return keyPayer{userID: u.ID, isOwner: u.IsOwner, active: u.Status == user.StatusActivated}
 }

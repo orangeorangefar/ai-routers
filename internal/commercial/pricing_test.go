@@ -189,6 +189,43 @@ func TestLedgerCurrencyIsAlwaysUSD(t *testing.T) {
 	require.Equal(t, "USD", entries[0].Currency, "delta is micro-USD, so is the currency")
 }
 
+// Paid orders used to label their ledger rows with the payment currency; the amounts were micro-USD all along.
+func TestMigrateLedgerCurrencyUSD_RelabelsOldRows(t *testing.T) {
+	store := newTestStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	for _, row := range []struct {
+		entryType, currency string
+		delta, retail       int64
+	}{
+		{LedgerTypeTopup, "CNY", 10_000_000, 0},
+		{LedgerTypePlanPurchase, "CNY", 0, 5_000_000},
+		{LedgerTypeUsage, "USD", -1_000, 1_000},
+	} {
+		_, err := store.db.ExecContext(ctx, store.rebind(`INSERT INTO commercial_ledger_entries
+			(user_id, entry_type, delta_micro, balance_after_micro, upstream_cost_micro, retail_charge_micro, currency, ref_id, model_id,
+			 request_id, usage_log_id, note, created_at)
+			VALUES (35, ?, ?, 0, 0, ?, ?, '', '', 0, 0, 'old release', ?)`), row.entryType, row.delta, row.retail, row.currency, now)
+		require.NoError(t, err)
+	}
+	for range 2 { // re-entrant
+		tx, err := store.db.BeginTx(ctx, nil)
+		require.NoError(t, err)
+		require.NoError(t, migrateLedgerCurrencyUSD(ctx, tx, store.dialect))
+		require.NoError(t, tx.Commit())
+	}
+
+	entries, _, err := store.ListLedger(ctx, 35, "", 10, 0)
+	require.NoError(t, err)
+	require.Len(t, entries, 3)
+	for _, e := range entries {
+		require.Equal(t, "USD", e.Currency, e.EntryType)
+	}
+	top, _, err := store.ListLedger(ctx, 35, LedgerTypeTopup, 10, 0)
+	require.NoError(t, err)
+	require.Equal(t, int64(10_000_000), top[0].DeltaMicro, "amounts stay as they are")
+}
+
 // pricingFixture is a real channel/model setup priced like production: system currency CNY at 7.2 CNY/USD.
 //
 //	m-a      model with a "model" association to ch1 and ch2, priced on both channels in CNY

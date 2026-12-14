@@ -12,6 +12,8 @@
 //   回调只依赖已保存的验签密钥、不看渠道开关（paymentProvider），渠道关闭前发出的订单仍能入账；只有新下单要求开关打开（checkoutProvider）。
 //   gatewayAPIBases 只给测试把微信支付和 Stripe 指到本地服务器，生产环境为 nil。
 //   支付宝手机网站支付和微信 H5 要商户另外开通，各有开关、默认关闭；关闭时手机浏览器照旧走电脑网站支付或 Native 二维码。
+//   核销统一走 completeOrderPaid：注销账号的订单照常入账（钱已到账）并发 payment_for_closed_account 告警，由 Owner 退款；
+//   邀请人注销或停用时不返佣，原因写日志；查邀请人状态出错时整笔核销报错，由渠道重试，不能当成可以返佣。
 
 package commercial
 
@@ -446,7 +448,58 @@ func (s *Service) settlePaid(ctx context.Context, rs *RuntimeSettings, providerN
 				ErrPaymentMismatch, ord.OrderNo, expectedCents, ord.Currency, res.PaidAmountCents, res.Currency)
 		}
 	}
-	return s.store.CompleteOrderPaid(ctx, res.OrderNo, res.ProviderTradeNo, rs)
+	return s.completeOrderPaid(ctx, ord, res.ProviderTradeNo, rs)
+}
+
+// completeOrderPaid settles a paid order. The money has arrived, so the order of a deleted account is credited as
+// usual and the Owner alerted to refund it. An inviter whose account is deleted or deactivated earns no rebate.
+func (s *Service) completeOrderPaid(ctx context.Context, ord *Order, tradeNo string, rs *RuntimeSettings) (*Order, bool, error) {
+	payer, err := s.store.GetWallet(ctx, ord.UserID)
+	if errors.Is(err, ErrNotFound) {
+		payer, err = &Wallet{}, nil // CompleteOrderPaid creates it
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	// A repeated callback settles nothing: no need to look the inviter up.
+	if rs != nil && rs.InviteRebateEnabled && payer.InvitedByUserID != nil && !ord.settled() {
+		reason, err := s.rebateWithheld(ctx, *payer.InvitedByUserID)
+		if err != nil {
+			return nil, false, err
+		}
+		if reason != "" {
+			log.Info(ctx, "commercial invite rebate withheld", log.String("order_no", ord.OrderNo),
+				log.Int("inviter_user_id", *payer.InvitedByUserID), log.String("reason", reason))
+			withheld := *rs
+			withheld.InviteRebateEnabled = false
+			rs = &withheld
+		}
+	}
+	paid, alreadyPaid, err := s.store.CompleteOrderPaid(ctx, ord.OrderNo, tradeNo, rs)
+	if err == nil && !alreadyPaid && payer.closed() {
+		log.Warn(ctx, "commercial payment credited to a deleted account", log.String("order_no", ord.OrderNo), log.Int("user_id", ord.UserID))
+		s.alerter.Notify(ctx, "payment_for_closed_account", ord.OrderNo, map[string]any{
+			"order_no": ord.OrderNo, "user_id": ord.UserID, "order_type": ord.OrderType, "provider": ord.Provider, "amount_micro": ord.AmountMicro,
+		})
+	}
+	return paid, alreadyPaid, err
+}
+
+// rebateWithheld says why inviterID earns no rebate: "inviter_account_closed" or "inviter_account_deactivated"
+// (deactivated, or the user row is gone). Empty means it earns one.
+func (s *Service) rebateWithheld(ctx context.Context, inviterID int) (string, error) {
+	w, err := s.store.GetWallet(ctx, inviterID)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return "", err
+	}
+	if err == nil && w.closed() {
+		return "inviter_account_closed", nil
+	}
+	active, err := s.accountActive(ctx, inviterID)
+	if err != nil || active {
+		return "", err
+	}
+	return "inviter_account_deactivated", nil
 }
 
 // recordPaymentEvent files e once the change it describes has committed; a failed write is only logged.
@@ -504,7 +557,7 @@ func (s *Service) CompleteSandboxOrder(ctx context.Context, userID int, isOwner 
 	if ord.Status == OrderStatusExpired || (ord.Status == OrderStatusPending && !ord.ExpiresAt.IsZero() && time.Now().UTC().After(ord.ExpiresAt)) {
 		return nil, false, ErrOrderExpired
 	}
-	paid, alreadyPaid, err := s.store.CompleteOrderPaid(ctx, orderNo, "SBX-PAID-"+orderNo, rs)
+	paid, alreadyPaid, err := s.completeOrderPaid(ctx, ord, "SBX-PAID-"+orderNo, rs)
 	result, detail := paymentResultCredited, map[string]any{"actor_user_id": userID}
 	switch {
 	case err != nil:
