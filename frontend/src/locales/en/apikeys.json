@@ -169,6 +169,7 @@
   "apikeys.profiles.quotaTotalTokensPlaceholder": "e.g. 1000000",
   "apikeys.profiles.quotaCost": "Cost",
   "apikeys.profiles.quotaCostPlaceholder": "e.g. 10.5",
+  "apikeys.profiles.quotaCostUnavailable": "Spending limits are not available for this account. Limit requests or tokens instead; your charges are on the Billing page.",
   "apikeys.profiles.quotaUsageTitle": "Usage",
   "apikeys.profiles.quotaPeriodType": "Period",
   "apikeys.profiles.quotaPeriodAllTime": "All time",

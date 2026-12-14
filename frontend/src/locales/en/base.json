@@ -23,6 +23,8 @@
   "sidebar.items.apiKeys": "API Keys",
   "sidebar.items.usageStats": "Usage Statistics",
   "usageStats.description": "Token usage and cost distribution across users in the project.",
+  "usageStats.tenantDescription": "Requests and tokens used in this project.",
+  "usageStats.chargesOnBilling": "Charges are listed on the Billing page.",
   "sidebar.items.playground": "Playground",
   "sidebar.items.system": "System Settings",
   "sidebar.items.projects": "Projects",

@@ -20,9 +20,11 @@ import type { DateTimeRangeValue } from '@/utils/date-range';
 import type { AutoRefreshInterval } from '@/hooks/use-auto-refresh-interval';
 import { useIsMobile, MOBILE_BREAKPOINT } from '@/hooks/use-mobile';
 import { useAnimatedList } from '@/hooks/useAnimatedList';
+import { useTenant } from '@/hooks/use-tenant';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { TableSkeleton } from '@/components/ui/table-skeleton';
 import { ServerSidePagination } from '@/components/server-side-pagination';
+import { useRetailCharges } from '../data/retail-charges';
 import { Request, RequestConnection } from '../data/schema';
 import { DataTableToolbar } from './data-table-toolbar';
 import { RequestBodyDrawer } from './request-body-drawer';
@@ -129,7 +131,13 @@ export function RequestsTable({
     setDrawerOpen(true);
   }, []);
 
-  const requestsColumns = useRequestsColumns({ onBodyClick: handleBodyClick, onViewDetail });
+  const { isTenant } = useTenant();
+  const retailCharges = useRetailCharges(data, isTenant);
+  const requestsColumns = useRequestsColumns({
+    onBodyClick: handleBodyClick,
+    onViewDetail,
+    retailCharges: { data: retailCharges.data, isLoading: retailCharges.isLoading },
+  });
   const [sorting, setSorting] = useState<SortingState>([]);
   const isMobile = useIsMobile();
 

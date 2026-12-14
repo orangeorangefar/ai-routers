@@ -7,8 +7,9 @@ import { useQueryModels } from '@/gql/models';
 import { zhCN, enUS } from 'date-fns/locale';
 import { useTranslation } from 'react-i18next';
 import { useSelectedProjectId } from '@/stores/projectStore';
-import { extractNumberID } from '@/lib/utils';
+import { cn, extractNumberID } from '@/lib/utils';
 import { useDebounce } from '@/hooks/use-debounce';
+import { useTenant } from '@/hooks/use-tenant';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -248,13 +249,23 @@ export function ApiKeyProfilesDialog({ open, onOpenChange, onSubmit, loading = f
     });
   }, [open, loading, profileFields, form]);
 
+  const { isTenant } = useTenant();
   const handleSubmit = useCallback(
     (data: UpdateApiKeyProfilesInput) => {
       // Clear any previous form-level errors
       form.clearErrors('profiles');
-      onSubmit(data);
+      // Cost quotas are refused for tenants (FORBIDDEN) and their input is hidden, so a cost limit
+      // saved before commercial mode was turned on is dropped instead of blocking every save.
+      onSubmit(
+        isTenant
+          ? {
+              ...data,
+              profiles: data.profiles.map((profile) => (profile.quota ? { ...profile, quota: { ...profile.quota, cost: null } } : profile)),
+            }
+          : data
+      );
     },
-    [form, onSubmit]
+    [form, onSubmit, isTenant]
   );
 
   const addProfile = useCallback(() => {
@@ -482,6 +493,7 @@ function ProfileCard({
 }: ProfileCardProps) {
   const [localProfileName, setLocalProfileName] = useState('');
   const [isCollapsed, setIsCollapsed] = useState(!defaultExpanded);
+  const { isTenant } = useTenant();
   const { data: channelsData } = useAllChannelSummarys(selectedProjectId, { enabled: true });
 
   const debouncedProfileName = useDebounce(localProfileName, 500);
@@ -674,7 +686,7 @@ function ProfileCard({
 
             {form.watch(`profiles.${profileIndex}.quota`) != null && (
               <div className='space-y-4'>
-                <div className='grid gap-4 md:grid-cols-3'>
+                <div className={cn('grid gap-4', isTenant ? 'md:grid-cols-2' : 'md:grid-cols-3')}>
                   <FormField
                     control={form.control}
                     name={`profiles.${profileIndex}.quota.requests`}
@@ -719,28 +731,31 @@ function ProfileCard({
                       </FormItem>
                     )}
                   />
-                  <FormField
-                    control={form.control}
-                    name={`profiles.${profileIndex}.quota.cost`}
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>{t('apikeys.profiles.quotaCost')}</FormLabel>
-                        <FormControl>
-                          <Input
-                            inputMode='decimal'
-                            value={(field.value as unknown as number | null | undefined) ?? ''}
-                            onChange={(e) => {
-                              const v = e.target.value;
-                              field.onChange(v === '' ? null : Number(v));
-                            }}
-                            placeholder={t('apikeys.profiles.quotaCostPlaceholder')}
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
+                  {!isTenant && (
+                    <FormField
+                      control={form.control}
+                      name={`profiles.${profileIndex}.quota.cost`}
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>{t('apikeys.profiles.quotaCost')}</FormLabel>
+                          <FormControl>
+                            <Input
+                              inputMode='decimal'
+                              value={(field.value as unknown as number | null | undefined) ?? ''}
+                              onChange={(e) => {
+                                const v = e.target.value;
+                                field.onChange(v === '' ? null : Number(v));
+                              }}
+                              placeholder={t('apikeys.profiles.quotaCostPlaceholder')}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  )}
                 </div>
+                {isTenant && <p className='text-muted-foreground text-xs'>{t('apikeys.profiles.quotaCostUnavailable')}</p>}
 
                 <div className='grid gap-4 md:grid-cols-3'>
                   <FormField
@@ -860,7 +875,7 @@ function ProfileCard({
                     <div className='text-muted-foreground text-xs'>
                       {t('apikeys.profiles.quotaPeriodType')}: {quotaPeriodLabel(quotaUsagePeriod, t)}
                     </div>
-                    <div className='grid gap-3 md:grid-cols-3'>
+                    <div className={cn('grid gap-3', isTenant ? 'md:grid-cols-2' : 'md:grid-cols-3')}>
                       <div>
                         <div className='text-muted-foreground text-xs'>{t('apikeys.profiles.quotaRequests')}</div>
                         <div className='text-sm'>
@@ -873,13 +888,15 @@ function ProfileCard({
                           {quotaUsage.usage.totalTokens}/{currentQuota?.totalTokens ?? '∞'}
                         </div>
                       </div>
-                      <div>
-                        <div className='text-muted-foreground text-xs'>{t('apikeys.profiles.quotaCost')}</div>
-                        <div className='text-sm'>
-                          {(quotaUsage.usage.totalCost ?? 0).toLocaleString(undefined, { maximumFractionDigits: 6 })}/
-                          {currentQuota?.cost ?? '∞'}
+                      {!isTenant && (
+                        <div>
+                          <div className='text-muted-foreground text-xs'>{t('apikeys.profiles.quotaCost')}</div>
+                          <div className='text-sm'>
+                            {(quotaUsage.usage.totalCost ?? 0).toLocaleString(undefined, { maximumFractionDigits: 6 })}/
+                            {currentQuota?.cost ?? '∞'}
+                          </div>
                         </div>
-                      </div>
+                      )}
                     </div>
                     <div className='text-muted-foreground grid gap-2 text-xs md:grid-cols-2'>
                       <div>

@@ -23,6 +23,8 @@
   "sidebar.items.apiKeys": "API 密钥",
   "sidebar.items.usageStats": "用量统计",
   "usageStats.description": "项目内各用户的词元消耗与成本分布。",
+  "usageStats.tenantDescription": "本项目的请求数与词元用量。",
+  "usageStats.chargesOnBilling": "扣费明细在账单页查看。",
   "sidebar.items.playground": "测试场",
   "sidebar.items.system": "系统设置",
   "sidebar.items.projects": "项目",

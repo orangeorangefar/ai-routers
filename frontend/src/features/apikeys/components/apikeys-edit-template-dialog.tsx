@@ -6,7 +6,8 @@ import { useQueryModels } from '@/gql/models';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { useSelectedProjectId } from '@/stores/projectStore';
-import { extractNumberID } from '@/lib/utils';
+import { cn, extractNumberID } from '@/lib/utils';
+import { useTenant } from '@/hooks/use-tenant';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -39,6 +40,7 @@ interface ApiKeyEditTemplateDialogProps {
 
 export function ApiKeyEditTemplateDialog({ open, onOpenChange, template }: ApiKeyEditTemplateDialogProps) {
   const { t } = useTranslation();
+  const { isTenant } = useTenant();
   const selectedProjectId = useSelectedProjectId();
   const updateTemplate = useUpdateApiKeyProfileTemplate();
   const { data: availableModels, mutateAsync: fetchModels } = useQueryModels();
@@ -142,6 +144,8 @@ export function ApiKeyEditTemplateDialog({ open, onOpenChange, template }: ApiKe
           description: values.description || '',
           profile: {
             ...values.profile,
+            // Cost quotas are refused for tenants (FORBIDDEN); never send one they cannot see.
+            quota: isTenant && values.profile.quota ? { ...values.profile.quota, cost: null } : values.profile.quota,
             name: values.name,
           },
         },
@@ -477,7 +481,7 @@ export function ApiKeyEditTemplateDialog({ open, onOpenChange, template }: ApiKe
 
                     {hasQuota && (
                       <div className='space-y-4'>
-                        <div className='grid gap-4 md:grid-cols-3'>
+                        <div className={cn('grid gap-4', isTenant ? 'md:grid-cols-2' : 'md:grid-cols-3')}>
                           <FormField
                             control={form.control}
                             name='profile.quota.requests'
@@ -522,28 +526,31 @@ export function ApiKeyEditTemplateDialog({ open, onOpenChange, template }: ApiKe
                               </FormItem>
                             )}
                           />
-                          <FormField
-                            control={form.control}
-                            name='profile.quota.cost'
-                            render={({ field }) => (
-                              <FormItem>
-                                <FormLabel>{t('apikeys.profiles.quotaCost')}</FormLabel>
-                                <FormControl>
-                                  <Input
-                                    inputMode='decimal'
-                                    value={(field.value as unknown as number | null | undefined) ?? ''}
-                                    onChange={(e) => {
-                                      const v = e.target.value;
-                                      field.onChange(v === '' ? null : Number(v));
-                                    }}
-                                    placeholder={t('apikeys.profiles.quotaCostPlaceholder')}
-                                  />
-                                </FormControl>
-                                <FormMessage />
-                              </FormItem>
-                            )}
-                          />
+                          {!isTenant && (
+                            <FormField
+                              control={form.control}
+                              name='profile.quota.cost'
+                              render={({ field }) => (
+                                <FormItem>
+                                  <FormLabel>{t('apikeys.profiles.quotaCost')}</FormLabel>
+                                  <FormControl>
+                                    <Input
+                                      inputMode='decimal'
+                                      value={(field.value as unknown as number | null | undefined) ?? ''}
+                                      onChange={(e) => {
+                                        const v = e.target.value;
+                                        field.onChange(v === '' ? null : Number(v));
+                                      }}
+                                      placeholder={t('apikeys.profiles.quotaCostPlaceholder')}
+                                    />
+                                  </FormControl>
+                                  <FormMessage />
+                                </FormItem>
+                              )}
+                            />
+                          )}
                         </div>
+                        {isTenant && <p className='text-muted-foreground text-xs'>{t('apikeys.profiles.quotaCostUnavailable')}</p>}
 
                         <div className='grid gap-4 md:grid-cols-3'>
                           <FormField
