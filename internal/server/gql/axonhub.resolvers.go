@@ -900,12 +900,18 @@ func (r *queryResolver) AllChannelSummarys(ctx context.Context, includeArchived 
 				Order(ent.Desc(channel.FieldOrderingWeight)).
 				All(ctx)
 		})
-		// Project members pick channels for key profiles. Proxy credentials, header and body
-		// overrides and operator notes stay with channel readers.
+		// Project members pick channels for key profiles. Upstream addresses, proxy credentials,
+		// header and body overrides, model mappings, auto-disable policies and operator notes stay
+		// with channel readers; the provider quota status is behind the channel read rules too.
 		for _, ch := range channels {
 			ch.Remark, ch.ErrorMessage = nil, nil
+			ch.BaseURL, ch.Endpoints, ch.Policies = "", nil, objects.ChannelPolicies{}
 			if ch.Settings != nil {
-				ch.Settings = &objects.ChannelSettings{Realtime: ch.Settings.Realtime, QuotaRoutingMode: ch.Settings.QuotaRoutingMode}
+				settings := &objects.ChannelSettings{QuotaRoutingMode: ch.Settings.QuotaRoutingMode}
+				if rt := ch.Settings.Realtime; rt != nil {
+					settings.Realtime = &objects.ChannelRealtimeConfig{Enabled: rt.Enabled, Protocol: rt.Protocol}
+				}
+				ch.Settings = settings
 			}
 		}
 	}

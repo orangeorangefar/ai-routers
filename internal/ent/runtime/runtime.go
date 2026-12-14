@@ -965,8 +965,18 @@ func init() {
 	// promptprotectionrule.DefaultDescription holds the default value on creation for the description field.
 	promptprotectionrule.DefaultDescription = promptprotectionruleDescDescription.Default.(string)
 	providerquotastatusMixin := schema.ProviderQuotaStatus{}.Mixin()
+	providerquotastatus.Policy = privacy.NewPolicies(schema.ProviderQuotaStatus{})
+	providerquotastatus.Hooks[0] = func(next ent.Mutator) ent.Mutator {
+		return ent.MutateFunc(func(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+			if err := providerquotastatus.Policy.EvalMutation(ctx, m); err != nil {
+				return nil, err
+			}
+			return next.Mutate(ctx, m)
+		})
+	}
 	providerquotastatusMixinHooks1 := providerquotastatusMixin[1].Hooks()
-	providerquotastatus.Hooks[0] = providerquotastatusMixinHooks1[0]
+
+	providerquotastatus.Hooks[1] = providerquotastatusMixinHooks1[0]
 	providerquotastatusMixinInters1 := providerquotastatusMixin[1].Interceptors()
 	providerquotastatus.Interceptors[0] = providerquotastatusMixinInters1[0]
 	providerquotastatusMixinFields0 := providerquotastatusMixin[0].Fields()

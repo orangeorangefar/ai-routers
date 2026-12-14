@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	entsql "entgo.io/ent/dialect/sql"
 	"github.com/gin-gonic/gin"
@@ -30,6 +31,7 @@ import (
 	"github.com/looplj/axonhub/internal/ent"
 	"github.com/looplj/axonhub/internal/ent/channel"
 	"github.com/looplj/axonhub/internal/ent/enttest"
+	"github.com/looplj/axonhub/internal/ent/providerquotastatus"
 	"github.com/looplj/axonhub/internal/ent/request"
 	"github.com/looplj/axonhub/internal/ent/user"
 	"github.com/looplj/axonhub/internal/objects"
@@ -277,6 +279,36 @@ func TestTenantProjectOwnerKeepsProjectLevelAccess(t *testing.T) {
 	raw = fx.tenantPost(t, `{ usageStatsByUser(timeWindow:"allTime") { userName requestCount } }`, nil)
 	require.False(t, gjson.Get(raw, "errors.0").Exists(), raw)
 	require.NotContains(t, raw, victimName)
+}
+
+func TestTenantChannelSummariesHideUpstreamDetails(t *testing.T) {
+	fx := newTenantFixture(t)
+	ch := fx.db.Channel.Query().OnlyX(fx.setupCtx)
+	fx.db.Channel.UpdateOne(ch).
+		SetEndpoints([]objects.ChannelEndpoint{{APIFormat: "openai/chat_completions", BaseURL: "https://relay.internal.example/v1"}}).
+		SetSettings(&objects.ChannelSettings{Realtime: &objects.ChannelRealtimeConfig{Enabled: true, Protocol: "openai", BaseURL: "wss://realtime.internal.example"}}).
+		SetPolicies(objects.ChannelPolicies{APIKeyAutoDisableRules: []objects.APIKeyAutoDisableRule{{KeywordPatterns: []string{"reseller-quota-exceeded"}}}}).
+		ExecX(fx.setupCtx)
+	fx.db.ProviderQuotaStatus.Create().SetChannelID(ch.ID).SetProviderType(providerquotastatus.ProviderTypeDeepseek).
+		SetStatus(providerquotastatus.StatusAvailable).SetQuotaData(map[string]any{"total_balance": "4242.42"}).SetNextCheckAt(time.Now()).
+		ExecX(fx.setupCtx)
+	secrets := []string{"api.openai.com", "relay.internal.example", "realtime.internal.example", "reseller-quota-exceeded", "4242.42"}
+
+	const summaries = `{ allChannelSummarys { name baseURL endpoints { baseURL } settings { realtime { enabled protocol baseURL } }
+		policies { apiKeyAutoDisableRules { keywordPatterns } } providerQuotaStatus { quotaData } } }`
+
+	raw := fx.tenantPost(t, summaries, nil)
+	require.Equal(t, "upstream", gjson.Get(raw, "data.allChannelSummarys.0.name").String(), raw)
+	require.True(t, gjson.Get(raw, "data.allChannelSummarys.0.settings.realtime.enabled").Bool(), "members still see whether realtime is on: %s", raw)
+	for _, secret := range secrets {
+		require.NotContains(t, raw, secret)
+	}
+
+	_, raw = fx.post(t, fx.ownerToken, fx.tenantProject.ID, summaries, nil)
+	require.False(t, gjson.Get(raw, "errors.0").Exists(), raw)
+	for _, secret := range secrets {
+		require.Contains(t, raw, secret, "positive control")
+	}
 }
 
 func namesOf(raw, path string) []string {
