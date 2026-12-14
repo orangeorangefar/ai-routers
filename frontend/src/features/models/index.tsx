@@ -166,11 +166,14 @@ export default function ModelsManagement() {
 
   const shouldShowOnboarding = onboardingInfo && !onboardingInfo.systemModelSetting?.onboarded;
 
-  useEffect(() => {
+  // 引导状态变成“需要引导”时打开引导（渲染期比较上一次的值；初始为 undefined，挂载时也比较一次）。
+  const [prevShouldShowOnboarding, setPrevShouldShowOnboarding] = useState<typeof shouldShowOnboarding>(undefined);
+  if (shouldShowOnboarding !== prevShouldShowOnboarding) {
+    setPrevShouldShowOnboarding(shouldShowOnboarding);
     if (shouldShowOnboarding) {
       setShowOnboarding(true);
     }
-  }, [shouldShowOnboarding]);
+  }
 
   const handleOnboardingComplete = useCallback(() => {
     setShowOnboarding(false);

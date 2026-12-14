@@ -147,9 +147,6 @@ export function ModelsActionDialog() {
         },
         remark: currentRow.remark || '',
       });
-      setSelectedProvider(currentRow.developer);
-      setModelIdInput(currentRow.modelID);
-      setModelIdSearchValue(currentRow.modelID);
     } else if (!isEdit) {
       form.reset({
         developer: '',
@@ -162,18 +159,49 @@ export function ModelsActionDialog() {
         settings: { associations: [], loadBalancerStrategy: 'default', traceStickyMode: 'default' },
         remark: '',
       });
+    }
+  }, [isEdit, currentRow, form, isOpen]);
+
+  // 与上面的表单重置同一时机，回填自动补全输入框的本地状态（渲染期比较上一次的依赖）。
+  const [inputsSyncedFrom, setInputsSyncedFrom] = useState<{ isEdit: boolean; isOpen: boolean; currentRow: typeof currentRow } | null>(
+    null
+  );
+  if (
+    inputsSyncedFrom === null ||
+    inputsSyncedFrom.isEdit !== isEdit ||
+    inputsSyncedFrom.isOpen !== isOpen ||
+    inputsSyncedFrom.currentRow !== currentRow
+  ) {
+    setInputsSyncedFrom({ isEdit, isOpen, currentRow });
+    if (isEdit && currentRow) {
+      setSelectedProvider(currentRow.developer);
+      setModelIdInput(currentRow.modelID);
+      setModelIdSearchValue(currentRow.modelID);
+    } else if (!isEdit) {
       setSelectedProvider('');
       setDeveloperSearchValue('');
       setModelIdInput('');
       setModelIdSearchValue('');
     }
-  }, [isEdit, currentRow, form, isOpen]);
+  }
 
-  useEffect(() => {
+  // 编辑时开发者输入框显示翻译后的名称，切换语言后跟着更新。
+  const [labelSyncedFrom, setLabelSyncedFrom] = useState<{
+    isEdit: boolean;
+    currentRow: typeof currentRow;
+    getDeveloperLabel: typeof getDeveloperLabel;
+  } | null>(null);
+  if (
+    labelSyncedFrom === null ||
+    labelSyncedFrom.isEdit !== isEdit ||
+    labelSyncedFrom.currentRow !== currentRow ||
+    labelSyncedFrom.getDeveloperLabel !== getDeveloperLabel
+  ) {
+    setLabelSyncedFrom({ isEdit, currentRow, getDeveloperLabel });
     if (isEdit && currentRow) {
       setDeveloperSearchValue(getDeveloperLabel(currentRow.developer));
     }
-  }, [currentRow, getDeveloperLabel, isEdit]);
+  }
 
   const handleProviderChange = useCallback(
     (providerId: string) => {

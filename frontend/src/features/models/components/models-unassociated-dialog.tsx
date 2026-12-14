@@ -19,10 +19,18 @@ export function ModelsUnassociatedDialog() {
 
   const isOpen = open === 'unassociated';
 
+  // 打开时清空搜索词（渲染期比较上一次的 isOpen）；effect 只负责打开时重新拉取。
+  const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
+  if (isOpen !== prevIsOpen) {
+    setPrevIsOpen(isOpen);
+    if (isOpen) {
+      setSearchQuery('');
+    }
+  }
+
   useEffect(() => {
     if (isOpen) {
       refetch();
-      setSearchQuery('');
     }
   }, [isOpen, refetch]);
 

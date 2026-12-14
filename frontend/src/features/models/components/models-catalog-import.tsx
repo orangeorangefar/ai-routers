@@ -7,7 +7,7 @@
 // 注意事项:
 //   只有主动选择阶梯才将其保存为固定单价，手工价格默认保留。
 //   同一目录来源刷新时保留已审阅的草稿，来源改变后重新勾选。
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useDebounce } from '@/hooks/use-debounce';
 import { Button } from '@/components/ui/button';
@@ -53,9 +53,8 @@ function PreviewRows({
   const [merged, setMerged] = useState<ImportRow[]>([]);
   const [expanded, setExpanded] = useState('');
   const [preview, setPreview] = useState(latest);
-  useEffect(() => {
-    if (selected.size === 0 && !Object.keys(edits).length && !merged.length) setPreview(latest);
-  }, [latest, selected, edits, merged]);
+  // 没有草稿时跟随最新预览；有勾选、编辑或合并时保留旧预览（渲染期调整）。
+  if (selected.size === 0 && !Object.keys(edits).length && !merged.length && preview !== latest) setPreview(latest);
   const rows = useMemo(() => {
     const mergedIDs = new Set(merged.flatMap((r) => r.members.map((m) => m.id)));
     return [...merged, ...preview.rows.filter((r) => !r.members.some(({ id }) => mergedIDs.has(id)))];
