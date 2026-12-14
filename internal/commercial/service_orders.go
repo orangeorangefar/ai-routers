@@ -461,7 +461,8 @@ func (s *Service) completeOrderPaid(ctx context.Context, ord *Order, tradeNo str
 	if err != nil {
 		return nil, false, err
 	}
-	if rs != nil && rs.InviteRebateEnabled && payer.InvitedByUserID != nil {
+	// A repeated callback settles nothing: no need to look the inviter up.
+	if rs != nil && rs.InviteRebateEnabled && payer.InvitedByUserID != nil && !ord.settled() {
 		reason, err := s.rebateWithheld(ctx, *payer.InvitedByUserID)
 		if err != nil {
 			return nil, false, err
