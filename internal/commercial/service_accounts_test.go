@@ -1,4 +1,4 @@
-// 职责: 测试邮箱验证码（一次性与次数上限、限流、注册必须带码、已注册邮箱不暴露账号）和凭验证码找回密码。
+// 职责: 测试邮箱验证码（一次性与次数上限、限流、注册必须带码、已注册邮箱不暴露账号）、注册与发码按 IP 限流时 IPv6 按 /64 计，以及凭验证码找回密码。
 // 关联文件:
 //   internal/commercial/service_accounts.go
 //   internal/commercial/store_accounts.go
@@ -169,7 +169,30 @@ func TestRequestEmailCode_RateLimits(t *testing.T) {
 		require.NoError(t, svc.RequestEmailCode(ctx, EmailCodeRequest{Email: fmt.Sprintf("u%d@example.com", i), Purpose: EmailPurposeRegister}, "1.1.1.1", ""))
 	}
 	require.ErrorAs(t, svc.RequestEmailCode(ctx, EmailCodeRequest{Email: "u99@example.com", Purpose: EmailPurposeRegister}, "1.1.1.1", ""), &rl, "20 per IP per hour")
+
+	for i := range 20 {
+		require.NoError(t, svc.RequestEmailCode(ctx, EmailCodeRequest{Email: fmt.Sprintf("v%d@example.com", i), Purpose: EmailPurposeRegister}, fmt.Sprintf("2001:db8::%x", i+1), ""))
+	}
+	require.ErrorAs(t, svc.RequestEmailCode(ctx, EmailCodeRequest{Email: "v99@example.com", Purpose: EmailPurposeRegister}, "2001:db8::ffff", ""), &rl,
+		"IPv6 addresses count per /64")
 	svc.acct.deliveries.Wait()
+}
+
+func TestCheckRegisterRateLimit_CountsIPv6PerSlash64(t *testing.T) {
+	svc, _ := newAccountsService(t, DefaultConfig())
+	svc.SetRateLimiter(NewMemoryRateLimiter())
+	ctx := context.Background()
+	for i := range 5 {
+		allowed, _, err := svc.CheckRegisterRateLimit(ctx, fmt.Sprintf("2001:db8:0:1::%x", i+1))
+		require.NoError(t, err)
+		require.True(t, allowed)
+	}
+	allowed, _, err := svc.CheckRegisterRateLimit(ctx, "2001:db8:0:1:ffff::1")
+	require.NoError(t, err)
+	require.False(t, allowed, "another address of the same /64")
+	allowed, _, err = svc.CheckRegisterRateLimit(ctx, "2001:db8:0:2::1")
+	require.NoError(t, err)
+	require.True(t, allowed, "another /64")
 }
 
 func TestRequestEmailCode_Policy(t *testing.T) {

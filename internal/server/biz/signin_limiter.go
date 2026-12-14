@@ -237,18 +237,20 @@ func signInEmailKey(email string) string {
 	return signInKeyPrefix + "email:" + hex.EncodeToString(sum[:])
 }
 
-// signInIPKey counts IPv6 clients per /64, the block a single subscriber usually holds.
-func signInIPKey(clientIP string) string {
-	key := clientIP
-	if addr, err := netip.ParseAddr(clientIP); err == nil {
-		addr = addr.Unmap()
-		key = addr.String()
-		if addr.Is6() {
-			prefix, _ := addr.Prefix(64)
-			key = prefix.String()
-		}
+func signInIPKey(clientIP string) string { return signInKeyPrefix + "ip:" + ClientIPBucket(clientIP) }
+
+// ClientIPBucket is what a per-IP limit counts clientIP as: the address, or for IPv6 its /64, the block a single
+// subscriber usually holds and can rotate addresses within.
+func ClientIPBucket(clientIP string) string {
+	addr, err := netip.ParseAddr(clientIP)
+	if err != nil {
+		return clientIP
 	}
-	return signInKeyPrefix + "ip:" + key
+	if addr = addr.Unmap(); addr.Is6() {
+		prefix, _ := addr.Prefix(64)
+		return prefix.String()
+	}
+	return addr.String()
 }
 
 type memorySignInCounters struct {

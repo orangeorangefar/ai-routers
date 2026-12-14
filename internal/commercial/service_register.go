@@ -9,6 +9,7 @@
 //   用户自助注册在 authz.RunWithSystemBypass 下同时创建 AxonHub User 与个人 Project，保证注册后立即可建 API Key。
 //   钱包与赠金在 Ent 事务提交之后另行写入，不在同一事务内。
 //   限流器出错时 CheckRegisterRateLimit 告警并返回错误，调用方一律 503，不放行注册。
+//   按 IP 计数时 IPv6 按 /64 计（biz.ClientIPBucket），在同一 /64 里换地址绕不过限流。
 
 package commercial
 
@@ -46,7 +47,7 @@ func (s *Service) CheckRegisterRateLimit(ctx context.Context, clientIP string) (
 	if limit <= 0 {
 		limit = 5
 	}
-	ip := strings.TrimSpace(clientIP)
+	ip := biz.ClientIPBucket(strings.TrimSpace(clientIP))
 	if ip == "" {
 		ip = "unknown"
 	}

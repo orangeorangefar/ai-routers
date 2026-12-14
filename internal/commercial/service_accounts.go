@@ -9,7 +9,7 @@
 //   allow_self_registration=false 或 commercial.enabled=false 时，不论 registration_mode 是什么都视为关闭注册。
 //   申请接口的响应不能随账号是否存在而变化：查账号、写验证码、发信都在后台 goroutine 里做，失败只记日志并告警。
 //   已注册邮箱申请注册验证码时改发「你已有账号」邮件，不发验证码；找回密码时未注册或已停用的邮箱什么都不发。
-//   限流走 Service.rateLimiter（多副本需配 Redis 才全局生效）；限流器出错时拒绝发信，避免被用来轰炸邮箱。
+//   限流走 Service.rateLimiter（多副本需配 Redis 才全局生效）；限流器出错时拒绝发信，避免被用来轰炸邮箱。按 IP 的计数 IPv6 按 /64 计。
 
 package commercial
 
@@ -159,7 +159,7 @@ func (s *Service) RequestEmailCode(ctx context.Context, req EmailCodeRequest, cl
 		return err
 	}
 	if err := s.checkRateLimits(ctx,
-		rateBudget{"email-code:ip:" + clientIP, emailCodeIPLimitPerHour, time.Hour},
+		rateBudget{"email-code:ip:" + biz.ClientIPBucket(clientIP), emailCodeIPLimitPerHour, time.Hour},
 		rateBudget{"email-code:email:" + email, 1, emailCodeResendInterval},
 		rateBudget{"email-code:email-hour:" + email, emailCodeEmailLimitPerHour, time.Hour},
 	); err != nil {
