@@ -26,19 +26,21 @@ import (
 // values do; the auth service has a user service because the account hooks install on it.
 func moduleInvokeDeps() fx.Option {
 	return fx.Supply(&biz.ChannelService{}, &biz.ModelService{}, &scheduler.Scheduler{},
-		&biz.AuthService{UserService: &biz.UserService{}})
+		&biz.AuthService{UserService: &biz.UserService{}}, &biz.SystemService{})
 }
 
 func TestModuleProvidesCostHookOnlyWhenEnabled(t *testing.T) {
 	for _, enabled := range []bool{true, false} {
 		var hook func(context.Context) bool
+		var sys *biz.SystemService
 		cfg := Config{Enabled: enabled}
 		app := fx.New(fx.NopLogger, Module, moduleInvokeDeps(), fx.Supply(cfg), fx.Replace(NewService(cfg, nil, nil, nil, nil, nil, nil, "")), fx.Invoke(fx.Annotate(
 			func(h func(context.Context) bool) { hook = h },
 			fx.ParamTags(`name:"hide_upstream_cost" optional:"true"`),
-		)))
+		)), fx.Populate(&sys))
 		require.NoError(t, app.Err())
 		require.Equalf(t, enabled, hook != nil, "enabled=%v: commercial off must leave GraphQL untouched", enabled)
+		require.Equalf(t, enabled, sys.UsageCostInjectionLocked, "enabled=%v: usage cost injection is locked off under billing only", enabled)
 	}
 }
 
