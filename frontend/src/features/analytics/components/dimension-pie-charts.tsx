@@ -93,6 +93,28 @@ interface PieChartCardProps {
   otherLabel: string;
 }
 
+interface PieChartTooltipProps {
+  // Injected by Recharts when it clones the tooltip element.
+  active?: boolean;
+  payload?: Array<{ name: string; value: number }>;
+  total: number;
+  valueFormatter: (val: number) => string;
+}
+
+function PieChartTooltip({ active, payload, total, valueFormatter }: PieChartTooltipProps) {
+  if (!active || !payload || payload.length === 0) return null;
+  const item = payload[0];
+  const percentage = total > 0 ? ((item.value / total) * 100).toFixed(1) : '0';
+  return (
+    <div className='rounded-md border bg-background p-2 shadow-md text-xs'>
+      <p className='font-medium'>{item.name}</p>
+      <p className='text-muted-foreground'>
+        {valueFormatter(item.value)} ({percentage}%)
+      </p>
+    </div>
+  );
+}
+
 function PieChartCard({ title, data, valueKey, valueFormatter, otherLabel }: PieChartCardProps) {
   const { t } = useTranslation();
   const legendRef = useRef<HTMLDivElement>(null);
@@ -159,20 +181,6 @@ function PieChartCard({ title, data, valueKey, valueFormatter, otherLabel }: Pie
   // 按百分比降序排序图例
   chartData.sort((a, b) => b.percentage - a.percentage);
 
-  const CustomTooltip = ({ active, payload }: { active?: boolean; payload?: Array<{ name: string; value: number }> }) => {
-    if (!active || !payload || payload.length === 0) return null;
-    const item = payload[0];
-    const percentage = total > 0 ? ((item.value / total) * 100).toFixed(1) : '0';
-    return (
-      <div className='rounded-md border bg-background p-2 shadow-md text-xs'>
-        <p className='font-medium'>{item.name}</p>
-        <p className='text-muted-foreground'>
-          {valueFormatter(item.value)} ({percentage}%)
-        </p>
-      </div>
-    );
-  };
-
   if (isCompact) {
     // 紧凑模式：饼图在上，图例在下
     return (
@@ -198,7 +206,7 @@ function PieChartCard({ title, data, valueKey, valueFormatter, otherLabel }: Pie
                     <Cell key={index} fill={COLORS[index % COLORS.length]} />
                   ))}
                 </Pie>
-                <Tooltip content={<CustomTooltip />} />
+                <Tooltip content={<PieChartTooltip total={total} valueFormatter={valueFormatter} />} />
                 <Legend
                   layout='vertical'
                   align='center'
@@ -246,7 +254,7 @@ function PieChartCard({ title, data, valueKey, valueFormatter, otherLabel }: Pie
                     <Cell key={index} fill={COLORS[index % COLORS.length]} />
                   ))}
                 </Pie>
-                <Tooltip content={<CustomTooltip />} />
+                <Tooltip content={<PieChartTooltip total={total} valueFormatter={valueFormatter} />} />
                 <Legend
                   layout='vertical'
                   align='center'
