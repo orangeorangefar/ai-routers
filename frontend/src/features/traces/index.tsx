@@ -78,11 +78,10 @@ function TracesContent() {
 
   const hasPaginationCursor = Boolean(startCursor || endCursor || cursorHistory.length > 0);
 
-  useEffect(() => {
-    if (sortingCursorResetPending && !hasPaginationCursor) {
-      setSortingCursorResetPending(false);
-    }
-  }, [hasPaginationCursor, sortingCursorResetPending]);
+  // Once the cursor reset has reached the URL, go back to the normal pagination args.
+  if (sortingCursorResetPending && !hasPaginationCursor) {
+    setSortingCursorResetPending(false);
+  }
 
   // Build where clause with filters
   const whereClause = (() => {
