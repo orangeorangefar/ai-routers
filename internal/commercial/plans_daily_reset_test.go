@@ -50,7 +50,7 @@ func TestPlanDailyQuota_ResetsAtMidnightInTheQuotaTimezone(t *testing.T) {
 	require.True(t, stored.DailyResetAt.Equal(sub.DailyResetAt), "stored as the same instant")
 
 	// The plan's day ran out of quota, and its reset time passed.
-	_, err = store.db.Exec(`UPDATE commercial_user_subscriptions SET daily_used_micro = 100000, daily_reset_at = ? WHERE id = ?`,
+	_, err = store.db.Exec(store.rebind(`UPDATE commercial_user_subscriptions SET daily_used_micro = 100000, daily_reset_at = ? WHERE id = ?`),
 		time.Now().UTC().Add(-time.Minute), sub.ID)
 	require.NoError(t, err)
 	stored, err = store.GetActiveSubscription(ctx, 7, nil)

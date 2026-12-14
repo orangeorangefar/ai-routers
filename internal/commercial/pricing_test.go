@@ -53,7 +53,7 @@ func tokenPrice(input, output string) objects.ModelPrice {
 func settledCost(t *testing.T, store *Store, usageLogID int) (upstream, retail int64) {
 	t.Helper()
 	require.NoError(t, store.db.QueryRow(
-		`SELECT upstream_cost_micro, retail_charge_micro FROM commercial_usage_settlements WHERE usage_log_id = ?`, usageLogID,
+		store.rebind(`SELECT upstream_cost_micro, retail_charge_micro FROM commercial_usage_settlements WHERE usage_log_id = ?`), usageLogID,
 	).Scan(&upstream, &retail))
 	return upstream, retail
 }

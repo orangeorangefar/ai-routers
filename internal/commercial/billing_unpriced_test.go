@@ -31,7 +31,7 @@ func settlementCostUnknown(t *testing.T, store *Store, usageLogID int) bool {
 	t.Helper()
 	var unknown bool
 	require.NoError(t, store.db.QueryRow(
-		`SELECT upstream_cost_unknown FROM commercial_usage_settlements WHERE usage_log_id = ?`, usageLogID).Scan(&unknown))
+		store.rebind(`SELECT upstream_cost_unknown FROM commercial_usage_settlements WHERE usage_log_id = ?`), usageLogID).Scan(&unknown))
 	return unknown
 }
 

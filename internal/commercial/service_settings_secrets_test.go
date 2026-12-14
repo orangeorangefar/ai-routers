@@ -32,7 +32,7 @@ func newKeyedService(store *Store, key string) *Service {
 func rawStoredSettings(t *testing.T, store *Store) string {
 	t.Helper()
 	var raw string
-	require.NoError(t, store.db.QueryRow(`SELECT setting_value FROM commercial_settings WHERE setting_key = ?`, runtimeSettingsKey).Scan(&raw))
+	require.NoError(t, store.db.QueryRow(store.rebind(`SELECT setting_value FROM commercial_settings WHERE setting_key = ?`), runtimeSettingsKey).Scan(&raw))
 	return raw
 }
 

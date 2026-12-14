@@ -2,6 +2,8 @@
 // 关联文件:
 //   internal/commercial/migrations.go
 //   internal/commercial/store_schema.go
+// 注意事项:
+//   跟随 AXONHUB_COMMERCIAL_TEST_PG_DSN / _MYSQL_DSN 在对应方言上跑；baseline 冻结的哈希取自 sqlite_master，只在 SQLite 上校验。
 
 package commercial
 
@@ -11,7 +13,6 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"regexp"
 	"slices"
 	"sync"
@@ -21,15 +22,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 )
-
-func openTestDB(t *testing.T, name string) *sql.DB {
-	t.Helper()
-	db, err := sql.Open("sqlite3", fmt.Sprintf("file:%s?mode=memory&cache=shared&_pragma=busy_timeout(5000)", name))
-	require.NoError(t, err)
-	db.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = db.Close() })
-	return db
-}
 
 func appliedMigrationIDs(t *testing.T, db *sql.DB) []string {
 	t.Helper()
@@ -79,6 +71,7 @@ func TestMigrations_IDsFollowConventionAndBaselineRunsFirst(t *testing.T) {
 // migrateBaseline is frozen. Databases created before versioned migrations already hold exactly its schema
 // and only record it as applied, so an edit would reach fresh databases alone: append a migration instead.
 func TestMigrations_BaselineIsFrozen(t *testing.T) {
+	skipUnlessSQLite(t, "the hash pins the baseline DDL SQLite stores in sqlite_master")
 	ctx := context.Background()
 	db := openTestDB(t, t.Name())
 	tx, err := db.BeginTx(ctx, nil)
@@ -125,15 +118,16 @@ func TestMigrations_LegacyDatabaseAdoptsBaseline(t *testing.T) {
 
 	// A database created before versioned migrations: tables exist, no commercial_schema_migrations.
 	// migrateBaseline is that DDL verbatim (TestMigrations_BaselineIsFrozen pins it).
+	d := testDialect()
 	tx, err := db.BeginTx(ctx, nil)
 	require.NoError(t, err)
-	require.NoError(t, migrateBaseline(ctx, tx, "sqlite3"))
+	require.NoError(t, migrateBaseline(ctx, tx, d))
 	require.NoError(t, tx.Commit())
 	now := time.Now().UTC()
-	_, err = db.Exec(`INSERT INTO commercial_wallets (user_id, balance_micro, invite_code, created_at, updated_at) VALUES (7, 123, 'ARLEGACY', ?, ?)`, now, now)
+	_, err = db.Exec(d.rebind(`INSERT INTO commercial_wallets (user_id, balance_micro, invite_code, created_at, updated_at) VALUES (7, 123, 'ARLEGACY', ?, ?)`), now, now)
 	require.NoError(t, err)
 
-	store, err := NewStore(ctx, db, "sqlite3")
+	store, err := NewStore(ctx, db, string(d))
 	require.NoError(t, err)
 	require.ElementsMatch(t, registeredMigrationIDs(), appliedMigrationIDs(t, db))
 
@@ -209,9 +203,10 @@ func TestMigrations_RunInIDOrderAndRollBackFailures(t *testing.T) {
 	err := store.migrate(ctx, []migration{failing})
 	require.ErrorContains(t, err, "20261213_test_0004_fails")
 	require.NotContains(t, appliedMigrationIDs(t, store.db), failing.ID)
-	var tables int
-	require.NoError(t, store.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'commercial_test_partial'`).Scan(&tables))
-	require.Zero(t, tables, "a failed migration must roll back its DDL")
+	if store.dialect != "mysql" { // MySQL commits DDL implicitly, which is why every Up must be re-entrant
+		var rows int
+		require.Error(t, store.db.QueryRow(`SELECT COUNT(*) FROM commercial_test_partial`).Scan(&rows), "a failed migration must roll back its DDL")
+	}
 
 	failing.Up = record("fixed")
 	require.NoError(t, store.migrate(ctx, []migration{failing}))
@@ -234,15 +229,19 @@ func TestMigrationHelpers_AreIdempotent(t *testing.T) {
 		require.NoError(t, tx.Commit())
 	}
 
-	var cols int
-	require.NoError(t, store.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('commercial_orders') WHERE name IN ('refunded_micro', 'refund_reason')`).Scan(&cols))
-	require.Equal(t, 2, cols)
-	var idx int
-	require.NoError(t, store.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name IN ('idx_commercial_orders_refunded', 'uq_commercial_orders_trade')`).Scan(&idx))
-	require.Equal(t, 2, idx)
+	for _, column := range []string{"refunded_micro", "refund_reason"} {
+		exists, err := columnExists(ctx, store.db, store.dialect, "commercial_orders", column)
+		require.NoError(t, err)
+		require.True(t, exists, column)
+	}
+	for _, index := range []string{"idx_commercial_orders_refunded", "uq_commercial_orders_trade"} {
+		exists, err := indexExists(ctx, store.db, store.dialect, "commercial_orders", index)
+		require.NoError(t, err)
+		require.True(t, exists, index)
+	}
 
 	tx, err := store.db.BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback() }()
-	require.ErrorContains(t, addColumnIfNotExists(ctx, tx, store.dialect, "commercial_orders", "x", map[dialect]string{"postgres": "TEXT"}), "no DDL")
+	require.ErrorContains(t, addColumnIfNotExists(ctx, tx, store.dialect, "commercial_orders", "x", map[dialect]string{"oracle": "TEXT"}), "no DDL")
 }

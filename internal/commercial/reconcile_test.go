@@ -8,10 +8,8 @@ package commercial
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -41,13 +39,10 @@ type reconcileEnv struct {
 
 func newReconcileEnv(t *testing.T) *reconcileEnv {
 	t.Helper()
-	sqlDB, err := sql.Open("sqlite3", fmt.Sprintf("file:%s_rec?mode=memory&cache=shared&_pragma=busy_timeout(5000)", t.Name()))
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = sqlDB.Close() })
-	client := enttest.NewClient(t, enttest.WithOptions(ent.Driver(entsql.OpenDB("sqlite3", sqlDB))),
+	sqlDB := openTestDB(t, t.Name()+"_rec")
+	client := enttest.NewClient(t, enttest.WithOptions(ent.Driver(entsql.OpenDB(string(testDialect()), sqlDB))),
 		enttest.WithMigrateOptions(migrate.WithGlobalUniqueID(false), migrate.WithForeignKeys(false)))
-	store, err := NewStore(context.Background(), sqlDB, "sqlite3")
+	store, err := NewStore(context.Background(), sqlDB, string(testDialect()))
 	require.NoError(t, err)
 	svc := NewService(DefaultConfig(), store, NewMemoryReservationStore(), client, nil, nil, nil, "")
 	useSystemCurrency(svc, "USD")
@@ -84,14 +79,14 @@ func (e *reconcileEnv) usage(key *ent.APIKey, player *ent.User, costUSD float64,
 func (e *reconcileEnv) watermark(t *testing.T) int64 {
 	t.Helper()
 	var wm int64
-	require.NoError(t, e.store.db.QueryRow(`SELECT watermark FROM commercial_job_state WHERE name = ?`, reconcileJob).Scan(&wm))
+	require.NoError(t, e.store.db.QueryRow(e.store.rebind(`SELECT watermark FROM commercial_job_state WHERE name = ?`), reconcileJob).Scan(&wm))
 	return wm
 }
 
 func settlementExists(t *testing.T, store *Store, usageLogID int) bool {
 	t.Helper()
 	var n int
-	require.NoError(t, store.db.QueryRow(`SELECT COUNT(*) FROM commercial_usage_settlements WHERE usage_log_id = ?`, usageLogID).Scan(&n))
+	require.NoError(t, store.db.QueryRow(store.rebind(`SELECT COUNT(*) FROM commercial_usage_settlements WHERE usage_log_id = ?`), usageLogID).Scan(&n))
 	return n > 0
 }
 
@@ -249,7 +244,7 @@ func TestReconciler_StartsAndStopsWithTheLifecycle(t *testing.T) {
 	require.NoError(t, r.start(context.Background()))
 	require.Eventually(t, func() bool {
 		var holder string
-		err := e.store.db.QueryRow(`SELECT holder FROM commercial_job_state WHERE name = ?`, reconcileJob).Scan(&holder)
+		err := e.store.db.QueryRow(e.store.rebind(`SELECT holder FROM commercial_job_state WHERE name = ?`), reconcileJob).Scan(&holder)
 		return err == nil && holder == r.holder
 	}, 5*time.Second, 10*time.Millisecond)
 	require.NoError(t, r.stop(context.Background()))

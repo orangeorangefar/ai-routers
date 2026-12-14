@@ -175,21 +175,27 @@ func addColumnIfNotExists(ctx context.Context, tx *sql.Tx, d dialect, table, col
 		return fmt.Errorf("add column %s.%s: no DDL for dialect %s", table, column, d)
 	}
 
-	var q string
-	switch d {
-	case "postgres":
-		q = `SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1 AND column_name = $2`
-	case "mysql":
-		q = `SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?`
-	default:
-		q = `SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?`
-	}
-	var n int
-	if err := tx.QueryRowContext(ctx, q, table, column).Scan(&n); err != nil || n > 0 {
+	if exists, err := columnExists(ctx, tx, d, table, column); err != nil || exists {
 		return err
 	}
 	_, err := tx.ExecContext(ctx, fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s", table, column, ddl))
 	return err
+}
+
+// columnExists reports whether table has column, looking in the catalog of the current schema.
+func columnExists(ctx context.Context, q queryRower, d dialect, table, column string) (bool, error) {
+	var query string
+	switch d {
+	case "postgres":
+		query = `SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1 AND column_name = $2`
+	case "mysql":
+		query = `SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?`
+	default:
+		query = `SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?`
+	}
+	var n int
+	err := q.QueryRowContext(ctx, query, table, column).Scan(&n)
+	return n > 0, err
 }
 
 // createIndexIfNotExists runs CREATE [UNIQUE] INDEX index ON table(columns) unless the index exists.
@@ -201,21 +207,33 @@ func createIndexIfNotExists(ctx context.Context, tx *sql.Tx, d dialect, index, t
 		kind = "UNIQUE INDEX"
 	}
 	ifNotExists := "IF NOT EXISTS "
+	if d == "mysql" {
+		ifNotExists = ""
+	}
+	if d != "sqlite3" {
+		if exists, err := indexExists(ctx, tx, d, table, index); err != nil || exists {
+			return err
+		}
+	}
+	_, err := tx.ExecContext(ctx, fmt.Sprintf("CREATE %s %s%s ON %s(%s)", kind, ifNotExists, index, table, columns))
+	return err
+}
+
+// indexExists reports whether index exists, looking in the catalog of the current schema. MySQL names indexes per
+// table; the other dialects per schema.
+func indexExists(ctx context.Context, q queryRower, d dialect, table, index string) (bool, error) {
 	var n int
 	var err error
 	switch d {
 	case "postgres":
-		err = tx.QueryRowContext(ctx,
+		err = q.QueryRowContext(ctx,
 			`SELECT COUNT(*) FROM pg_indexes WHERE schemaname = current_schema() AND indexname = $1`, index).Scan(&n)
 	case "mysql":
-		ifNotExists = ""
-		err = tx.QueryRowContext(ctx,
+		err = q.QueryRowContext(ctx,
 			`SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = ? AND index_name = ?`,
 			table, index).Scan(&n)
+	default:
+		err = q.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = ?`, index).Scan(&n)
 	}
-	if err != nil || n > 0 {
-		return err
-	}
-	_, err = tx.ExecContext(ctx, fmt.Sprintf("CREATE %s %s%s ON %s(%s)", kind, ifNotExists, index, table, columns))
-	return err
+	return n > 0, err
 }
