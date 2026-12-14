@@ -21,20 +21,21 @@ export function useRequestPermissions(): RequestPermissions {
   const user = meData || authUser;
   const systemScopes = user?.scopes || [];
   const isOwner = user?.isOwner || false;
+  const projects = user?.projects;
 
   // Get project-level scopes for the selected project
   const projectScopes = useMemo(() => {
-    if (!selectedProjectId || !user?.projects) {
+    if (!selectedProjectId || !projects) {
       return [];
     }
-    const project = user.projects.find((p) => p.projectID === selectedProjectId);
+    const project = projects.find((p) => p.projectID === selectedProjectId);
     return project?.effectiveScopes || project?.scopes || [];
-  }, [selectedProjectId, user?.projects]);
+  }, [selectedProjectId, projects]);
 
   const isProjectOwner = useMemo(() => {
     if (isOwner) return true;
-    return user?.projects?.some((project) => project.projectID === selectedProjectId && project.isOwner) ?? false;
-  }, [isOwner, selectedProjectId, user?.projects]);
+    return projects?.some((project) => project.projectID === selectedProjectId && project.isOwner) ?? false;
+  }, [isOwner, selectedProjectId, projects]);
 
   const permissions = useMemo(() => {
     // 合并系统级和项目级权限

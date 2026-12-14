@@ -42,9 +42,15 @@ export function TimeField({
   const [inputValue, setInputValue] = React.useState(() => timeToString(value))
   const lastValidValueRef = React.useRef<TimeValue>(value)
 
+  // A new value from the parent replaces whatever is being typed.
+  const [syncedValue, setSyncedValue] = React.useState(value)
+  if (syncedValue !== value) {
+    setSyncedValue(value)
+    setInputValue(timeToString(value))
+  }
+
   React.useEffect(() => {
     lastValidValueRef.current = value
-    setInputValue(timeToString(value))
   }, [value])
 
   const commitInput = React.useCallback(() => {

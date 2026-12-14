@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { useChannelSuccessRates, useTokensByChannel, type TokensByChannel } from '../data/dashboard';
 import { Button } from '@/components/ui/button';
@@ -113,11 +113,6 @@ export default function DashboardChannelSuccessRates() {
     currentPage * PAGE_SIZE
   );
 
-  // Reset to page 1 when filters change
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [timeWindow, filterType, showWarningsOnly, sortField, sortOrder]);
-
   const handleBack = () => {
     navigate({ to: '/' });
   };
@@ -166,7 +161,13 @@ export default function DashboardChannelSuccessRates() {
 
           <div className="flex flex-wrap items-center gap-2">
             {/* Time window */}
-            <Select value={timeWindow} onValueChange={setTimeWindow}>
+            <Select
+              value={timeWindow}
+              onValueChange={(value) => {
+                setTimeWindow(value);
+                setCurrentPage(1);
+              }}
+            >
               <SelectTrigger className="w-[120px]">
                 <SelectValue />
               </SelectTrigger>
@@ -178,7 +179,13 @@ export default function DashboardChannelSuccessRates() {
             </Select>
 
             {/* Channel type filter */}
-            <Select value={filterType} onValueChange={setFilterType}>
+            <Select
+              value={filterType}
+              onValueChange={(value) => {
+                setFilterType(value);
+                setCurrentPage(1);
+              }}
+            >
               <SelectTrigger className="w-[150px]">
                 <SelectValue />
               </SelectTrigger>
@@ -194,12 +201,24 @@ export default function DashboardChannelSuccessRates() {
 
             {/* Show warnings only */}
             <label className="flex items-center gap-2 whitespace-nowrap text-sm">
-              <Checkbox checked={showWarningsOnly} onCheckedChange={(checked) => setShowWarningsOnly(checked === true)} />
+              <Checkbox
+                checked={showWarningsOnly}
+                onCheckedChange={(checked) => {
+                  setShowWarningsOnly(checked === true);
+                  setCurrentPage(1);
+                }}
+              />
               {t('dashboard.channelSuccessRates.showWarnings')}
             </label>
 
             {/* Sort field */}
-            <Select value={sortField} onValueChange={(value) => setSortField(value as SortField)}>
+            <Select
+              value={sortField}
+              onValueChange={(value) => {
+                setSortField(value as SortField);
+                setCurrentPage(1);
+              }}
+            >
               <SelectTrigger className="w-[150px]">
                 <SelectValue />
               </SelectTrigger>
@@ -215,7 +234,13 @@ export default function DashboardChannelSuccessRates() {
             </Select>
 
             {/* Sort order */}
-            <Select value={sortOrder} onValueChange={(value) => setSortOrder(value as SortOrder)}>
+            <Select
+              value={sortOrder}
+              onValueChange={(value) => {
+                setSortOrder(value as SortOrder);
+                setCurrentPage(1);
+              }}
+            >
               <SelectTrigger className="w-[100px]">
                 <SelectValue />
               </SelectTrigger>

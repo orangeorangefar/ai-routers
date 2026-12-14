@@ -287,8 +287,9 @@ const AnimatedLineBackground: FC = () => {
     [processAnimationFrame]
   );
 
+  // Named so the frame callback can reschedule itself without reading `animate` before it is assigned.
   const animate = useCallback(
-    (timestamp: number) => {
+    function loop(timestamp: number) {
       if (document.visibilityState !== 'visible') {
         animationRef.current = null;
         return;
@@ -303,7 +304,7 @@ const AnimatedLineBackground: FC = () => {
       processAnimationFrame(timestamp - lastTimestampRef.current);
       lastTimestampRef.current = timestamp;
 
-      animationRef.current = requestAnimationFrame(animate);
+      animationRef.current = requestAnimationFrame(loop);
     },
     [processAnimationFrame]
   );

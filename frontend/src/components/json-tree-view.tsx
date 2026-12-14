@@ -321,14 +321,16 @@ function JsonValue({ name, data, parentData }: { name: string; data: any; parent
   const [showRawString, setShowRawString] = React.useState(false);
   const dataType = typeof data;
 
-  // Derived: local override takes precedence, otherwise follow global.
-  const isExpanded = localExpanded ?? globalStringExpanded;
-
   // Reset local override whenever the global toggle changes.
-  React.useEffect(() => {
+  const [syncedGlobal, setSyncedGlobal] = React.useState(globalStringExpanded);
+  if (syncedGlobal !== globalStringExpanded) {
+    setSyncedGlobal(globalStringExpanded);
     setLocalExpanded(null);
     setShowRawString(false);
-  }, [globalStringExpanded]);
+  }
+
+  // Derived: local override takes precedence, otherwise follow global.
+  const isExpanded = localExpanded ?? globalStringExpanded;
 
   if (data === null) return <span className='text-rose-500'>null</span>;
   if (data === undefined) return <span className='text-muted-foreground'>undefined</span>;

@@ -14,26 +14,27 @@ export function useRoutePermissions() {
   const user = meData || authUser;
   const systemScopes = user?.scopes || [];
   const isOwner = user?.isOwner || false;
+  const projects = user?.projects;
 
   // Get project-level scopes for the selected project
   const projectScopes = useMemo(() => {
-    if (!selectedProjectId || !user?.projects) {
+    if (!selectedProjectId || !projects) {
       return [];
     }
-    const project = user.projects.find((p) => p.projectID === selectedProjectId);
+    const project = projects.find((p) => p.projectID === selectedProjectId);
     return project?.effectiveScopes || project?.scopes || [];
-  }, [selectedProjectId, user?.projects]);
+  }, [selectedProjectId, projects]);
 
   const isProjectOwner = useMemo(() => {
     if (isOwner) {
       return true;
     }
-    if (!selectedProjectId || !user?.projects) {
+    if (!selectedProjectId || !projects) {
       return false;
     }
-    const project = user.projects.find((p) => p.projectID === selectedProjectId);
+    const project = projects.find((p) => p.projectID === selectedProjectId);
     return project?.isOwner || false;
-  }, [isOwner, selectedProjectId, user?.projects]);
+  }, [isOwner, selectedProjectId, projects]);
 
   // 检查路由权限（根据 scopeLevel 决定检查哪个级别的权限）
   const hasRouteAccess = (routeConfig: RouteConfig, groupScopeLevel?: ScopeLevel): boolean => {

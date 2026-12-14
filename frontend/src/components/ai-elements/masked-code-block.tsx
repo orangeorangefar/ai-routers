@@ -1,6 +1,6 @@
 'use client';
 
-import { type ComponentProps, createContext, type HTMLAttributes, useContext, useEffect, useRef, useState } from 'react';
+import { type ComponentProps, createContext, type HTMLAttributes, useContext, useEffect, useState } from 'react';
 import { CheckIcon, CopyIcon } from 'lucide-react';
 import { type BundledLanguage, codeToHtml, type ShikiTransformer } from 'shiki';
 import { copyTextToClipboard } from '@/lib/clipboard';
@@ -59,34 +59,30 @@ export async function highlightMaskedCode(code: string, language: BundledLanguag
   ]);
 }
 
+type HighlightResult = { code: string; language: BundledLanguage; showLineNumbers: boolean; light: string; dark: string };
+
 export const MaskedCodeBlock = ({ displayCode, realCode, language, showLineNumbers = false, preRenderedHtml, className, children, ...props }: MaskedCodeBlockProps) => {
-  const [html, setHtml] = useState<string>(preRenderedHtml?.light || '');
-  const [darkHtml, setDarkHtml] = useState<string>(preRenderedHtml?.dark || '');
-  const [isLoading, setIsLoading] = useState(!preRenderedHtml);
-  const mounted = useRef(false);
+  // Self-highlighted output, tagged with its inputs so a stale result is never shown for new code.
+  const [highlighted, setHighlighted] = useState<HighlightResult>();
+  const hasPreRendered = !!preRenderedHtml;
 
   useEffect(() => {
-    if (preRenderedHtml) {
-      setHtml(preRenderedHtml.light);
-      setDarkHtml(preRenderedHtml.dark);
-      setIsLoading(false);
-      return;
-    }
+    if (hasPreRendered) return;
 
-    setIsLoading(true);
+    let cancelled = false;
     highlightMaskedCode(displayCode, language, showLineNumbers).then(([light, dark]) => {
-      if (!mounted.current) {
-        setHtml(light);
-        setDarkHtml(dark);
-        setIsLoading(false);
-        mounted.current = true;
-      }
+      if (!cancelled) setHighlighted({ code: displayCode, language, showLineNumbers, light, dark });
     });
 
     return () => {
-      mounted.current = false;
+      cancelled = true;
     };
-  }, [displayCode, language, showLineNumbers, preRenderedHtml]);
+  }, [displayCode, language, showLineNumbers, hasPreRendered]);
+
+  const isFresh = highlighted?.code === displayCode && highlighted.language === language && highlighted.showLineNumbers === showLineNumbers;
+  const html = preRenderedHtml ? preRenderedHtml.light : isFresh ? highlighted.light : '';
+  const darkHtml = preRenderedHtml ? preRenderedHtml.dark : isFresh ? highlighted.dark : '';
+  const isLoading = !preRenderedHtml && !isFresh;
 
   return (
     <MaskedCodeBlockContext.Provider value={{ displayCode, realCode }}>

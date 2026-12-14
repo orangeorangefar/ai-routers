@@ -55,11 +55,12 @@ export function getSharedClaudeBlockReason(reasons: (string | null)[]) {
   return reasons.every((reason) => reason === reasons[0]) ? reasons[0] : null;
 }
 
-export function ClaudeResetCredits({ channelID, resets }: { channelID: string; resets?: ProviderQuotaResetList }) {
+// now comes from the parent quota row's clock so render stays pure and the
+// cooldown and expiry checks advance with the row's countdowns.
+export function ClaudeResetCredits({ channelID, resets, now }: { channelID: string; resets?: ProviderQuotaResetList; now: number }) {
   const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const [pendingID, setPendingID] = useState<string | null>(null);
-  const now = Date.now();
   const grants = (resets?.resets ?? [])
     .filter((grant) => (!grant.expiresAt || Date.parse(grant.expiresAt) > now) && (!grant.grantedAt || Date.parse(grant.grantedAt) <= now))
     .sort((a, b) => Number(!!b.recommended) - Number(!!a.recommended));

@@ -64,9 +64,11 @@ export function PageHeader({
   // Reset the disclosure when the text changes so a different description never
   // inherits the previous expanded state.
   const descriptionKey = paragraphs.join('\u0000');
-  React.useEffect(() => {
+  const [expandedFor, setExpandedFor] = React.useState(descriptionKey);
+  if (expandedFor !== descriptionKey) {
+    setExpandedFor(descriptionKey);
     setExpanded(false);
-  }, [descriptionKey]);
+  }
 
   React.useEffect(() => {
     const probe = probeRef.current;

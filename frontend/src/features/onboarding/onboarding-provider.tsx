@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { useOnboardingInfo } from '@/features/system/data/system';
 import { useAuthStore } from '@/stores/authStore';
 import { AutoDisableChannelOnboardingFlow } from './auto-disable-channel-onboarding-flow';
@@ -14,25 +14,40 @@ interface OnboardingProviderProps {
   onComplete?: () => void;
 }
 
+// Returns null while the info is still loading for an owner: keep whatever is showing.
+function resolveOnboardingMode(
+  onboardingInfo: ReturnType<typeof useOnboardingInfo>['data'],
+  isLoading: boolean,
+  showOnboarding: boolean,
+  isOwner: boolean
+): OnboardingMode | null {
+  if (!showOnboarding || !isOwner) return 'none';
+  if (isLoading) return null;
+  if (!onboardingInfo || !onboardingInfo.onboarded) return 'main';
+  if (!onboardingInfo.autoDisableChannel?.onboarded) return 'autoDisableChannel';
+  return 'none';
+}
+
 export function OnboardingProvider({ children, showOnboarding = true, onComplete }: OnboardingProviderProps) {
   const { data: onboardingInfo, isLoading } = useOnboardingInfo();
-  const [mode, setMode] = useState<OnboardingMode>('none');
   const user = useAuthStore((state) => state.auth.user);
   const isOwner = user?.isOwner ?? false;
+  const [mode, setMode] = useState<OnboardingMode>(
+    () => resolveOnboardingMode(onboardingInfo, isLoading, showOnboarding, isOwner) ?? 'none'
+  );
 
-  useEffect(() => {
-    if (!isLoading && showOnboarding && isOwner) {
-      if (!onboardingInfo || !onboardingInfo.onboarded) {
-        setMode('main');
-      } else if (!onboardingInfo.autoDisableChannel?.onboarded) {
-        setMode('autoDisableChannel');
-      } else {
-        setMode('none');
-      }
-    } else if (!showOnboarding || !isOwner) {
-      setMode('none');
-    }
-  }, [onboardingInfo, isLoading, showOnboarding, isOwner]);
+  // Recompute when the inputs change; completing a flow sets 'none' until they do.
+  const [syncedFrom, setSyncedFrom] = useState({ onboardingInfo, isLoading, showOnboarding, isOwner });
+  if (
+    syncedFrom.onboardingInfo !== onboardingInfo ||
+    syncedFrom.isLoading !== isLoading ||
+    syncedFrom.showOnboarding !== showOnboarding ||
+    syncedFrom.isOwner !== isOwner
+  ) {
+    setSyncedFrom({ onboardingInfo, isLoading, showOnboarding, isOwner });
+    const next = resolveOnboardingMode(onboardingInfo, isLoading, showOnboarding, isOwner);
+    if (next) setMode(next);
+  }
 
   const handleComplete = () => {
     setMode('none');

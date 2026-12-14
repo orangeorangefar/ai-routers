@@ -5,7 +5,7 @@
 //   frontend/src/locales/en/commercial.json
 //   frontend/src/locales/zh-CN/commercial.json
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -53,6 +53,19 @@ import {
 import { downloadSafeCsv } from '../csv';
 
 const PAGE_SIZE = 20;
+
+// Raw string inputs for the numeric settings, so editing decimals never snaps prematurely.
+function toNumInputs(d: RuntimeSettings) {
+  return {
+    sell_price_multiplier: String(d.sell_price_multiplier),
+    cny_per_usd: String(d.cny_per_usd),
+    welcome_credit_usd: String(microToUSD(d.welcome_credit_micro_usd)),
+    min_reserve_usd: String(microToUSD(d.min_reserve_micro_usd)),
+    fallback_per_1k_usd: String(microToUSD(d.fallback_per_1k_micro_usd)),
+    invite_rebate_percent: String(d.invite_rebate_percent),
+    invite_rebate_fixed_usd: String(microToUSD(d.invite_rebate_fixed_micro_usd)),
+  };
+}
 
 export default function CommercialAdminConsole() {
   const { t } = useTranslation();
@@ -138,21 +151,15 @@ export default function CommercialAdminConsole() {
     enabled: isOwner,
   });
 
-  useEffect(() => {
+  // Re-seed the editable draft whenever a new settings snapshot arrives (first load and refetches).
+  const [seededSettings, setSeededSettings] = useState<RuntimeSettings | undefined>(undefined);
+  if (settingsQuery.data !== seededSettings) {
+    setSeededSettings(settingsQuery.data);
     if (settingsQuery.data) {
-      const d = settingsQuery.data;
-      setSettingsDraft(d);
-      setNumInputs({
-        sell_price_multiplier: String(d.sell_price_multiplier),
-        cny_per_usd: String(d.cny_per_usd),
-        welcome_credit_usd: String(microToUSD(d.welcome_credit_micro_usd)),
-        min_reserve_usd: String(microToUSD(d.min_reserve_micro_usd)),
-        fallback_per_1k_usd: String(microToUSD(d.fallback_per_1k_micro_usd)),
-        invite_rebate_percent: String(d.invite_rebate_percent),
-        invite_rebate_fixed_usd: String(microToUSD(d.invite_rebate_fixed_micro_usd)),
-      });
+      setSettingsDraft(settingsQuery.data);
+      setNumInputs(toNumInputs(settingsQuery.data));
     }
-  }, [settingsQuery.data]);
+  }
 
   const refreshAll = () => {
     void queryClient.invalidateQueries({ queryKey: ['commercial-admin'] });
@@ -273,15 +280,7 @@ export default function CommercialAdminConsole() {
     },
     onSuccess: (saved) => {
       setSettingsDraft(saved);
-      setNumInputs({
-        sell_price_multiplier: String(saved.sell_price_multiplier),
-        cny_per_usd: String(saved.cny_per_usd),
-        welcome_credit_usd: String(microToUSD(saved.welcome_credit_micro_usd)),
-        min_reserve_usd: String(microToUSD(saved.min_reserve_micro_usd)),
-        fallback_per_1k_usd: String(microToUSD(saved.fallback_per_1k_micro_usd)),
-        invite_rebate_percent: String(saved.invite_rebate_percent),
-        invite_rebate_fixed_usd: String(microToUSD(saved.invite_rebate_fixed_micro_usd)),
-      });
+      setNumInputs(toNumInputs(saved));
       toast.success(t('commercial.admin.settings.saved'));
       refreshAll();
     },

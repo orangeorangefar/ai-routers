@@ -1,7 +1,7 @@
 'use client';
 
-import { type CSSProperties, type ElementType, type JSX, memo, useMemo } from 'react';
-import { motion } from 'motion/react';
+import { type CSSProperties, type ElementType, memo, useMemo } from 'react';
+import { type DOMMotionComponents, motion } from 'motion/react';
 import { cn } from '@/lib/utils';
 
 export type TextShimmerProps = {
@@ -13,7 +13,8 @@ export type TextShimmerProps = {
 };
 
 const ShimmerComponent = ({ children, as: Component = 'p', className, duration = 2, spread = 2 }: TextShimmerProps) => {
-  const MotionComponent = motion.create(Component as keyof JSX.IntrinsicElements);
+  // motion.<tag> is cached per tag by motion, so the element keeps its identity (and animation) across renders.
+  const MotionComponent = motion[Component as keyof DOMMotionComponents];
 
   const dynamicSpread = useMemo(() => (children?.length ?? 0) * spread, [children, spread]);
 

@@ -58,14 +58,19 @@ interface ModelAutoCompleteWrapperProps {
   portalContainer: HTMLDivElement | null;
 }
 
+const selectedModelLabel = (value: string | undefined, modelOptions: Array<{ value: string; label: string }>) =>
+  modelOptions.find((opt) => opt.value === value)?.label || value || '';
+
 function ModelAutoCompleteWrapper({ field, modelOptions, portalContainer }: ModelAutoCompleteWrapperProps) {
   const { t } = useTranslation();
-  const [searchValue, setSearchValue] = useState('');
+  const [searchValue, setSearchValue] = useState(() => selectedModelLabel(field.value, modelOptions));
 
-  useEffect(() => {
-    const selectedOption = modelOptions.find((opt) => opt.value === field.value);
-    setSearchValue(selectedOption?.label || field.value || '');
-  }, [field.value, modelOptions]);
+  // Show the selected model's label again whenever the value or the option list changes.
+  const [syncedFrom, setSyncedFrom] = useState({ value: field.value, modelOptions });
+  if (syncedFrom.value !== field.value || syncedFrom.modelOptions !== modelOptions) {
+    setSyncedFrom({ value: field.value, modelOptions });
+    setSearchValue(selectedModelLabel(field.value, modelOptions));
+  }
 
   return (
     <AutoComplete

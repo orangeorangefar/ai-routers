@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useMemo } from 'react';
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { useSortable } from '@dnd-kit/sortable';
@@ -56,17 +56,20 @@ export function DataTableColumnOrderDialog<TData>({
 }: DataTableColumnOrderDialogProps<TData>) {
   const { t } = useTranslation();
   const reorderableIds = useMemo(() => getReorderableColumnIds(table), [table, open]);
+  const columnOrder = table.getState().columnOrder;
 
   const [items, setItems] = useState<string[]>([]);
 
-  useEffect(() => {
+  // Re-seed from the table whenever the open dialog's inputs change (on open and after each applied order).
+  const [seededFrom, setSeededFrom] = useState<{ open: boolean; reorderableIds: string[]; columnOrder: string[] } | null>(null);
+  if (seededFrom?.open !== open || seededFrom.reorderableIds !== reorderableIds || seededFrom.columnOrder !== columnOrder) {
+    setSeededFrom({ open, reorderableIds, columnOrder });
     if (open) {
-      const current = table.getState().columnOrder;
-      const seeded = current.length > 0 ? current.filter((id) => reorderableIds.includes(id)) : [...reorderableIds];
+      const seeded = columnOrder.length > 0 ? columnOrder.filter((id) => reorderableIds.includes(id)) : [...reorderableIds];
       const missing = reorderableIds.filter((id) => !seeded.includes(id));
       setItems([...seeded, ...missing]);
     }
-  }, [open, reorderableIds, table.getState().columnOrder]);
+  }
 
   const labelOf = (id: string): string => {
     if (getColumnLabel) return getColumnLabel(id);
