@@ -8,7 +8,7 @@ This repository is a modified version of AxonHub (`looplj/axonhub`, Apache-2.0).
 
 - 上游 / Upstream: `upstream/unstable`
 - 合并基点 / Merge base: `11aae6c4f5f493e22e8fc6d21750215d483ee5da`
-- 文件数 / Files: 103
+- 文件数 / Files: 124
 
 - `.dockerignore`
 - `.github/ISSUE_TEMPLATE/bug_report.yml`
@@ -81,14 +81,32 @@ This repository is a modified version of AxonHub (`looplj/axonhub`, Apache-2.0).
 - `frontend/vite.config.ts`
 - `internal/authz/scope.go`
 - `internal/authz/scope_test.go`
+- `internal/ent/channelprobe/channelprobe.go`
+- `internal/ent/channelprobe_query.go`
+- `internal/ent/client.go`
+- `internal/ent/internal/schema.go`
+- `internal/ent/requestexecution/requestexecution.go`
+- `internal/ent/requestexecution_create.go`
+- `internal/ent/requestexecution_query.go`
+- `internal/ent/requestexecution_update.go`
+- `internal/ent/runtime/runtime.go`
+- `internal/ent/schema/channel_probe.go`
+- `internal/ent/schema/request_execution.go`
 - `internal/objects/response.go`
 - `internal/scopes/plugin.go`
 - `internal/scopes/rule_user_project_scope.go`
+- `internal/scopes/rule_user_project_scope_requests.go`
 - `internal/scopes/scopes.go`
 - `internal/server/api/auth.go`
+- `internal/server/api/stream_lifecycle_test.go`
 - `internal/server/api/system.go`
+- `internal/server/biz/api_key.go`
+- `internal/server/biz/api_key_profile_template.go`
 - `internal/server/biz/auth.go`
 - `internal/server/biz/fx_module.go`
+- `internal/server/biz/prompt_protection_preview.go`
+- `internal/server/biz/quota.go`
+- `internal/server/biz/quota_test.go`
 - `internal/server/biz/realtime_billing.go`
 - `internal/server/biz/system.go`
 - `internal/server/biz/usage_log.go`
@@ -102,10 +120,13 @@ This repository is a modified version of AxonHub (`looplj/axonhub`, Apache-2.0).
 - `internal/server/gql/axonhub.resolvers.go`
 - `internal/server/gql/dashboard.resolvers.go`
 - `internal/server/gql/graphql.go`
+- `internal/server/gql/me.resolvers.go`
 - `internal/server/gql/openapi/graphql.go`
 - `internal/server/gql/openapi/openapi_e2e_test.go`
 - `internal/server/gql/plugin_task_graphql.go`
+- `internal/server/gql/system.resolvers.go`
 - `internal/server/middleware/auth.go`
+- `internal/server/plugin/manager_test.go`
 - `internal/server/routes.go`
 - `internal/server/server.go`
 - `internal/server/static/embed.go`
