@@ -67,17 +67,19 @@ function RulesContent() {
     orderBy: currentOrderBy,
   });
 
+  const pageInfo = data?.pageInfo;
+
   const handleNextPage = useCallback(() => {
-    if (data?.pageInfo?.hasNextPage && data?.pageInfo?.endCursor) {
-      setCursors(data.pageInfo.startCursor ?? undefined, data.pageInfo.endCursor ?? undefined, 'after');
+    if (pageInfo?.hasNextPage && pageInfo.endCursor) {
+      setCursors(pageInfo.startCursor ?? undefined, pageInfo.endCursor ?? undefined, 'after');
     }
-  }, [data?.pageInfo, setCursors]);
+  }, [pageInfo, setCursors]);
 
   const handlePreviousPage = useCallback(() => {
-    if (data?.pageInfo?.hasPreviousPage) {
-      setCursors(data.pageInfo.startCursor ?? undefined, data.pageInfo.endCursor ?? undefined, 'before');
+    if (pageInfo?.hasPreviousPage) {
+      setCursors(pageInfo.startCursor ?? undefined, pageInfo.endCursor ?? undefined, 'before');
     }
-  }, [data?.pageInfo, setCursors]);
+  }, [pageInfo, setCursors]);
 
   const handlePageSizeChange = useCallback(
     (newPageSize: number) => {
