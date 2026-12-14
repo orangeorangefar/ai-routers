@@ -1,4 +1,5 @@
-// 职责: 测试毛利报表：收入只算钱包实付与套餐销售，已知与未知上游成本分列，按 quota_timezone 分日，以及逐笔明细 CSV 流式导出。
+// 职责: 测试毛利报表：收入只算钱包实付与套餐销售，已知与未知上游成本分列，按 quota_timezone 分日，
+//   套餐订单退款在退款当天冲减套餐销售、充值退款与注销放弃的余额单列不计收入，以及逐笔明细 CSV 流式导出。
 // 关联文件:
 //   internal/commercial/store_reports.go
 //   internal/commercial/store_report_export.go
@@ -211,6 +212,71 @@ func TestAdminOverview_ReadsTheRangeFromTheQuery(t *testing.T) {
 		w = serveJSON(router, http.MethodGet, "/admin/commercial/manage/reports/export?"+q, "")
 		require.Equal(t, http.StatusBadRequest, w.Code, q)
 	}
+}
+
+func TestProfitReport_RefundsAndForfeitedBalances(t *testing.T) {
+	ctx := t.Context()
+	store := newTestStore(t)
+	plan, err := store.CreatePlan(ctx, Plan{Slug: "p", NameEn: "P", PriceMicro: 10_000_000, DurationDays: 30, DailyQuotaMicro: 1_000_000, Enabled: true})
+	require.NoError(t, err)
+	refund := func(orderNo, refundNo string, amount int64, offline bool) {
+		t.Helper()
+		_, _, err := store.BeginRefund(ctx, refundStart{OrderNo: orderNo, RefundNo: refundNo, AmountMicro: amount, Offline: offline, CreatedBy: 1})
+		require.NoError(t, err)
+	}
+
+	// A plan bought through the gateway two days ago, partly refunded today.
+	planOrder := paidTestOrder(t, store, nil, Order{OrderNo: "ORD-RPT-PLAN", UserID: 1, OrderType: OrderTypePlan, PlanID: &plan.ID,
+		Provider: "sandbox", AmountMicro: 10_000_000, Currency: "USD"})
+	sold := time.Now().AddDate(0, 0, -2).UTC()
+	for _, q := range []string{`UPDATE commercial_ledger_entries SET created_at = ? WHERE ref_id = ?`, `UPDATE commercial_orders SET paid_at = ? WHERE order_no = ?`} {
+		_, err = store.db.ExecContext(ctx, store.rebind(q), sold, planOrder.OrderNo)
+		require.NoError(t, err)
+	}
+	refund(planOrder.OrderNo, "RF-PLAN", 4_000_000, true)
+
+	topup := paidTestOrder(t, store, nil, Order{OrderNo: "ORD-RPT-TOPUP", UserID: 2, Provider: "sandbox", AmountMicro: 10_000_000, Currency: "USD"})
+	refund(topup.OrderNo, "RF-TOPUP", 3_000_000, true)
+	refund(topup.OrderNo, "RF-FAILED", 1_000_000, false)
+	_, failed, err := store.FailRefund(ctx, "RF-FAILED", "declined by the gateway")
+	require.NoError(t, err)
+	require.True(t, failed)
+
+	fund(t, store, 3, 2_500_000)
+	_, err = store.CloseWallet(ctx, 3, true)
+	require.NoError(t, err)
+
+	ov, err := store.GetProfitOverview(ctx, lastDays(t, 3))
+	require.NoError(t, err)
+	got := ov.Totals
+	require.Equal(t, int64(10_000_000-4_000_000), got.PlanSalesMicro)
+	require.Equal(t, int64(10_000_000), ov.DailySeries[0].PlanSalesMicro, "sold two days ago")
+	require.Equal(t, int64(-4_000_000), ov.DailySeries[2].PlanSalesMicro, "taken back on the day refunded")
+	require.Zero(t, got.WalletRevenueMicro, "refunding credits leaves usage revenue alone")
+	require.Equal(t, got.PlanSalesMicro, got.RevenueMicro, "neither refunded credits nor forfeited balances are revenue")
+	require.Equal(t, int64(3_000_000), got.TopupRefundsMicro, "the failed refund was undone")
+	require.Equal(t, int64(2_500_000), got.ForfeitedMicro)
+	require.Equal(t, int64(2), got.PaidOrders, "a refunded order was still paid")
+	require.Equal(t, int64(20_000_000), got.TopupMicro)
+
+	w := serveJSON(ownerRouter(NewService(DefaultConfig(), store, nil, nil, nil, nil, nil, "")), http.MethodGet,
+		"/admin/commercial/manage/reports/export?days=3", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	body, _ := strings.CutPrefix(w.Body.String(), "\uFEFF")
+	records, err := csv.NewReader(strings.NewReader(body)).ReadAll()
+	require.NoError(t, err)
+	types := map[string]int{}
+	var revenue, topupRefunds, forfeited int64
+	for _, row := range records[1:] {
+		types[row[2]]++
+		revenue += micro(t, row[10])
+		topupRefunds += micro(t, row[13])
+		forfeited += micro(t, row[14])
+	}
+	require.Equal(t, map[string]int{LedgerTypePlanPurchase: 1, LedgerTypeRefund: 2, LedgerTypeAccountClosure: 1}, types, "the failed refund stays out")
+	require.Equal(t, got.RevenueMicro, revenue, "the rows add up to the report")
+	require.Equal(t, got.TopupRefundsMicro, topupRefunds)
+	require.Equal(t, got.ForfeitedMicro, forfeited)
 }
 
 // micro parses a USD amount the export wrote back to micro-USD.

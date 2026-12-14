@@ -375,11 +375,12 @@ type PublicModelPricing struct {
 }
 
 // ReportFigures are the summable figures of a profit report, for one day or a whole range. Revenue is cash: usage
-// paid from wallets, and plans when sold; usage a plan's quota covers is not revenue again.
+// paid from wallets, and plans when sold; usage a plan's quota covers is not revenue again. Refunds of credits and
+// balances forfeited on account deletion are no revenue either way: they are listed on their own.
 type ReportFigures struct {
 	Requests               int64 `json:"requests"`
 	WalletRevenueMicro     int64 `json:"wallet_revenue_micro"`      // usage paid from wallets
-	PlanSalesMicro         int64 `json:"plan_sales_micro"`          // plan purchases and renewals, less refunds
+	PlanSalesMicro         int64 `json:"plan_sales_micro"`          // plan purchases and renewals, less plan refunds on the day refunded
 	RevenueMicro           int64 `json:"revenue_micro"`             // wallet revenue + plan sales
 	UpstreamCostMicro      int64 `json:"upstream_cost_micro"`       // upstream cost known
 	ProfitMicro            int64 `json:"profit_micro"`              // revenue - upstream cost known
@@ -389,8 +390,10 @@ type ReportFigures struct {
 	UnknownCostRetailMicro int64 `json:"unknown_cost_retail_micro"` // usage at retail of those
 	EstimatedCharges       int64 `json:"estimated_charges"`         // estimates charged for requests that never reported usage
 	EstimatedRetailMicro   int64 `json:"estimated_retail_micro"`
-	PaidOrders             int64 `json:"paid_orders"`
-	TopupMicro             int64 `json:"topup_micro"` // paid orders, top-ups and plans alike
+	PaidOrders             int64 `json:"paid_orders"`         // refunded since or not
+	TopupMicro             int64 `json:"topup_micro"`         // paid orders, top-ups and plans alike
+	TopupRefundsMicro      int64 `json:"topup_refunds_micro"` // credits refunded (top-ups, plan orders paid into the wallet), unless the refund failed
+	ForfeitedMicro         int64 `json:"forfeited_micro"`     // balances given up when accounts were deleted
 	RebatesMicro           int64 `json:"rebates_micro"`
 }
 
@@ -407,6 +410,8 @@ func (f *ReportFigures) add(o ReportFigures) {
 	f.EstimatedRetailMicro += o.EstimatedRetailMicro
 	f.PaidOrders += o.PaidOrders
 	f.TopupMicro += o.TopupMicro
+	f.TopupRefundsMicro += o.TopupRefundsMicro
+	f.ForfeitedMicro += o.ForfeitedMicro
 	f.RebatesMicro += o.RebatesMicro
 	f.derive()
 }
