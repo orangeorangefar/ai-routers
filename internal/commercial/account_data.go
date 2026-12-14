@@ -1,4 +1,4 @@
-// 职责: 实现用户自助导出个人数据（JSON）与注销账号：注销要密码确认，有余额或有效套餐时须显式放弃；注销会结清钱包、归档 API Key、匿名化并停用账号、吊销全部会话。
+// 职责: 实现用户自助导出个人数据（JSON）与注销账号：注销要密码确认，有余额或有效套餐时须显式放弃；注销会结清钱包、归档 API Key、匿名化并停用账号、吊销全部会话、删除两步验证。
 // 关联文件:
 //   internal/commercial/handlers_accounts.go
 //   internal/commercial/sessions.go
@@ -12,6 +12,7 @@
 //   结清钱包先锁钱包行再取消订阅，与扣费、开通套餐的加锁顺序一致，反过来会在 PostgreSQL/MySQL 上死锁。
 //   结清后钱包邀请码换成 CLOSED 前缀（closedInviteCodePrefix），核销告警和返佣靠它认出已注销账号，不能改前缀。
 //   上游 API Key 鉴权不检查创建者状态，所以必须归档 Key，只停用账号挡不住 Key 调用。
+//   导出两步验证只给状态，不含密钥和恢复码；退款不含 Owner 账号、渠道失败原文和邀请人的返佣冲回。
 //   导出不逐条列 usage 流水（重度用户可达百万行），按月份和模型汇总；SQLite 下商业库只有一个连接，导出期间其他商业查询会排队，所以按用户限流。
 //   按月分桶复用 store_reports.go 的 reportRange.dayBucket，SQL 里只比较 UTC 时刻，不用各方言的日期函数。
 
@@ -76,7 +77,29 @@ type AccountExport struct {
 	Subscriptions    []UserSubscription `json:"subscriptions"`
 	APIKeys          []ExportedAPIKey   `json:"api_keys"`
 	UsageSummary     []UsageSummaryRow  `json:"usage_summary"`
+	RequestCharges   []UserCharge       `json:"request_charges"` // per-call and estimated charges, which usage_summary leaves out
+	Refunds          []ExportedRefund   `json:"refunds"`
+	MFA              MFAStatus          `json:"mfa"` // never the secret or the recovery codes
+	DailySpendCap    *DailySpendCap     `json:"daily_spend_cap"`
 	LegalAcceptances []LegalAcceptance  `json:"legal_acceptances"`
+}
+
+// ExportedRefund is a refund of one of the user's orders. It leaves out the Owner who issued it, the gateway's
+// failure text and the rebate taken back from the inviter.
+type ExportedRefund struct {
+	OrderNo             string    `json:"order_no"`
+	RefundNo            string    `json:"refund_no"`
+	Provider            string    `json:"provider"`
+	AmountMicro         int64     `json:"amount_micro"`
+	AmountCNYCents      int64     `json:"amount_cny_cents"`
+	AmountUSDCents      int64     `json:"amount_usd_cents"`
+	Status              string    `json:"status"`
+	ProviderRefundID    string    `json:"provider_refund_id"`
+	Reason              string    `json:"reason"`
+	Offline             bool      `json:"offline"`
+	WalletDeductedMicro int64     `json:"wallet_deducted_micro"`
+	CreatedAt           time.Time `json:"created_at"`
+	UpdatedAt           time.Time `json:"updated_at"`
 }
 
 type ExportedAccount struct {
@@ -191,6 +214,18 @@ func (s *Service) ExportAccountData(ctx context.Context, userID int) (*AccountEx
 	if out.UsageSummary, err = s.store.usageSummary(ctx, userID); err != nil {
 		return nil, err
 	}
+	if out.RequestCharges, err = s.store.listRequestCharges(ctx, userID); err != nil {
+		return nil, err
+	}
+	if out.Refunds, err = s.store.listUserRefunds(ctx, userID); err != nil {
+		return nil, err
+	}
+	if out.MFA, err = s.MFAStatus(ctx, userID); err != nil {
+		return nil, err
+	}
+	if out.DailySpendCap, err = s.DailySpendCap(ctx, userID); err != nil {
+		return nil, err
+	}
 	if out.LegalAcceptances, err = s.store.ListLegalAcceptances(ctx, userID); err != nil {
 		return nil, err
 	}
@@ -203,7 +238,8 @@ func (s *Service) ExportAccountData(ctx context.Context, userID int) (*AccountEx
 //   - every API key the user created is archived;
 //   - the user row is anonymized (email deleted-<id>-<random>@deleted.invalid, names and avatar cleared,
 //     unknown random password, OIDC links removed) and deactivated, so the email can sign up again;
-//   - every session is revoked and pending email codes for the address are deleted.
+//   - every session is revoked, the two-factor secret and recovery codes are deleted, and so are pending email
+//     codes for the address.
 //
 // Kept, tied only to the anonymized user ID: wallet, ledger, orders, subscriptions, usage settlements, rebates
 // and redeem claims (reconciliation with payment providers, refunds, chargebacks and accounting); legal
@@ -251,6 +287,11 @@ func (s *Service) DeleteAccount(ctx context.Context, userID int, in DeleteAccoun
 	if err := s.revokeSessions(ctx, userID, time.Time{}); err != nil {
 		log.Error(ctx, "failed to revoke sessions of a deleted account", log.Int("user_id", userID), log.Cause(err))
 		s.Alerter().Notify(ctx, "session_revoke_failed", "account_delete", map[string]any{"user_id": userID, "error": err.Error()})
+	}
+	// After the anonymization, so a failed deletion cannot leave a live account without its second factor.
+	if _, err := s.store.DeleteUserMFA(ctx, userID); err != nil {
+		log.Error(ctx, "failed to delete two-factor settings of a deleted account", log.Int("user_id", userID), log.Cause(err))
+		s.Alerter().Notify(ctx, "account_cleanup_failed", "mfa", map[string]any{"user_id": userID, "error": err.Error()})
 	}
 	if err := s.store.DeleteEmailCodes(ctx, normalizeEmail(u.Email)); err != nil {
 		log.Warn(ctx, "failed to delete email codes of a deleted account", log.Int("user_id", userID), log.Cause(err))
@@ -388,6 +429,53 @@ func (s *Store) listLedgerExcept(ctx context.Context, userID int, entryType stri
 			return nil, err
 		}
 		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// listRequestCharges returns the per-call and estimated charges that stand against userID, oldest first.
+// ponytail: one row per charge; total them by month like usageSummary if per-call users reach millions of rows.
+func (s *Store) listRequestCharges(ctx context.Context, userID int) ([]UserCharge, error) {
+	rows, err := s.db.QueryContext(ctx, s.rebind(`
+		SELECT c.kind, c.id, c.created_at, c.model_id, c.request_id, c.retail_charge_micro, c.sub_deducted_micro, c.wallet_deducted_micro
+		FROM commercial_request_charges c WHERE c.user_id = ? AND `+standingCharge+` ORDER BY c.id`), userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []UserCharge{}
+	for rows.Next() {
+		var c UserCharge
+		if err := rows.Scan(&c.Type, &c.ID, &c.CreatedAt, &c.Model, &c.RequestID, &c.RetailChargeMicro,
+			&c.PlanPaidMicro, &c.WalletPaidMicro); err != nil {
+			return nil, err
+		}
+		c.Estimated = c.Type == chargeKindEstimate
+		c.PaidFrom = paidFrom(c.PlanPaidMicro, c.WalletPaidMicro)
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// listUserRefunds returns the refunds of userID's orders, oldest first.
+func (s *Store) listUserRefunds(ctx context.Context, userID int) ([]ExportedRefund, error) {
+	rows, err := s.db.QueryContext(ctx, s.rebind(`
+		SELECT r.order_no, r.refund_no, r.provider, r.amount_micro, r.amount_cny_cents, r.amount_usd_cents, r.status,
+		       r.provider_refund_id, r.reason, r.offline, r.wallet_deducted_micro, r.created_at, r.updated_at
+		FROM commercial_refunds r JOIN commercial_orders o ON o.order_no = r.order_no
+		WHERE o.user_id = ? ORDER BY r.id`), userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ExportedRefund{}
+	for rows.Next() {
+		var r ExportedRefund
+		if err := rows.Scan(&r.OrderNo, &r.RefundNo, &r.Provider, &r.AmountMicro, &r.AmountCNYCents, &r.AmountUSDCents, &r.Status,
+			&r.ProviderRefundID, &r.Reason, &r.Offline, &r.WalletDeductedMicro, &r.CreatedAt, &r.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
 	}
 	return out, rows.Err()
 }

@@ -69,19 +69,23 @@ func (s *Store) ListUserCharges(ctx context.Context, userID int, r reportRange, 
 			return nil, 0, err
 		}
 		c.Estimated = estimated != 0
-		switch {
-		case c.PlanPaidMicro > 0 && c.WalletPaidMicro > 0:
-			c.PaidFrom = "plan+wallet"
-		case c.PlanPaidMicro > 0:
-			c.PaidFrom = "plan"
-		case c.WalletPaidMicro > 0:
-			c.PaidFrom = "wallet"
-		default:
-			c.PaidFrom = "none"
-		}
+		c.PaidFrom = paidFrom(c.PlanPaidMicro, c.WalletPaidMicro)
 		items = append(items, c)
 	}
 	return items, total, rows.Err()
+}
+
+// paidFrom names what paid for a charge: plan, wallet, plan+wallet, or none.
+func paidFrom(planMicro, walletMicro int64) string {
+	switch {
+	case planMicro > 0 && walletMicro > 0:
+		return "plan+wallet"
+	case planMicro > 0:
+		return "plan"
+	case walletMicro > 0:
+		return "wallet"
+	}
+	return "none"
 }
 
 // migrateSettlementUserIndex indexes settlements by user and time: users page their own charges over a date range.
