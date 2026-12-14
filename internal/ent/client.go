@@ -1636,7 +1636,8 @@ func (c *ChannelProbeClient) QueryChannel(_m *ChannelProbe) *ChannelQuery {
 
 // Hooks returns the client hooks.
 func (c *ChannelProbeClient) Hooks() []Hook {
-	return c.hooks.ChannelProbe
+	hooks := c.hooks.ChannelProbe
+	return append(hooks[:len(hooks):len(hooks)], channelprobe.Hooks[:]...)
 }
 
 // Interceptors returns the client interceptors.
@@ -4584,7 +4585,8 @@ func (c *RequestExecutionClient) QueryDataStorage(_m *RequestExecution) *DataSto
 
 // Hooks returns the client hooks.
 func (c *RequestExecutionClient) Hooks() []Hook {
-	return c.hooks.RequestExecution
+	hooks := c.hooks.RequestExecution
+	return append(hooks[:len(hooks):len(hooks)], requestexecution.Hooks[:]...)
 }
 
 // Interceptors returns the client interceptors.

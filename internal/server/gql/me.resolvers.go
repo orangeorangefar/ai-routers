@@ -7,6 +7,7 @@ package gql
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/looplj/axonhub/internal/authz"
@@ -17,6 +18,7 @@ import (
 	"github.com/looplj/axonhub/internal/ent/project"
 	"github.com/looplj/axonhub/internal/ent/user"
 	"github.com/looplj/axonhub/internal/objects"
+	"github.com/looplj/axonhub/internal/pkg/xerrors"
 	"github.com/looplj/axonhub/internal/server/biz"
 )
 
@@ -59,7 +61,10 @@ func (r *mutationResolver) UpdateMyPassword(ctx context.Context, input UpdateMyP
 			return false, fmt.Errorf("current password is required")
 		}
 
-		err := biz.VerifyPassword(user.Password, *input.OldPassword)
+		err := r.authService.VerifyAccountPassword(ctx, user, *input.OldPassword)
+		if errors.Is(err, biz.ErrTooManyPasswordAttempts) {
+			return false, xerrors.NewCodedError("TOO_MANY_ATTEMPTS", err.Error())
+		}
 		if err != nil {
 			return false, fmt.Errorf("incorrect old password")
 		}

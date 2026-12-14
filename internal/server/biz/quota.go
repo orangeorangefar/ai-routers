@@ -101,7 +101,8 @@ func (s *QuotaService) CheckAPIKeyQuota(ctx context.Context, apiKeyID int, quota
 	if quota.Cost != nil && usageAgg.TotalCost.GreaterThanOrEqual(*quota.Cost) {
 		return QuotaCheckResult{
 			Allowed: false,
-			Message: fmt.Sprintf("cost quota exceeded: %s/%s", usageAgg.TotalCost.String(), quota.Cost.String()),
+			// No amounts: the accumulated cost is upstream cost, which API callers must not see.
+			Message: "cost quota exceeded",
 			Window:  window,
 		}, nil
 	}

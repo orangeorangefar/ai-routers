@@ -5,6 +5,9 @@ import (
 	"entgo.io/ent/schema/edge"
 	"entgo.io/ent/schema/field"
 	"entgo.io/ent/schema/index"
+
+	"github.com/looplj/axonhub/internal/ent/privacy"
+	"github.com/looplj/axonhub/internal/scopes"
 )
 
 type ChannelProbe struct {
@@ -13,6 +16,17 @@ type ChannelProbe struct {
 
 func (ChannelProbe) Mixin() []ent.Mixin {
 	return []ent.Mixin{}
+}
+
+// Policy matches the channel read rules: probe rows are per-channel throughput statistics.
+// The probe writer and GC run under system contexts, so mutations stay unrestricted.
+func (ChannelProbe) Policy() ent.Policy {
+	return privacy.Policy{Query: privacy.QueryPolicy{
+		scopes.APIKeyScopeQueryRule(scopes.ScopeReadChannels),
+		scopes.OwnerRule(),
+		scopes.UserReadScopeRule(scopes.ScopeReadChannels),
+		privacy.AlwaysDenyRule(),
+	}}
 }
 
 func (ChannelProbe) Indexes() []ent.Index {
