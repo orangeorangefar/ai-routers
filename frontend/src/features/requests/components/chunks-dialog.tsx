@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
+import { useState, useCallback, useMemo } from 'react';
 import { ChevronLeftIcon, ChevronRightIcon, DoubleArrowLeftIcon, DoubleArrowRightIcon } from '@radix-ui/react-icons';
 import { Layers, Copy, Check, Download } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -27,12 +27,6 @@ export function ChunksDialog({ open, onOpenChange, chunks, title, isLive }: Chun
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [pageInputValue, setPageInputValue] = useState('1');
   const [copied, setCopied] = useState(false);
-  const chunksPageRef = useRef(chunksPage);
-
-  // Keep ref in sync so live auto-scroll can read the current page
-  useEffect(() => {
-    chunksPageRef.current = chunksPage;
-  }, [chunksPage]);
 
   const handleCopyAll = async () => {
     try {
@@ -101,23 +95,26 @@ export function ChunksDialog({ open, onOpenChange, chunks, title, isLive }: Chun
     }
   }, [handlePageInputBlur]);
 
-  // Reset page when dialog opens or chunks identity changes.
-  // Keep chunksPage out of deps so manual page navigation is not reverted.
-  useEffect(() => {
+  // Reset the page while rendering when the dialog opens, the chunk count, live
+  // mode or page size changes (and on mount). Page navigation alone does not
+  // re-run this, so manual paging is not reverted.
+  const pageResetKey = `${open}:${chunks.length}:${isLive}:${pageSize}`;
+  const [prevPageResetKey, setPrevPageResetKey] = useState<string | null>(null);
+  if (pageResetKey !== prevPageResetKey) {
+    setPrevPageResetKey(pageResetKey);
     if (open && chunks.length > 0) {
       if (isLive) {
-        const newTotalPages = Math.ceil(chunks.length / pageSize);
-        // totalChunksPages is already re-computed in this render (depends on chunks.length + pageSize)
-        if (chunksPageRef.current >= totalChunksPages || chunksPageRef.current === 1) {
-          setChunksPage(newTotalPages);
-          setPageInputValue(String(newTotalPages));
+        // Follow the tail only when the reader is on the first page or already at/after the last one.
+        if (chunksPage >= totalChunksPages || chunksPage === 1) {
+          setChunksPage(totalChunksPages);
+          setPageInputValue(String(totalChunksPages));
         }
       } else {
         setChunksPage(1);
         setPageInputValue('1');
       }
     }
-  }, [open, chunks.length, isLive, pageSize]);
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
