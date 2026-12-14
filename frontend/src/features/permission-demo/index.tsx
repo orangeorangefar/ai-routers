@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { IconShield, IconEyeOff, IconLock, IconLockOpen, IconRefresh } from '@tabler/icons-react';
 import { routeConfigs } from '@/config/route-permission';
-import { useAuthStore } from '@/stores/authStore';
+import { useAuthStore, type AuthUser } from '@/stores/authStore';
 import { useRoutePermissions } from '@/hooks/useRoutePermissions';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -14,12 +14,30 @@ import { Switch } from '@/components/ui/switch';
 const DEMO_USER_KEY = 'axonhub_demo_user';
 const DEMO_ORIGINAL_USER_KEY = 'axonhub_demo_original_user';
 
+// 读取上次保存的演示状态；只读 localStorage，写回 store 和清理损坏数据交给挂载后的 effect
+function readDemoInit(user: AuthUser | null) {
+  const savedDemoUser = localStorage.getItem(DEMO_USER_KEY);
+  const savedOriginalUser = localStorage.getItem(DEMO_ORIGINAL_USER_KEY);
+
+  if (savedDemoUser && savedOriginalUser) {
+    try {
+      const demoUser = JSON.parse(savedDemoUser);
+      const originalUser = JSON.parse(savedOriginalUser);
+      return { demoUser, originalUser, demoScopes: (demoUser.scopes || []) as string[], isDemoMode: true, corrupt: false };
+    } catch {
+      return { demoUser: null, originalUser: null, demoScopes: [] as string[], isDemoMode: false, corrupt: true };
+    }
+  }
+  return { demoUser: null, originalUser: null, demoScopes: user?.scopes || [], isDemoMode: false, corrupt: false };
+}
+
 export default function PermissionDemo() {
   const { user, setUser } = useAuthStore((state) => state.auth);
   const { userScopes, isOwner, checkRouteAccess } = useRoutePermissions();
-  const [demoScopes, setDemoScopes] = useState<string[]>([]);
-  const [isDemoMode, setIsDemoMode] = useState(false);
-  const [originalUser, setOriginalUser] = useState<any>(null);
+  const [init] = useState(() => readDemoInit(user));
+  const [demoScopes, setDemoScopes] = useState<string[]>(init.demoScopes);
+  const [isDemoMode, setIsDemoMode] = useState(init.isDemoMode);
+  const [originalUser, setOriginalUser] = useState<any>(init.originalUser);
 
   // 所有可用的scopes
   const allScopes = [
@@ -39,27 +57,16 @@ export default function PermissionDemo() {
     'admin',
   ];
 
-  // 初始化演示模式
+  // 初始化演示模式：恢复上次的演示用户，或清掉无法解析的存档
   useEffect(() => {
-    const savedDemoUser = localStorage.getItem(DEMO_USER_KEY);
-    const savedOriginalUser = localStorage.getItem(DEMO_ORIGINAL_USER_KEY);
-
-    if (savedDemoUser && savedOriginalUser) {
-      try {
-        const demoUser = JSON.parse(savedDemoUser);
-        const origUser = JSON.parse(savedOriginalUser);
-        setOriginalUser(origUser);
-        setDemoScopes(demoUser.scopes || []);
-        setIsDemoMode(true);
-        setUser(demoUser);
-      } catch {
-        localStorage.removeItem(DEMO_USER_KEY);
-        localStorage.removeItem(DEMO_ORIGINAL_USER_KEY);
-      }
-    } else if (user) {
-      setDemoScopes(user.scopes || []);
+    if (init.isDemoMode) {
+      setUser(init.demoUser);
     }
-  }, []);
+    if (init.corrupt) {
+      localStorage.removeItem(DEMO_USER_KEY);
+      localStorage.removeItem(DEMO_ORIGINAL_USER_KEY);
+    }
+  }, [init, setUser]);
 
   // 进入演示模式
   const enterDemoMode = () => {
