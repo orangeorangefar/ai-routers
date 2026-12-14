@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { IconCopy, IconDownload, IconLoader2, IconUpload } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -99,23 +99,36 @@ export function ApiKeyTemplateTransferDialog({ open, onOpenChange, mode, templat
     [mode, projects, selectedProjectId]
   );
 
-  useEffect(() => {
-    if (!open) return;
+  // Reset the form whenever the dialog opens or its source changes.
+  const [prevResetSource, setPrevResetSource] = useState<{
+    mode: TransferMode;
+    open: boolean;
+    selectedProjectId: typeof selectedProjectId;
+    template: typeof template;
+  } | null>(null);
+  if (
+    !prevResetSource ||
+    prevResetSource.mode !== mode ||
+    prevResetSource.open !== open ||
+    prevResetSource.selectedProjectId !== selectedProjectId ||
+    prevResetSource.template !== template
+  ) {
+    setPrevResetSource({ mode, open, selectedProjectId, template });
+    if (open) {
+      const initialPayload = mode === 'copy' && template ? buildTemplateExport(template) : null;
+      setPayload(initialPayload);
+      setName(initialPayload?.template.name ?? '');
+      setDescription(initialPayload?.template.description ?? '');
+      setTargetProjectID(mode === 'import' ? selectedProjectId ?? '' : '');
+      setImportError('');
+      setConfirmOverwrite(false);
+      setFileInputKey((key) => key + 1);
+    }
+  }
 
-    const initialPayload = mode === 'copy' && template ? buildTemplateExport(template) : null;
-    setPayload(initialPayload);
-    setName(initialPayload?.template.name ?? '');
-    setDescription(initialPayload?.template.description ?? '');
-    setTargetProjectID(mode === 'import' ? selectedProjectId ?? '' : '');
-    setImportError('');
-    setConfirmOverwrite(false);
-    setFileInputKey((key) => key + 1);
-  }, [mode, open, selectedProjectId, template]);
-
-  useEffect(() => {
-    if (!open || targetProjectID || availableProjects.length === 0) return;
+  if (open && !targetProjectID && availableProjects.length > 0) {
     setTargetProjectID(availableProjects[0].id);
-  }, [availableProjects, open, targetProjectID]);
+  }
 
   const { data: targetTemplates, isLoading: isLoadingTargetTemplates } = useApiKeyProfileTemplates(
     open && payload && targetProjectID ? targetProjectID : null

@@ -79,11 +79,9 @@ function ApiKeysContent() {
 
   const hasPaginationCursor = Boolean(startCursor || endCursor || cursorHistory.length > 0);
 
-  React.useEffect(() => {
-    if (sortingCursorResetPending && !hasPaginationCursor) {
-      setSortingCursorResetPending(false);
-    }
-  }, [hasPaginationCursor, sortingCursorResetPending]);
+  if (sortingCursorResetPending && !hasPaginationCursor) {
+    setSortingCursorResetPending(false);
+  }
 
   // Build where clause for API filtering
   const whereClause = (() => {

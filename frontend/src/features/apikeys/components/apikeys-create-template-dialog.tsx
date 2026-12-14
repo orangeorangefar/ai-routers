@@ -662,13 +662,18 @@ function CreateMappingRow({ mappingIndex, form, onRemove, modelOptions, t, porta
   const [fromSearch, setFromSearch] = useState(fromValue || '');
   const [toSearch, setToSearch] = useState(toValue || '');
 
-  useEffect(() => {
+  // Show the selected value again whenever the field value changes.
+  const [prevFromValue, setPrevFromValue] = useState(fromValue);
+  if (fromValue !== prevFromValue) {
+    setPrevFromValue(fromValue);
     setFromSearch(fromValue || '');
-  }, [fromValue]);
+  }
 
-  useEffect(() => {
+  const [prevToValue, setPrevToValue] = useState(toValue);
+  if (toValue !== prevToValue) {
+    setPrevToValue(toValue);
     setToSearch(toValue || '');
-  }, [toValue]);
+  }
 
   useEffect(() => {
     form.trigger(fromFieldName);

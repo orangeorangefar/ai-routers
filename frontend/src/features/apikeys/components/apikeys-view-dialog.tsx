@@ -282,11 +282,9 @@ print(response.text)`,
     return buildCodexCompatibilityExamples({ serverURL, apiKey, maskedApiKey });
   }, [showCodexCompatibility, selectedApiKey?.key, serverURL, apiKey, maskedApiKey]);
 
-  useEffect(() => {
-    if (!showCodexCompatibility && activeExampleTab === 'codexCompatibility') {
-      setActiveExampleTab('claudeCode');
-    }
-  }, [activeExampleTab, showCodexCompatibility]);
+  if (!showCodexCompatibility && activeExampleTab === 'codexCompatibility') {
+    setActiveExampleTab('claudeCode');
+  }
 
   useEffect(() => {
     if (!selectedApiKey?.key || Object.keys(codeExamples).length === 0) return;

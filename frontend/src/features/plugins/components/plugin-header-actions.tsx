@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useRouterState } from '@tanstack/react-router';
 import { Activity, Puzzle, Search, Settings, Ellipsis, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -25,9 +25,7 @@ export function PluginHeaderActions({ isMobile }: { isMobile: boolean }) {
   const active =
     selected?.href === href ? actions.find((action) => action.pluginID === selected.pluginID && action.key === selected.key) : undefined;
 
-  useEffect(() => {
-    if (selected && !active) setSelected(null);
-  }, [selected, active]);
+  if (selected && !active) setSelected(null);
 
   function open(action: PluginUIAction, trigger: HTMLElement | null) {
     opener.current = trigger;

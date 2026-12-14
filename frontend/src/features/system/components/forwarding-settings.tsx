@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
@@ -34,24 +34,30 @@ export function ForwardingSettings() {
   const [usageCostInjectionEnabled, setUsageCostInjectionEnabled] = useState(false);
 
   // Update UA pass-through state when loaded
-  useEffect(() => {
+  const [prevUaSettings, setPrevUaSettings] = useState<typeof uaSettings>();
+  if (uaSettings !== prevUaSettings) {
+    setPrevUaSettings(uaSettings);
     if (uaSettings) {
       setUaPassThroughEnabled(uaSettings.enabled);
     }
-  }, [uaSettings]);
+  }
 
   // Update pass-through state when loaded
-  useEffect(() => {
+  const [prevPtSettings, setPrevPtSettings] = useState<typeof ptSettings>();
+  if (ptSettings !== prevPtSettings) {
+    setPrevPtSettings(ptSettings);
     if (ptSettings) {
       setPassThroughEnabled(ptSettings.enabled);
     }
-  }, [ptSettings]);
+  }
 
-  useEffect(() => {
+  const [prevUsageCostSettings, setPrevUsageCostSettings] = useState<typeof usageCostSettings>();
+  if (usageCostSettings !== prevUsageCostSettings) {
+    setPrevUsageCostSettings(usageCostSettings);
     if (usageCostSettings) {
       setUsageCostInjectionEnabled(usageCostSettings.enabled);
     }
-  }, [usageCostSettings]);
+  }
 
   const handleUAPassThroughChange = async (enabled: boolean) => {
     const previousValue = uaPassThroughEnabled;
