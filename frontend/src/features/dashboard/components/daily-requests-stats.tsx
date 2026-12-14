@@ -2,7 +2,7 @@
 
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { CartesianGrid, ResponsiveContainer, XAxis, YAxis, Tooltip, Area, AreaChart, Legend } from 'recharts';
+import { CartesianGrid, ResponsiveContainer, XAxis, YAxis, Tooltip, Area, AreaChart, Legend, type TooltipValueType } from 'recharts';
 import { formatNumber } from '@/utils/format-number';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useGeneralSettings } from '../../system/data/system';
@@ -33,7 +33,7 @@ export function DailyRequestStats() {
   const formatCostTick = useCallback((value: number | string) => formatCurrency(Number(value), 0), [formatCurrency]);
 
   const tooltipFormatter = useCallback(
-    (value: number | string, name: string) => {
+    (value: TooltipValueType | undefined, name: number | string | undefined) => {
       if (name === t('dashboard.stats.totalCost')) {
         return [formatCurrency(Number(value), 0), name];
       }

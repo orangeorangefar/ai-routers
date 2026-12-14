@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { BarChart4 } from 'lucide-react';
 import { IconInfoCircle } from '@tabler/icons-react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { formatNumber } from '@/utils/format-number';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -28,7 +29,7 @@ function formatLastUpdated(timestamp: string | null, locale: string): string {
 interface LastUpdatedInfoProps {
   lastUpdated: string | null;
   locale: string;
-  t: (key: string, options?: Record<string, string>) => string;
+  t: TFunction;
 }
 
 function LastUpdatedInfo({ lastUpdated, locale, t }: LastUpdatedInfoProps) {

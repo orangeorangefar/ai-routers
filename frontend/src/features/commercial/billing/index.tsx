@@ -192,9 +192,11 @@ export default function BillingConsole() {
     toast.success(t('commercial.billing.quickConnect.exported'));
   };
 
-  const dailyPct = sub && sub.daily_quota_micro > 0 ? Math.min(100, Math.round((sub.daily_used_micro / sub.daily_quota_micro) * 100)) : 0;
-  const monthlyPct =
-    sub && sub.monthly_quota_micro > 0 ? Math.min(100, Math.round((sub.period_used_micro / sub.monthly_quota_micro) * 100)) : 0;
+  // The API omits a zero quota.
+  const dailyQuota = sub?.daily_quota_micro ?? 0;
+  const monthlyQuota = sub?.monthly_quota_micro ?? 0;
+  const dailyPct = sub && dailyQuota > 0 ? Math.min(100, Math.round((sub.daily_used_micro / dailyQuota) * 100)) : 0;
+  const monthlyPct = sub && monthlyQuota > 0 ? Math.min(100, Math.round((sub.period_used_micro / monthlyQuota) * 100)) : 0;
 
   return (
     <>
@@ -319,23 +321,23 @@ export default function BillingConsole() {
           {sub && (
             <Card className='lg:col-span-5'>
               <CardContent className='space-y-3 py-4'>
-                {sub.daily_quota_micro > 0 && (
+                {dailyQuota > 0 && (
                   <div className='space-y-1'>
                     <div className='flex justify-between text-xs'>
                       <span className='text-muted-foreground'>{t('commercial.billing.plans.dailyProgress')}</span>
                       <span className='font-mono tabular-nums'>
-                        {formatUSD(sub.daily_used_micro, 2)} / {formatUSD(sub.daily_quota_micro, 2)} ({dailyPct}%)
+                        {formatUSD(sub.daily_used_micro, 2)} / {formatUSD(dailyQuota, 2)} ({dailyPct}%)
                       </span>
                     </div>
                     <Progress value={dailyPct} className='h-1.5' />
                   </div>
                 )}
-                {sub.monthly_quota_micro > 0 && (
+                {monthlyQuota > 0 && (
                   <div className='space-y-1'>
                     <div className='flex justify-between text-xs'>
                       <span className='text-muted-foreground'>{t('commercial.billing.plans.monthlyProgress')}</span>
                       <span className='font-mono tabular-nums'>
-                        {formatUSD(sub.period_used_micro, 2)} / {formatUSD(sub.monthly_quota_micro, 2)} ({monthlyPct}%)
+                        {formatUSD(sub.period_used_micro, 2)} / {formatUSD(monthlyQuota, 2)} ({monthlyPct}%)
                       </span>
                     </div>
                     <Progress value={monthlyPct} className='h-1.5' />

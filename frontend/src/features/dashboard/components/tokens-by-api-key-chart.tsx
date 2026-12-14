@@ -2,7 +2,7 @@
 
 
 import { useTranslation } from 'react-i18next';
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis, type TooltipProps } from 'recharts';
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis, type TooltipContentProps } from 'recharts';
 import { Loader2 } from 'lucide-react';
 import { formatNumber } from '@/utils/format-number';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -48,9 +48,10 @@ export function TokensByAPIKeyChart({ timePeriod }: TokensByAPIKeyChartProps) {
 
   const totalAllKeys = chartData.reduce((sum, item) => sum + item.totalTokens, 0);
 
-  type TokenTooltipProps = TooltipProps<number, string> & {
-    payload?: Array<{
-      payload: {
+  // recharts 3 hands the content renderer loosely typed entries; this narrows the one field read below.
+  type TokenTooltipProps = Omit<TooltipContentProps, 'payload'> & {
+    payload?: ReadonlyArray<{
+      payload?: {
         name: string;
         inputTokens: number;
         outputTokens: number;
@@ -64,6 +65,7 @@ export function TokensByAPIKeyChart({ timePeriod }: TokensByAPIKeyChartProps) {
     if (!props.active || !props.payload?.length) return null;
 
     const data = props.payload[0].payload;
+    if (!data) return null;
     const percent = totalAllKeys ? ((data.totalTokens ?? 0) / totalAllKeys) * 100 : 0;
 
     return (
