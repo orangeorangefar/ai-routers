@@ -59,9 +59,11 @@ export async function highlightMaskedCode(code: string, language: BundledLanguag
   ]);
 }
 
+type HighlightResult = { code: string; language: BundledLanguage; showLineNumbers: boolean; light: string; dark: string };
+
 export const MaskedCodeBlock = ({ displayCode, realCode, language, showLineNumbers = false, preRenderedHtml, className, children, ...props }: MaskedCodeBlockProps) => {
   // Self-highlighted output, tagged with its inputs so a stale result is never shown for new code.
-  const [highlighted, setHighlighted] = useState<{ code: string; language: BundledLanguage; showLineNumbers: boolean; light: string; dark: string }>();
+  const [highlighted, setHighlighted] = useState<HighlightResult>();
   const hasPreRendered = !!preRenderedHtml;
 
   useEffect(() => {
