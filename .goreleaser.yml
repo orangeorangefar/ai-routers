@@ -75,6 +75,7 @@ archives:
       - LICENSE
       - NOTICE
       - llm/LICENSE
+      - llm/COPYING
       - llm/bedrock/NOTICE
       - frontend/NOTICE
       - CHANGELOG.md

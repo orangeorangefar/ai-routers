@@ -18,6 +18,12 @@ Main areas added or modified in AI Routers:
   the Helm chart, install/upgrade scripts, CI workflows and .goreleaser.yml.
 - Documentation: README.md, SECURITY.md and docs/commercial/.
 
+The LGPL-3.0 that covers llm/ (llm/LICENSE) is a set of additional
+permissions on top of the GNU General Public License version 3, so the GPLv3
+text is shipped next to it as llm/COPYING. Release archives and container
+images carry LICENSE, NOTICE, llm/LICENSE, llm/COPYING, llm/bedrock/NOTICE and
+frontend/NOTICE.
+
 ------------------------------------------------------------------------------
 
 AxonHub
