@@ -1,4 +1,4 @@
-// 职责: 登录防爆破：按邮箱和客户端 IP 统计失败的登录，按账号统计会话内的旧密码校验，超过阈值后在一段时间内拒绝。
+// 职责: 登录防爆破：按邮箱和客户端 IP 统计失败的登录，按账号统计会话内的旧密码校验，超过阈值后在一段时间内拒绝；登录成功过的网络对该邮箱有单独的预算。
 // 关联文件:
 //   internal/server/api/auth.go
 //   internal/server/biz/auth.go
@@ -9,6 +9,7 @@
 // 注意事项:
 //   校验密码前先占一次计数，并发猜测不会越过阈值；成功清空邮箱计数并退还 IP 计数，与密码无关的错误两边都退还。
 //   是否锁定只看计数，不查用户，邮箱存不存在得到的响应一样。
+//   某个 IP（IPv6 按 /64）登录某邮箱成功后 30 天内，它对该邮箱单独计 5 次，别处的失败锁不住它；其他来源共用邮箱的 5 次。
 //   cache.mode 为 redis 或 two-level 且配置了 Redis 时多副本共享计数；Redis 出错时退回进程内计数。
 //   客户端 IP 来自 gin ClientIP：部署在反向代理后必须配置 server.trusted_proxies，否则所有人共用代理 IP 的计数。
 
@@ -41,6 +42,8 @@ const (
 	// the failure that reaches the limit.
 	signInWindow    = 15 * time.Minute
 	signInKeyPrefix = "axonhub:signin:"
+	// signInTrustedFor is how long a network that signed in to an account keeps a budget of its own for it.
+	signInTrustedFor = 30 * 24 * time.Hour
 )
 
 // signInReserveScript returns 0 after counting an attempt, or the lock's remaining milliseconds.
@@ -74,7 +77,9 @@ type SignInLimiterParams struct {
 	CacheConfig xcache.Config
 }
 
-// SignInLimiter locks an email after 5 failed sign-ins and a client IP after 20 within 15 minutes.
+// SignInLimiter locks an email after 5 failed sign-ins and a client IP after 20 within 15 minutes. A network
+// that signed in to an account before gets 5 attempts of its own for it, so failures from elsewhere cannot
+// lock the account's owner out.
 type SignInLimiter struct {
 	redis redis.UniversalClient
 	mem   *memorySignInCounters
@@ -103,6 +108,7 @@ type SignInAttempt struct {
 	limiter  *SignInLimiter
 	ipKey    string
 	emailKey string
+	trustKey string // marks the network as one the account signs in from; empty for BeginAccount
 }
 
 // Begin counts an attempt against the client IP and email before the password is checked. A
@@ -113,6 +119,11 @@ func (l *SignInLimiter) Begin(ctx context.Context, clientIP, email string) (*Sig
 		return nil, 0
 	}
 	ipKey, emailKey := signInIPKey(clientIP), signInEmailKey(email)
+	pairKey := emailKey + "|" + strings.TrimPrefix(ipKey, signInKeyPrefix)
+	trustKey := pairKey + "|trusted"
+	if l.trusted(ctx, trustKey) {
+		emailKey = pairKey
+	}
 	if wait := l.reserve(ctx, ipKey, signInIPLimit); wait > 0 {
 		return nil, wait
 	}
@@ -120,7 +131,7 @@ func (l *SignInLimiter) Begin(ctx context.Context, clientIP, email string) (*Sig
 		l.release(ctx, ipKey)
 		return nil, wait
 	}
-	return &SignInAttempt{limiter: l, ipKey: ipKey, emailKey: emailKey}, 0
+	return &SignInAttempt{limiter: l, ipKey: ipKey, emailKey: emailKey, trustKey: trustKey}, 0
 }
 
 // BeginAccount counts a password check made inside a signed-in session, such as confirming the
@@ -137,7 +148,7 @@ func (l *SignInLimiter) BeginAccount(ctx context.Context, userID int) (*SignInAt
 	return &SignInAttempt{limiter: l, emailKey: key}, 0
 }
 
-// Succeeded clears the email's failures and returns the IP's count.
+// Succeeded clears the email's failures, returns the IP's count and trusts the network for the account.
 func (a *SignInAttempt) Succeeded(ctx context.Context) {
 	if a == nil {
 		return
@@ -146,6 +157,9 @@ func (a *SignInAttempt) Succeeded(ctx context.Context) {
 	a.limiter.reset(ctx, a.emailKey)
 	if a.ipKey != "" {
 		a.limiter.release(ctx, a.ipKey)
+	}
+	if a.trustKey != "" {
+		a.limiter.trust(ctx, a.trustKey)
 	}
 }
 
@@ -192,6 +206,28 @@ func (l *SignInLimiter) reset(ctx context.Context, key string) {
 		log.Warn(ctx, "sign-in limiter: redis failed, counting in process memory", log.Cause(err))
 	}
 	l.mem.reset(key)
+}
+
+func (l *SignInLimiter) trusted(ctx context.Context, key string) bool {
+	if l.redis != nil {
+		n, err := l.redis.Exists(ctx, key).Result()
+		if err == nil {
+			return n > 0
+		}
+		log.Warn(ctx, "sign-in limiter: redis failed, counting in process memory", log.Cause(err))
+	}
+	return l.mem.has(key, l.now())
+}
+
+func (l *SignInLimiter) trust(ctx context.Context, key string) {
+	if l.redis != nil {
+		err := l.redis.Set(ctx, key, 1, signInTrustedFor).Err()
+		if err == nil {
+			return
+		}
+		log.Warn(ctx, "sign-in limiter: redis failed, counting in process memory", log.Cause(err))
+	}
+	l.mem.set(key, l.now().Add(signInTrustedFor))
 }
 
 // signInEmailKey hashes the email, so Redis holds no addresses, and folds case, so variants of one
@@ -260,6 +296,19 @@ func (m *memorySignInCounters) release(key string, now time.Time) {
 		c.count--
 		m.entries[key] = c
 	}
+}
+
+func (m *memorySignInCounters) has(key string, now time.Time) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	c, ok := m.entries[key]
+	return ok && now.Before(c.expires)
+}
+
+func (m *memorySignInCounters) set(key string, expires time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.entries[key] = memorySignInCounter{count: 1, expires: expires}
 }
 
 func (m *memorySignInCounters) reset(key string) {

@@ -1,4 +1,4 @@
-// 职责: 验证登录防爆破的计数规则在进程内存和 Redis 两种后端下一致，以及 Redis 故障时退回进程内计数。
+// 职责: 验证登录防爆破的计数规则（含登录成功过的网络单独计数）在进程内存和 Redis 两种后端下一致，以及 Redis 故障时退回进程内计数。
 // 关联文件:
 //   internal/server/biz/signin_limiter.go
 
@@ -73,6 +73,28 @@ func TestSignInLimiter(t *testing.T) {
 				advance(time.Minute)
 				attempt, _ = limiter.Begin(t.Context(), "198.51.100.1", "victim@example.com")
 				require.NotNil(t, attempt, "the lock lasts one window")
+			})
+
+			t.Run("a network that signed in before keeps a budget of its own", func(t *testing.T) {
+				limiter, _ := backend(t)
+				attempt, _ := limiter.Begin(t.Context(), "2001:db8:1::1", "owner@example.com")
+				require.NotNil(t, attempt)
+				attempt.Succeeded(t.Context())
+
+				for i := range signInEmailLimit {
+					attempt, _ := limiter.Begin(t.Context(), fmt.Sprintf("198.51.100.%d", i), "owner@example.com")
+					require.NotNil(t, attempt)
+				}
+				_, wait := limiter.Begin(t.Context(), "198.51.100.99", "owner@example.com")
+				require.Positive(t, wait, "other networks share the account's budget")
+
+				for range signInEmailLimit {
+					attempt, wait := limiter.Begin(t.Context(), "2001:db8:1::2", "Owner@example.com")
+					require.NotNil(t, attempt, "failures from elsewhere do not lock the owner's network")
+					require.Zero(t, wait)
+				}
+				_, wait = limiter.Begin(t.Context(), "2001:db8:1::3", "owner@example.com")
+				require.Equal(t, signInWindow, wait, "which is still limited")
 			})
 
 			t.Run("success clears the email counter", func(t *testing.T) {

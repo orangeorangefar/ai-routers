@@ -85,7 +85,7 @@ curl -sS https://api.example.com/admin/system/initialize \
 - HSTS 初始 `max-age=300`（5 分钟），证书和续期稳定运行后，在 `nginx.conf` 中逐步提高：`86400`（1 天）→ `604800`（1 周）→ `2592000`（30 天）→ `31536000`（1 年）。只有所有子域名都支持 HTTPS 时才加 `includeSubDomains`。浏览器会记住见过的最长有效期，调低对已缓存的客户端无效。
 - CSP 允许：Google Fonts（字体自托管前的临时放行）、`index.html` 里唯一的内联 onload（按哈希放行）、shiki 的 WebAssembly、任意 https 图片和媒体（品牌 LOGO、模型图标、请求追踪中的媒体）、同源 iframe（插件页面）、Cloudflare Turnstile（`https://challenges.cloudflare.com` 的脚本、iframe 和请求），以及支付宝表单。支付指令里只有支付宝（电脑网站支付和手机网站支付）是自动提交的表单：目标是 `payment.alipay_gateway_url`（默认 `https://openapi.alipay.com/gateway.do`），之后在 `*.alipay.com` 内跳转，沙箱在 `*.alipaydev.com`，`form-action` 只放行这两个域；把 `alipay_gateway_url` 改到其他域名时要同步加进去。Stripe Checkout、微信 H5 收银台和易支付是页面跳转，微信 Native 是页面内渲染的二维码，都不受 CSP 限制。后端自带 CSP 的页面（插件 UI、桌面登录页）保留自己的策略。改动前端外部资源时同步修改 `nginx.conf` 中的 `$ar_csp`，并在浏览器控制台确认没有 CSP 报错。
 - 另有 `X-Content-Type-Options: nosniff`、`X-Frame-Options: SAMEORIGIN`、`Referrer-Policy: strict-origin-when-cross-origin` 和 `frame-ancestors 'self'`。
-- nginx 按客户端 IP 限流，超出返回 429；网关在应用层另有限流（登录：同一邮箱 15 分钟内失败 5 次或同一 IP 失败 20 次锁 15 分钟；注册：每 IP 每小时 `register_rate_limit_per_hour` 次；验证码：同一邮箱 60 秒 1 次、每小时 5 次，同一 IP 每小时 20 次）。
+- nginx 按客户端 IP 限流，超出返回 429；网关在应用层另有限流（登录：同一邮箱 15 分钟内失败 5 次或同一 IP 失败 20 次锁 15 分钟，30 天内登录成功过的 IP（IPv6 按 /64）对该邮箱另计 5 次，不受别处失败的影响；注册：每 IP 每小时 `register_rate_limit_per_hour` 次；验证码：同一邮箱 60 秒 1 次、每小时 5 次，同一 IP 每小时 20 次）。
 
   | 路径 | 每 IP 速率 | 突发 |
   | --- | --- | --- |
