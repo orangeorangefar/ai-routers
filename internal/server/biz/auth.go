@@ -170,11 +170,31 @@ func (s *AuthService) AuthenticateUser(
 	u, err := authz.RunWithSystemBypass(ctx, "auth-lookup", func(bypassCtx context.Context) (*ent.User, error) {
 		client := s.entFromContext(bypassCtx)
 
-		return client.User.Query().
+		u, err := client.User.Query().
 			Where(user.EmailEQ(email)).
 			Where(user.StatusEQ(user.StatusActivated)).
 			WithRoles().
 			Only(bypassCtx)
+		if !ent.IsNotFound(err) {
+			return u, err
+		}
+
+		// Commercial sign-up and password reset store emails in lower case. Accept another casing
+		// only when it names exactly one active account, so legacy mixed-case duplicates stay exact.
+		matches, foldErr := client.User.Query().
+			Where(user.EmailEqualFold(email)).
+			Where(user.StatusEQ(user.StatusActivated)).
+			WithRoles().
+			Limit(2).
+			All(bypassCtx)
+		if foldErr != nil {
+			return nil, foldErr
+		}
+		if len(matches) == 1 {
+			return matches[0], nil
+		}
+
+		return nil, err
 	})
 	if err != nil {
 		if ent.IsNotFound(err) {
