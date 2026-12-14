@@ -577,7 +577,7 @@ commercial:
         want = 1_000_000 - round((MOCK_PROMPT * 1.2 + MOCK_BIG_COMPLETION * 4.8))
         self.expect(bal == want, f"wallet in debt: {bal} micro (expected {want})")
         r = self.chat(self.key_b, "anything else")
-        self.expect(r.status == 402 and r.err_code() == "insufficient_balance", "next call with the wallet in debt -> 402 insufficient_balance")
+        self.expect(r.status == 402 and r.err_code() == "wallet_in_debt", "next call with the wallet in debt -> 402 wallet_in_debt")
         self.expect_no_inflight(tok_b)
         alerts = [l.get("payload") for l in self.server_log_lines()
                   if l.get("message") == "commercial alert" and l.get("kind") == "wallet_negative"]
