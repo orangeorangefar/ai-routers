@@ -3,6 +3,7 @@
 //   frontend/src/features/system/data/quotas.ts
 //   frontend/src/features/system/data/mistral-quota.ts
 //   frontend/src/components/claude-reset-credits.tsx
+//   frontend/src/hooks/use-now.ts
 //   frontend/src/locales/en/system.json
 //   frontend/src/locales/zh-CN/system.json
 // 注意事项:
@@ -10,6 +11,7 @@
 //   限流窗口不能相加；逐 key 明细只在展开后挂载。
 //   Mistral 是例外：月度花费按 ISO 币种汇总（多币种总电池取有可用 key 参与的币种池最小值），不渲染 PeriodQuotaEstimate；
 //   金额必须经 currencies.format 格式化，不能硬编码货币符号。
+//   QuotaRow 的倒计时读 useNow 时钟变量 now，渲染中不要直接调 Date.now()；单测按 now 这个名字抽取行内片段。
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { format } from 'date-fns';
 import { useQueryClient } from '@tanstack/react-query';
