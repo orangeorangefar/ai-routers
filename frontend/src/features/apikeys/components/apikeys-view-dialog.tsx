@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
+import { usePublicBrand } from '@/config/brand';
 import { Copy, Eye, EyeOff, AlertTriangle, Link, CheckIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { getBasePath } from '@/lib/app-path';
@@ -38,6 +39,9 @@ function CopyBaseUrlButton({ baseUrl }: { baseUrl: string }) {
 export function ApiKeysViewDialog() {
   const { t } = useTranslation();
   const { isDialogOpen, closeDialog, selectedApiKey } = useApiKeysContext();
+  const { displayName: brandName } = usePublicBrand();
+  // TOML basic strings accept JSON string escapes, so the brand name cannot break the snippet.
+  const codexProviderName = JSON.stringify(`${brandName} (Responses API)`);
   const [isVisible, setIsVisible] = useState(false);
   const [preRenderedCode, setPreRenderedCode] = useState<Record<string, { light: string; dark: string }>>({});
   const [piPreRendered, setPiPreRendered] = useState<{ source: string; light: string; dark: string }>();
@@ -110,31 +114,31 @@ export function ApiKeysViewDialog() {
       codex: {
         baseUrl: `${serverURL}/v1`,
         display: `# Set your API key as an environment variable
-export AXONHUB_API_KEY="${maskedApiKey}"
+export AI_ROUTERS_API_KEY="${maskedApiKey}"
 
-# Edit \${HOME}/.codex/config.toml and configure AxonHub:
+# Edit \${HOME}/.codex/config.toml and configure ${brandName}:
 model = "gpt-5"
-model_provider = "axonhub-responses"
+model_provider = "ai-routers"
 
-[model_providers.axonhub-responses]
-name = "AxonHub using Chat Completions"
+[model_providers.ai-routers]
+name = ${codexProviderName}
 base_url = "${serverURL}/v1"
-env_key = "AXONHUB_API_KEY"
+env_key = "AI_ROUTERS_API_KEY"
 wire_api = "responses"
 query_params = {}
 
 # Restart Codex to apply the configuration`,
         real: `# Set your API key as an environment variable
-export AXONHUB_API_KEY="${apiKey}"
+export AI_ROUTERS_API_KEY="${apiKey}"
 
-# Edit \${HOME}/.codex/config.toml and configure AxonHub:
+# Edit \${HOME}/.codex/config.toml and configure ${brandName}:
 model = "gpt-5"
-model_provider = "axonhub-responses"
+model_provider = "ai-routers"
 
-[model_providers.axonhub-responses]
-name = "AxonHub using Chat Completions"
+[model_providers.ai-routers]
+name = ${codexProviderName}
 base_url = "${serverURL}/v1"
-env_key = "AXONHUB_API_KEY"
+env_key = "AI_ROUTERS_API_KEY"
 wire_api = "responses"
 query_params = {}
 
@@ -275,7 +279,7 @@ response = client.models.generate_content(
 print(response.text)`,
       },
     };
-  }, [selectedApiKey?.key, apiKey, maskedApiKey, serverURL]);
+  }, [selectedApiKey?.key, apiKey, maskedApiKey, serverURL, brandName, codexProviderName]);
 
   const codexCompatibilityExamples = useMemo(() => {
     if (!showCodexCompatibility || !selectedApiKey?.key) return undefined;

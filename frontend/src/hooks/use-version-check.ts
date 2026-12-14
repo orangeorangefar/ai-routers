@@ -6,8 +6,8 @@ import { useAuthStore } from '@/stores/authStore';
 import i18n from '@/lib/i18n';
 import { CHECK_FOR_UPDATE_QUERY, type VersionCheck } from '@/features/system/data/system';
 
-const VERSION_CHECK_STORAGE_KEY = 'axonhub_dismissed_version';
-const VERSION_CHECK_TIMESTAMP_KEY = 'axonhub_version_check_timestamp';
+const VERSION_CHECK_STORAGE_KEY = 'airouters_dismissed_version';
+const VERSION_CHECK_TIMESTAMP_KEY = 'airouters_version_check_timestamp';
 const VERSION_CHECK_INTERVAL = 10 * 60 * 1000; // 10 minutes in milliseconds
 
 /**

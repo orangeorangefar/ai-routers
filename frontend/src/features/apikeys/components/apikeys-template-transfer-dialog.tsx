@@ -28,6 +28,7 @@ import {
 } from '../data/apikeys';
 import { apiKeyProfileSchema, type ApiKeyProfile, type ApiKeyProfileTemplate } from '../data/schema';
 
+// Format id inside exported files; kept as is so files exported earlier still import.
 const TEMPLATE_EXPORT_TYPE = 'axonhub-api-key-profile-template';
 
 const templateExportSchema = z.object({
@@ -66,7 +67,7 @@ export function exportApiKeyProfileTemplate(template: ApiKeyProfileTemplate) {
   const anchor = document.createElement('a');
   const safeName = template.name.trim().replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/^-+|-+$/g, '') || 'template';
   anchor.href = url;
-  anchor.download = `${safeName}.axonhub-template.json`;
+  anchor.download = `${safeName}.ai-routers-template.json`;
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
