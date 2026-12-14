@@ -1,4 +1,4 @@
-// 职责: 测试支付事件日志：回调的验签失败、金额不符、核销、重复与未付都写事件并按需告警，伪造回调写入有上限，沙箱付款也记一条，管理端可按订单号查询。
+// 职责: 测试支付事件日志：回调的验签失败、金额不符、核销、重复与未付都写事件并按需告警，伪造回调写入有上限，沙箱付款也记一条（充值按整分入账），管理端可按订单号查询。
 // 关联文件:
 //   internal/commercial/service_orders.go
 //   internal/commercial/store_payment_events.go
@@ -201,10 +201,12 @@ func TestPaymentEvents_SandboxPayIsRecorded(t *testing.T) {
 	_, err = svc.UpdateSettings(ctx, in)
 	require.NoError(t, err)
 
-	ord, err := svc.CreateOrder(ctx, 8, CreateOrderInput{AmountUSD: 5, Provider: "sandbox"}, "http://localhost:8090", "127.0.0.1")
+	ord, err := svc.CreateOrder(ctx, 8, CreateOrderInput{AmountUSD: 5.004999, Provider: "sandbox"}, "http://localhost:8090", "127.0.0.1")
 	require.NoError(t, err)
+	require.EqualValues(t, 5_000_000, ord.AmountMicro, "whole cents, as the gateway charges")
 	_, _, err = svc.CompleteSandboxOrder(ctx, 8, false, ord.OrderNo)
 	require.NoError(t, err)
+	require.EqualValues(t, 5_000_000, walletBalance(t, store, 8))
 
 	events, _, err := store.ListPaymentEvents(ctx, ord.OrderNo, 10, 0)
 	require.NoError(t, err)

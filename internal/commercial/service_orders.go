@@ -206,7 +206,8 @@ func (s *Service) CreateOrder(ctx context.Context, userID int, input CreateOrder
 		if math.IsNaN(input.AmountUSD) || math.IsInf(input.AmountUSD, 0) || input.AmountUSD < 0.5 || input.AmountUSD > 100000 {
 			return nil, errors.New("top-up amount must be between $0.50 and $100,000")
 		}
-		amountMicro = USDToMicro(input.AmountUSD)
+		// Whole cents, as the gateway charges a USD order. A CNY order still converts at the rate, off by under a fen.
+		amountMicro = MicroUSDToUSDCents(USDToMicro(input.AmountUSD)) * 10_000
 		subject = fmt.Sprintf("%s API Credits ($%.2f)", rs.BrandName, input.AmountUSD)
 	}
 	if err := s.checkNewAccountTopup(ctx, rs, wallet, amountMicro); err != nil {
