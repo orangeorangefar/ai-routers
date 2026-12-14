@@ -375,7 +375,7 @@ function getChannelPercentage(channel: ProviderQuotaChannel): number | undefined
 function getApertisPercentage(qd: ProviderApertisQuotaData | undefined): number {
   if (!qd) return 0;
   if (qd.is_subscriber && qd.subscription?.cycle_quota_limit) {
-    return (qd.subscription.cycle_quota_used / qd.subscription.cycle_quota_limit) * 100;
+    return ((qd.subscription.cycle_quota_used ?? 0) / qd.subscription.cycle_quota_limit) * 100;
   }
   if (qd.payg && !qd.payg.token_is_unlimited && typeof qd.payg.token_total === 'number' && typeof qd.payg.token_used === 'number') {
     return (qd.payg.token_used / qd.payg.token_total) * 100;
@@ -1256,7 +1256,7 @@ function QuotaRow({
 
   const getClaudeDurationPercent = (windowKey: string, resetTs?: number) => {
     if (!resetTs) return undefined;
-    let limit = 0;
+    let limit: number;
     if (windowKey === '5h') limit = 5 * 3600;
     else if (windowKey === '7d') limit = 7 * 24 * 3600;
     else return undefined;
@@ -2946,9 +2946,9 @@ function QuotaRow({
             const items: React.ReactNode[] = [];
 
             // Subscription cycle quota (takes priority if subscriber)
-            if (qd.is_subscriber && qd.subscription && qd.subscription.cycle_quota_limit > 0) {
-              const subUsed = qd.subscription.cycle_quota_used;
-              const subTotal = qd.subscription.cycle_quota_limit;
+            if (qd.is_subscriber && qd.subscription && (qd.subscription.cycle_quota_limit ?? 0) > 0) {
+              const subUsed = qd.subscription.cycle_quota_used ?? 0;
+              const subTotal = qd.subscription.cycle_quota_limit ?? 0;
               const subPct = (subUsed / subTotal) * 100;
               const planLabel = qd.subscription.plan_type
                 ? `${qd.subscription.plan_type.charAt(0).toUpperCase() + qd.subscription.plan_type.slice(1)} Plan`
@@ -3030,7 +3030,7 @@ function QuotaRow({
             // For active subscribers without PAYG fallback, PAYG is only meaningful if there are real credits.
             // Otherwise it's just noise (0 credits, unlimited tokens, no fallback = nothing to show).
             const hasPaygCredits =
-              qd.payg && (qd.payg.account_credits > 0 || (typeof qd.payg.token_used === 'number' && qd.payg.token_used > 0));
+              qd.payg && ((qd.payg.account_credits ?? 0) > 0 || (typeof qd.payg.token_used === 'number' && qd.payg.token_used > 0));
             const isPaygRelevant =
               !qd.is_subscriber || qd.subscription?.status !== 'active' || qd.subscription?.payg_fallback_enabled || hasPaygCredits;
             if (
@@ -3130,7 +3130,10 @@ function QuotaRow({
               );
             }
 
-            if (quota.nextResetAt && (!qd.subscription || qd.subscription.cycle_quota_limit <= 0)) {
+            if (
+              quota.nextResetAt &&
+              (!qd.subscription || (qd.subscription.cycle_quota_limit !== undefined && qd.subscription.cycle_quota_limit <= 0))
+            ) {
               items.push(
                 <div key='reset' className='text-muted-foreground pt-1 text-right text-[11px]'>
                   {formatTimeToReset(quota.nextResetAt)}
@@ -3338,7 +3341,7 @@ function QuotaBadgeTrigger({ channels, isLoading, isError }: { channels: Provide
   const hasExhausted = channels.some((c) => c.quotaStatus.status === 'exhausted');
   const hasWarning = channels.some((c) => c.quotaStatus.status === 'warning');
 
-  let level: BatteryLevel = 'full';
+  let level: BatteryLevel;
   if (hasExhausted) level = 'warning';
   else if (hasWarning) level = 'low';
   else if (channels.length > 0 && percentages.length === 0) level = 'warning';

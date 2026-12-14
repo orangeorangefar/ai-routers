@@ -44,7 +44,7 @@ export function AppHeader({ sidebarData }: { sidebarData: SidebarData }) {
     retry: false,
   });
 
-  const refreshMutation = useMutation({
+  const { mutate: refreshQuotas } = useMutation({
     mutationFn: async () => {
       return checkProviderQuotas();
     },
@@ -61,10 +61,10 @@ export function AppHeader({ sidebarData }: { sidebarData: SidebarData }) {
 
   const handleRefresh = useCallback(() => {
     setIsRefreshing(true);
-    refreshMutation.mutate(undefined, {
+    refreshQuotas(undefined, {
       onSettled: () => setIsRefreshing(false),
     });
-  }, [refreshMutation]);
+  }, [refreshQuotas]);
 
   return (
     <header className='border-border bg-background/85 supports-[backdrop-filter]:bg-background/75 fixed top-0 z-50 w-full border-b backdrop-blur-md'>

@@ -97,8 +97,8 @@ function JsonNode({ name, data, parentData, isRoot = false, isArrayItem = false,
       await copyTextToClipboard(JSON.stringify(data, null, 2));
       setIsCopied(true);
       setTimeout(() => setIsCopied(false), 2000);
-    } catch (error) {
-      console.error('Failed to copy JSON:', error);
+    } catch {
+      // Copying is best-effort; the button stays in its idle state.
     }
   };
 

@@ -20,7 +20,6 @@ export function InitializationGuard({ children }: InitializationGuardProps) {
     // Only redirect if we have data and system is not initialized
     if (systemStatus && !systemStatus.isInitialized && !isInitializationPage) {
       setIsNavigating(true);
-      //@ts-ignore
       router.navigate({ to: '/initialization' }).finally(() => {
         setIsNavigating(false);
       });
