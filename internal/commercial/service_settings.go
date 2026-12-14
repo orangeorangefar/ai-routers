@@ -39,6 +39,7 @@ func (rs *RuntimeSettings) secretFields() []*string {
 		&p.EasyPayKey, &p.AlipayPrivateKey, &p.AlipayPublicKey, &p.WechatAPIv3Key,
 		&p.WechatPrivateKey, &p.WechatPlatformPub, &p.StripeSecretKey, &p.StripeWebhookSecret,
 		&rs.AlertWebhookSecret,
+		&rs.AlertWebhookURL, // chat webhooks carry their token in the URL
 
 		// Work-stream regions: each stream appends only under its own heading.
 		// billing
