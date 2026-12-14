@@ -45,7 +45,7 @@ The script compares `HEAD` with its merge base on `upstream/main`, or on `upstre
 
 ## License Compliance
 
-- Retain `LICENSE` and `NOTICE` at the repository root in all source distributions, container images and binary releases. Release archives and images also ship `llm/LICENSE`, `llm/COPYING` (the GPLv3 text that the LGPL-3.0 builds on), `llm/bedrock/NOTICE` and `frontend/NOTICE` (`.goreleaser.yml`, `Dockerfile`).
+- Retain `LICENSE` and `NOTICE` at the repository root in all source distributions, container images and binary releases. Release archives and images also ship `docs/MODIFIED_UPSTREAM_FILES.md`, `llm/LICENSE`, `llm/COPYING` (the GPLv3 text that the LGPL-3.0 builds on), `llm/bedrock/NOTICE` and `frontend/NOTICE` (`.goreleaser.yml`, `Dockerfile`).
 - When upstream adds a NOTICE entry, merge it into the AxonHub part of `NOTICE` unchanged.
 - Apache-2.0 §4(b) asks modified files to carry prominent notices. `NOTICE` points to `docs/MODIFIED_UPSTREAM_FILES.md`, which lists them; regenerate it before every release (step 6 above) instead of editing headers of upstream files.
 - `llm/` is LGPL-3.0: changes to it stay under the LGPL, and distributing the statically linked binary or image obliges you to provide the `llm/` source, including changes, and the means to relink (see the README license section).
