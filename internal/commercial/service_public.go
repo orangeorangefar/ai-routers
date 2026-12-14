@@ -7,6 +7,7 @@
 // 注意事项:
 //   价格表不能返回零售倍率或上游成本，否则可以倒推成本价。
 //   只展示价格的基础条目，不含按时段生效的覆盖价；分档价展示最高一档。
+//   品牌信息的 API 地址只取配置，不取请求的 Host：没配置时返回空，前端用自己的 origin；否则按路径缓存的 CDN 可被改了 Host 的请求投毒。
 
 package commercial
 
@@ -21,8 +22,9 @@ import (
 	"github.com/looplj/axonhub/internal/objects"
 )
 
-// GetPublicBrand returns unauthenticated white-label brand info for the portal, login, and title sync.
-func (s *Service) GetPublicBrand(ctx context.Context, requestOrigin string) (*PublicBrandInfo, error) {
+// GetPublicBrand returns unauthenticated white-label brand info for the portal, login, and title sync. The API base
+// is configured or empty, never the request's Host.
+func (s *Service) GetPublicBrand(ctx context.Context) (*PublicBrandInfo, error) {
 	rs, err := s.GetSettings(ctx)
 	if err != nil {
 		return nil, err
@@ -30,9 +32,6 @@ func (s *Service) GetPublicBrand(ctx context.Context, requestOrigin string) (*Pu
 	apiBase := strings.TrimRight(strings.TrimSpace(rs.PublicAPIBaseURL), "/")
 	if apiBase == "" {
 		apiBase = strings.TrimRight(strings.TrimSpace(rs.PublicWebBaseURL), "/")
-	}
-	if apiBase == "" {
-		apiBase = strings.TrimRight(strings.TrimSpace(requestOrigin), "/")
 	}
 
 	brandName := strings.TrimSpace(rs.BrandName)

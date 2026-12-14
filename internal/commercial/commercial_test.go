@@ -996,6 +996,16 @@ func TestAdversarial_RequestOriginIgnoresSpoofedForwardedHostAndSafeSettingsURL(
 	c.Request = req
 	require.Equal(t, "http://legit.airouters.dev", requestOrigin(c))
 
+	// The public brand's API base never comes from the request's Host, which a path-keyed CDN would cache.
+	router := gin.New()
+	NewHandlers(svc).RegisterPublicRoutes(router.Group(""))
+	brandReq := httptest.NewRequest(http.MethodGet, "/commercial/public/brand", nil)
+	brandReq.Host = "evil.attacker.com"
+	bw := httptest.NewRecorder()
+	router.ServeHTTP(bw, brandReq)
+	require.Equal(t, http.StatusOK, bw.Code, bw.Body.String())
+	require.NotContains(t, bw.Body.String(), "evil.attacker.com")
+
 	// 2. UpdateSettings must reject javascript: brand_logo_url and clamp negative micro values.
 	badSettings := *svc.defaultRuntimeSettings()
 	badSettings.BrandLogoURL = "javascript:alert(1)"

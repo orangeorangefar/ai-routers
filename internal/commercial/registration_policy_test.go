@@ -75,7 +75,7 @@ func TestCommercialDisabledClosesSelfRegistration(t *testing.T) {
 	require.Contains(t, w.Body.String(), `"registration_closed"`)
 	require.Zero(t, client.User.Query().CountX(authz.WithTestBypass(ctx)))
 
-	brand, err := svc.GetPublicBrand(ctx, "")
+	brand, err := svc.GetPublicBrand(ctx)
 	require.NoError(t, err)
 	require.False(t, brand.AllowSelfRegistration)
 	authCfg, err := svc.GetAuthConfig(ctx)

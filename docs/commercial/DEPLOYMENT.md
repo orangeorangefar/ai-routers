@@ -301,7 +301,7 @@ curl -sS https://api.example.com/admin/commercial/manage/settings -H "Authorizat
 
 ### 12. 支付回调与渠道开通
 
-- 回调地址是 `https://<域名>/commercial/payments/webhook/<渠道>`，渠道为 `easypay`、`alipay`、`wechat`、`stripe`。下单时网关用运行时设置 `public_web_base_url`（为空时用当前请求的域名）拼出回调地址和付款后的返回页 `/billing?order=<订单号>`，所以它必须是公网可访问的 HTTPS 地址，并且 `server.trusted_proxies` 要正确。
+- 回调地址是 `https://<域名>/commercial/payments/webhook/<渠道>`，渠道为 `easypay`、`alipay`、`wechat`、`stripe`。下单时网关用运行时设置 `public_web_base_url`（为空时用当前请求的域名）拼出回调地址和付款后的返回页 `/billing?order=<订单号>`，所以它必须是公网可访问的 HTTPS 地址，并且 `server.trusted_proxies` 要正确。开始收款前一定要配置它：为空时下单的人改个 Host 头，就能让自己订单的返回页指向别的网站。公开品牌信息（`/commercial/public/brand`）的 API 地址只取 `public_api_base_url` 或 `public_web_base_url`，都没配置时为空，页面改用浏览器当前的地址。
 - 回调必须能从公网通过 HTTPS 访问到网关：不要被防火墙、WAF、CDN 的人机校验或额外的认证拦住。nginx 对这条路径只做每 IP 10 次/秒的限流（第 4 节）。
 - 订单在下单 30 分钟后过期。下单后 2 小时内，网关会按 1、2、5、10 分钟递增、之后每 30 分钟一次的间隔主动查单（已过期、已取消的订单也查），查到已付就入账并告警 `payment_callback_missed`。Owner 也可以用 `POST /admin/commercial/manage/orders/<订单号>/sync` 立即查单。
 - 保存渠道配置后，用 `POST /admin/commercial/manage/payment-channels/<渠道>/test` 检查凭证。它只能证明查单用到的凭证可用；支付宝公钥、微信 APIv3 密钥和平台公钥、Stripe 的 `whsec_` 只在回调验签时用到，要靠一笔真实的小额付款验证。
@@ -680,7 +680,7 @@ Wallets are always kept in US dollars. Channel prices are entered in the system 
 
 ### 12. Payment callbacks and provider setup
 
-- The callback URL is `https://<domain>/commercial/payments/webhook/<provider>`, with `easypay`, `alipay`, `wechat` or `stripe` as the provider. When an order is created, the gateway builds the callback URL and the return page `/billing?order=<order no>` from the runtime setting `public_web_base_url` (or, when it is empty, from the host of the current request), so it must be the public HTTPS address, and `server.trusted_proxies` must be right.
+- The callback URL is `https://<domain>/commercial/payments/webhook/<provider>`, with `easypay`, `alipay`, `wechat` or `stripe` as the provider. When an order is created, the gateway builds the callback URL and the return page `/billing?order=<order no>` from the runtime setting `public_web_base_url` (or, when it is empty, from the host of the current request), so it must be the public HTTPS address, and `server.trusted_proxies` must be right. Set it before taking payments: while it is empty, whoever places an order can change the Host header to send the return page of their own order to another site. The API address in the public brand info (`/commercial/public/brand`) comes only from `public_api_base_url` or `public_web_base_url`, and is empty when neither is set, so pages use the address in the browser.
 - Callbacks must reach the gateway from the internet over HTTPS: no firewall, WAF, CDN challenge or extra authentication in the way. nginx only rate-limits this path at 10 requests per second per IP (section 4).
 - Orders expire 30 minutes after they are placed. For 2 hours after placement the gateway queries the provider itself, waiting 1, 2, 5 and 10 minutes between queries and then 30 minutes (expired and cancelled orders included); a paid order is credited and raises `payment_callback_missed`. The Owner can also query at once with `POST /admin/commercial/manage/orders/<order no>/sync`.
 - After saving a provider's settings, check the credentials with `POST /admin/commercial/manage/payment-channels/<provider>/test`. It only proves the credentials used for order queries; the Alipay public key, the WeChat Pay APIv3 key and platform key, and Stripe's `whsec_` secret are only used to verify callbacks, so confirm them with a small real payment.
