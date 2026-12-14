@@ -149,6 +149,7 @@ var Module = fx.Module("commercial",
 	fx.Provide(fx.Annotate(provideCostVisibility, fx.ResultTags(`name:"hide_upstream_cost"`))),
 	fx.Provide(fx.Annotate(provideSignInSecondFactor, fx.ResultTags(`name:"signin_second_factor"`))),
 	fx.Invoke(startChannelSecretSync),
+	fx.Invoke(lockUsageCostInjection),
 
 	// accounts
 	fx.Invoke(installAccountHooks),

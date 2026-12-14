@@ -149,6 +149,22 @@ func TestPersistRequestMiddleware_SkipsInjectionWhenDisabled(t *testing.T) {
 	require.InDelta(t, 9.99, *result.Usage.Cost, 1e-12)
 }
 
+func TestPersistRequestMiddleware_DropsUpstreamCostWhenLocked(t *testing.T) {
+	t.Parallel()
+
+	middleware, ctx, _ := setupUsageCostMiddleware(t, string(llm.APIFormatOpenAIChatCompletion), "m1")
+	middleware.inbound.state.Settings.InjectUsageCost = true
+	middleware.inbound.state.Settings.HideUsageCost = true
+
+	result, err := middleware.OnOutboundLlmResponse(ctx, &llm.Response{
+		ID:    "resp-1",
+		Usage: &llm.Usage{PromptTokens: 100, CompletionTokens: 200, TotalTokens: 300, Cost: lo.ToPtr(9.99)},
+	})
+	require.NoError(t, err)
+	require.NotNil(t, result.Usage)
+	require.Nil(t, result.Usage.Cost, "neither the cost upstream reported nor the one AxonHub computes")
+}
+
 func TestPersistRequestMiddleware_InjectsStreamUsageCost(t *testing.T) {
 	t.Parallel()
 

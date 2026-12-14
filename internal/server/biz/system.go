@@ -700,7 +700,14 @@ type SystemService struct {
 	timeLocation *time.Location
 
 	missing missingSystemValues
+
+	// UsageCostInjectionLocked keeps usage cost injection off and drops the cost upstreams report from responses:
+	// commercial billing sells usage at its own prices, and both are what upstream charges. Set before serving.
+	UsageCostInjectionLocked bool
 }
+
+// ErrUsageCostInjectionLocked refuses turning usage cost injection on while UsageCostInjectionLocked holds.
+var ErrUsageCostInjectionLocked = errors.New("usage cost injection stays off while commercial billing is on: it would show upstream costs to API callers")
 
 func (s *SystemService) IsInitialized(ctx context.Context) (bool, error) {
 	sys, err := s.querySystemRow(ctx, SystemKeyInitialized)
@@ -1926,6 +1933,10 @@ func (s *SystemService) SetPassThrough(ctx context.Context, enabled bool) error 
 // InjectUsageCostEnabled reports whether AxonHub should write calculated cost
 // onto client-facing usage.cost. Missing values default to false.
 func (s *SystemService) InjectUsageCostEnabled(ctx context.Context) (bool, error) {
+	if s.UsageCostInjectionLocked {
+		return false, nil
+	}
+
 	value, err := s.getSystemValue(ctx, SystemKeyInjectUsageCost)
 	if err != nil {
 		if ent.IsNotFound(err) {
@@ -1941,6 +1952,10 @@ func (s *SystemService) InjectUsageCostEnabled(ctx context.Context) (bool, error
 // SetInjectUsageCostEnabled sets whether AxonHub injects calculated cost onto
 // client-facing usage.cost.
 func (s *SystemService) SetInjectUsageCostEnabled(ctx context.Context, enabled bool) error {
+	if enabled && s.UsageCostInjectionLocked {
+		return ErrUsageCostInjectionLocked
+	}
+
 	strValue := "false"
 	if enabled {
 		strValue = "true"
