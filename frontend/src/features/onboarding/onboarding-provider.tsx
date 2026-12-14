@@ -32,7 +32,9 @@ export function OnboardingProvider({ children, showOnboarding = true, onComplete
   const { data: onboardingInfo, isLoading } = useOnboardingInfo();
   const user = useAuthStore((state) => state.auth.user);
   const isOwner = user?.isOwner ?? false;
-  const [mode, setMode] = useState<OnboardingMode>(() => resolveOnboardingMode(onboardingInfo, isLoading, showOnboarding, isOwner) ?? 'none');
+  const [mode, setMode] = useState<OnboardingMode>(
+    () => resolveOnboardingMode(onboardingInfo, isLoading, showOnboarding, isOwner) ?? 'none'
+  );
 
   // Recompute when the inputs change; completing a flow sets 'none' until they do.
   const [syncedFrom, setSyncedFrom] = useState({ onboardingInfo, isLoading, showOnboarding, isOwner });
