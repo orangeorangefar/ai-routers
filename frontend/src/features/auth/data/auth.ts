@@ -13,6 +13,7 @@ import { authApi } from '@/lib/api-client';
 import i18n from '@/lib/i18n';
 import { isProjectSelectionValid } from '@/lib/project-membership';
 import { consumeOIDCRedirect, getSafeRedirect, storeOIDCRedirect } from '@/lib/auth-redirect';
+import { landingPathAfterSignIn } from '@/hooks/use-tenant';
 
 export interface SignInInput {
   email: string;
@@ -105,10 +106,11 @@ export function useSignIn(redirect?: string) {
       }
 
       // Redirect based on user role, skipping routes the user hid from the sidebar.
-      // Owner users go to dashboard, non-owner users go to requests page.
-      const baseRedirectPath = data.user.isOwner ? '/' : '/project/playground';
-      const redirectPath = pickFallbackNavUrl(baseRedirectPath, getHiddenNavItems(), data.user.isOwner);
-      router.navigate({ to: redirectPath });
+      // Owners go to the dashboard, commercial tenants to billing, other users to the playground.
+      void landingPathAfterSignIn(data.user).then((baseRedirectPath) => {
+        const redirectPath = pickFallbackNavUrl(baseRedirectPath, getHiddenNavItems(), data.user.isOwner);
+        router.navigate({ to: redirectPath });
+      });
     },
     onError: (error: any) => {
       const errorMessage = error.message || 'Failed to sign in';
@@ -209,8 +211,7 @@ export function useOIDCExchange() {
       }
 
       // Redirect based on user role
-      const redirectPath = data.user.isOwner ? '/' : '/project/playground';
-      router.navigate({ to: redirectPath });
+      void landingPathAfterSignIn(data.user).then((redirectPath) => router.navigate({ to: redirectPath }));
     },
     onError: (error: unknown) => {
       const errorMessage = error instanceof Error ? error.message : 'SSO login failed';

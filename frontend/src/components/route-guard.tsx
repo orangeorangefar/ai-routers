@@ -14,25 +14,14 @@ interface RouteGuardProps {
   fallbackPath?: string;
   showForbidden?: boolean;
   requireProjectOwner?: boolean; // 是否需要项目所有者权限
+  requireSystemOwner?: boolean; // 仅系统 Owner，与后端 requireOwner 一致
 }
 
-export function RouteGuard({ children, requiredScopes = [], scopeLevel, fallbackPath = '/', showForbidden = true, requireProjectOwner = false }: RouteGuardProps) {
+export function RouteGuard({ children, requiredScopes = [], scopeLevel, fallbackPath = '/', showForbidden = true, requireProjectOwner = false, requireSystemOwner = false }: RouteGuardProps) {
   const router = useRouter();
-  const { userScopes, systemScopes, projectScopes, isOwner, isProjectOwner } = useRoutePermissions();
-
-  let hasAccess = true;
-  if (requireProjectOwner && !isProjectOwner) {
-    hasAccess = false;
-  } else {
-    // 根据 scopeLevel 决定检查哪些权限
-    const scopesToCheck = scopeLevel === 'system'
-      ? systemScopes
-      : scopeLevel === 'project'
-        ? projectScopes
-        : userScopes;
-
-    hasAccess = isOwner || requiredScopes.length === 0 || requiredScopes.some((scope) => scopesToCheck.includes(scope));
-  }
+  const { hasRouteAccess } = useRoutePermissions();
+  // Same rule as the sidebar: project owners hold every project-level scope, so a tenant can open its own project pages.
+  const hasAccess = hasRouteAccess({ requiredScopes, scopeLevel, requireProjectOwner, requireSystemOwner });
 
   useEffect(() => {
     if (!hasAccess && !showForbidden) {
