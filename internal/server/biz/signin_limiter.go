@@ -1,4 +1,4 @@
-// 职责: 登录防爆破：按邮箱和客户端 IP 统计失败的登录，超过阈值后在一段时间内拒绝该邮箱或 IP 登录。
+// 职责: 登录防爆破：按邮箱和客户端 IP 统计失败的登录，按账号统计会话内的旧密码校验，超过阈值后在一段时间内拒绝。
 // 关联文件:
 //   internal/server/api/auth.go
 //   internal/server/biz/auth.go
@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"maps"
 	"net/netip"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -122,6 +123,20 @@ func (l *SignInLimiter) Begin(ctx context.Context, clientIP, email string) (*Sig
 	return &SignInAttempt{limiter: l, ipKey: ipKey, emailKey: emailKey}, 0
 }
 
+// BeginAccount counts a password check made inside a signed-in session, such as confirming the
+// old password, under the per-email budget but keyed by the account: the session already names
+// it, and no IP is counted.
+func (l *SignInLimiter) BeginAccount(ctx context.Context, userID int) (*SignInAttempt, time.Duration) {
+	if l == nil {
+		return nil, 0
+	}
+	key := signInKeyPrefix + "user:" + strconv.Itoa(userID)
+	if wait := l.reserve(ctx, key, signInEmailLimit); wait > 0 {
+		return nil, wait
+	}
+	return &SignInAttempt{limiter: l, emailKey: key}, 0
+}
+
 // Succeeded clears the email's failures and returns the IP's count.
 func (a *SignInAttempt) Succeeded(ctx context.Context) {
 	if a == nil {
@@ -129,7 +144,9 @@ func (a *SignInAttempt) Succeeded(ctx context.Context) {
 	}
 	ctx = context.WithoutCancel(ctx)
 	a.limiter.reset(ctx, a.emailKey)
-	a.limiter.release(ctx, a.ipKey)
+	if a.ipKey != "" {
+		a.limiter.release(ctx, a.ipKey)
+	}
 }
 
 // Cancel returns the attempt to both counters, for outcomes that say nothing about the password.
@@ -139,7 +156,9 @@ func (a *SignInAttempt) Cancel(ctx context.Context) {
 	}
 	ctx = context.WithoutCancel(ctx)
 	a.limiter.release(ctx, a.emailKey)
-	a.limiter.release(ctx, a.ipKey)
+	if a.ipKey != "" {
+		a.limiter.release(ctx, a.ipKey)
+	}
 }
 
 func (l *SignInLimiter) reserve(ctx context.Context, key string, limit int) time.Duration {

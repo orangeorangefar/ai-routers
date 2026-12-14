@@ -70,6 +70,7 @@ type AuthServiceParams struct {
 	APIKeyService *APIKeyService
 	UserService   *UserService
 	OIDCService   *OIDCService
+	SignInLimiter *SignInLimiter `optional:"true"`
 	Ent           *ent.Client
 	AllowNoAuth   bool `name:"allow_no_auth"`
 }
@@ -84,6 +85,7 @@ func NewAuthService(params AuthServiceParams) *AuthService {
 		UserService:   params.UserService,
 		OIDCService:   params.OIDCService,
 		AllowNoAuth:   params.AllowNoAuth,
+		signInLimiter: params.SignInLimiter,
 	}
 }
 
@@ -95,6 +97,7 @@ type AuthService struct {
 	UserService   *UserService
 	OIDCService   *OIDCService
 	AllowNoAuth   bool
+	signInLimiter *SignInLimiter
 
 	// SessionValidator, when set, can reject a signed and unexpired JWT session, for example one revoked
 	// after a password change. authTime is the token's auth_time, zero for tokens that predate the
@@ -225,6 +228,24 @@ func (s *AuthService) AuthenticateUser(
 	log.Debug(ctx, "user authenticated", log.Int("user_id", u.ID))
 
 	return u, nil
+}
+
+// ErrTooManyPasswordAttempts reports that an account's password checks are locked for a while.
+var ErrTooManyPasswordAttempts = errors.New("too many password attempts, please try again later")
+
+// VerifyAccountPassword checks a signed-in user's current password, for example before a password
+// change. Failures count per account against the sign-in budget, so a stolen session cannot be used
+// to guess the password; once over it, ErrTooManyPasswordAttempts is returned without checking.
+func (s *AuthService) VerifyAccountPassword(ctx context.Context, u *ent.User, password string) error {
+	attempt, wait := s.signInLimiter.BeginAccount(ctx, u.ID)
+	if wait > 0 {
+		return fmt.Errorf("%w: retry in %s", ErrTooManyPasswordAttempts, wait.Round(time.Second))
+	}
+	if err := VerifyPassword(u.Password, password); err != nil {
+		return err
+	}
+	attempt.Succeeded(ctx)
+	return nil
 }
 
 // AuthenticateJWTToken validates a JWT token and returns the user.
