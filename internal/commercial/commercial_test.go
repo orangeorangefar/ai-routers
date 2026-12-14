@@ -10,7 +10,6 @@ package commercial
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"fmt"
 	"io"
 	"net/http"
@@ -36,13 +35,7 @@ import (
 
 func newTestStore(t *testing.T) *Store {
 	t.Helper()
-	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared&_pragma=busy_timeout(5000)", t.Name())
-	db, err := sql.Open("sqlite3", dsn)
-	require.NoError(t, err)
-	db.SetMaxOpenConns(1) // SQLite in-memory shared cache works cleanly serialized
-	t.Cleanup(func() { _ = db.Close() })
-
-	store, err := NewStore(context.Background(), db, "sqlite3")
+	store, err := NewStore(context.Background(), openTestDB(t, t.Name()), string(testDialect()))
 	require.NoError(t, err)
 	return store
 }

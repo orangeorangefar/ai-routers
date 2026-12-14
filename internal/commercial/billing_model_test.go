@@ -42,7 +42,7 @@ func subscribeWhitelistPlan(t *testing.T, store *Store, userID int, walletMicro 
 func settledSplit(t *testing.T, store *Store, usageLogID int) (sub, wallet int64) {
 	t.Helper()
 	require.NoError(t, store.db.QueryRow(
-		`SELECT sub_deducted_micro, wallet_deducted_micro FROM commercial_usage_settlements WHERE usage_log_id = ?`, usageLogID,
+		store.rebind(`SELECT sub_deducted_micro, wallet_deducted_micro FROM commercial_usage_settlements WHERE usage_log_id = ?`), usageLogID,
 	).Scan(&sub, &wallet))
 	return sub, wallet
 }

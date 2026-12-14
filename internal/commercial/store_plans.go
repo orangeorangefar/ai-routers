@@ -5,6 +5,8 @@
 //   internal/commercial/store_settlement.go
 //   internal/commercial/store_subscriptions.go
 //   internal/commercial/handlers_plans.go
+// 注意事项:
+//   UpdatePlan 不用 RowsAffected 判断套餐是否存在：MySQL 只数值真正变化的行，一秒内原样保存会被当成不存在。
 
 package commercial
 
@@ -144,7 +146,7 @@ func (s *Store) UpdatePlan(ctx context.Context, p Plan) (*Plan, error) {
 	if len(p.AllowedModels) == 0 {
 		allowedJSON = []byte("[]")
 	}
-	res, err := s.db.ExecContext(ctx, s.rebind(`
+	_, err := s.db.ExecContext(ctx, s.rebind(`
 		UPDATE commercial_plans
 		SET slug = ?, name_zh = ?, name_en = ?, desc_zh = ?, desc_en = ?,
 		    price_micro = ?, duration_days = ?, daily_quota_micro = ?, monthly_quota_micro = ?,
@@ -154,9 +156,7 @@ func (s *Store) UpdatePlan(ctx context.Context, p Plan) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return nil, ErrNotFound
-	}
+	// Not RowsAffected: MySQL counts changed rows only, and an unchanged save within a second changes none.
 	return s.GetPlan(ctx, p.ID)
 }
 

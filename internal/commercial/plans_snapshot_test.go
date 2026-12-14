@@ -137,9 +137,9 @@ func TestSubscriptionSnapshot_MigrationBackfillsOldSubscriptions(t *testing.T) {
 	require.NoError(t, err)
 	now := time.Now().UTC()
 	// A subscription written before snapshots existed, or by an older release during a rolling deploy.
-	_, err = store.db.Exec(`INSERT INTO commercial_user_subscriptions
+	_, err = store.db.Exec(store.rebind(`INSERT INTO commercial_user_subscriptions
 		(user_id, plan_id, status, started_at, expires_at, daily_used_micro, daily_reset_at, period_used_micro, created_at, updated_at)
-		VALUES (5, ?, 'active', ?, ?, 0, ?, 0, ?, ?)`, plan.ID, now, now.Add(24*time.Hour), now.Add(time.Hour), now, now)
+		VALUES (5, ?, 'active', ?, ?, 0, ?, 0, ?, ?)`), plan.ID, now, now.Add(24*time.Hour), now.Add(time.Hour), now, now)
 	require.NoError(t, err)
 
 	sub, err := store.GetActiveSubscription(ctx, 5, nil)

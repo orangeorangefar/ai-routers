@@ -10,6 +10,7 @@
 //   退款先落账再调渠道：BeginRefund 在一个事务里扣钱包、回滚返佣、累计 refunded_micro 并插入 pending 退款，余额在钱出去之前就被占住；
 //   渠道明确拒绝时 FailRefund 整笔撤销，结果未知时保持 pending，由查询或回调定夺。套餐要等退款成功（CompleteRefund）才结束。
 //   加锁顺序与 CompleteOrderPaid 一致：订单行 → 付款人钱包 → 订阅 → 邀请人钱包；先用 UPDATE 锁行再读，PostgreSQL/MySQL 用 READ COMMITTED。
+//   只为锁行的 UPDATE 不能用 RowsAffected 判断行是否存在：MySQL 只数值真正变化的行，要读回来判断。
 //   钱包必须先于订阅：开通、续费套餐和用量扣费都先锁钱包再锁订阅，反过来会在 PostgreSQL/MySQL 上死锁。
 //   套餐已被管理员按剩余天数退到钱包（plan_refund 流水，store_subscriptions.go）时，其订单不再网关退款；
 //   这个检查在锁住付款人钱包之后做，与取消套餐串行，两种退款不会叠加。
@@ -423,14 +424,15 @@ func (s *Store) deductRefundTx(ctx context.Context, tx *sql.Tx, ord *Order, r *R
 // reverseRebateTx takes up to due back from the inviter's balance, never below zero, and returns how much
 // it took. An inviter without a wallet gives nothing back.
 func (s *Store) reverseRebateTx(ctx context.Context, tx *sql.Tx, inviterID int, due int64, ord *Order, refundNo string, now time.Time) (int64, error) {
-	res, err := tx.ExecContext(ctx, s.rebind(`UPDATE commercial_wallets SET updated_at = ? WHERE user_id = ?`), now, inviterID)
-	if err != nil {
-		return 0, err
-	}
-	if n, err := res.RowsAffected(); err != nil || n == 0 {
+	// The UPDATE locks the row. Whether it exists comes from reading it back: MySQL counts changed rows only, and
+	// a wallet already updated within this second does not change.
+	if _, err := tx.ExecContext(ctx, s.rebind(`UPDATE commercial_wallets SET updated_at = ? WHERE user_id = ?`), now, inviterID); err != nil {
 		return 0, err
 	}
 	w, err := s.getWalletTx(ctx, tx, inviterID)
+	if errors.Is(err, ErrNotFound) {
+		return 0, nil
+	}
 	if err != nil {
 		return 0, err
 	}

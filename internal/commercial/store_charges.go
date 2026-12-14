@@ -9,6 +9,7 @@
 //   commercial_request_charges.charge_key 唯一，一个请求最多一行：有 AxonHub 请求 ID 时用 req:<id>，没有时用中间件的关联 ID corr:<uuid>。
 //   扣费沿用 deductTx（先套餐后钱包，钱包无下限）；账变 entry_type 仍是 usage，ref_id 为 <kind>:<charge_key>。
 //   加锁顺序是 request_charges 行 → 钱包 → 订阅，与结算一致：先插入或锁住扣费行，再调用 deductTx，避免 MySQL 间隙锁死锁。
+//   退回被取代的估算时也先锁钱包，即使它只扣了套餐，否则会和结算、开通套餐在 PostgreSQL/MySQL 上互相死锁。
 //   估算行 pending → charged | void；被真实 usage 结算取代后 usage_log_id 记那条 usage_log，pending 的估算额计入准入时的在途占用（dailyUsage）。
 //   按次价格 price_micro 就是零售价（不再乘零售倍率），model 按网关路由用的模型名（经 API Key 映射后）精确匹配。
 //   这张表里的收入不在 commercial_usage_settlements 里，统计收入和毛利时两张表要一起算（usage_log_id > 0 的估算行已被结算取代，不计）。
@@ -470,7 +471,11 @@ func (s *Store) supersedeEstimateTx(ctx context.Context, tx *sql.Tx, c *RequestC
 	if c.Status != chargeStatusCharged {
 		return nil
 	}
-	// Refund in the order deductTx locks: the wallet, then the subscription.
+	// Refund in the order deductTx locks: the wallet, then the subscription. An estimate the plan paid in full
+	// touches no wallet row, so lock it first anyway.
+	if err := s.lockWalletTx(ctx, tx, c.UserID); err != nil {
+		return err
+	}
 	if c.WalletDeductedMicro > 0 {
 		if _, err := tx.ExecContext(ctx, s.rebind(`
 			UPDATE commercial_wallets

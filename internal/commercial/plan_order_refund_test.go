@@ -64,7 +64,7 @@ func TestPlanOrderRefund_FollowsWhatSettlementGave(t *testing.T) {
 	}
 	subStatus := func(id int64) string {
 		var status string
-		require.NoError(t, store.db.QueryRowContext(ctx, `SELECT status FROM commercial_user_subscriptions WHERE id = ?`, id).Scan(&status))
+		require.NoError(t, store.db.QueryRowContext(ctx, store.rebind(`SELECT status FROM commercial_user_subscriptions WHERE id = ?`), id).Scan(&status))
 		return status
 	}
 	refundAll := func(no string) {

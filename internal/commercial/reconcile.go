@@ -11,6 +11,7 @@
 //   并跳过它；整轮连续失败 3 次也告警。失败计数在内存里，重启后重新计。
 //   usage_logs.created_at 由 ent 按 UTC 写入，SQLite 按字符串比较时间，所以时间参数一律用 UTC。
 //   租约期为两个周期，按进程级 holder 续期；租约被别的实例拿走后，本实例写水位不生效。
+//   是否拿到租约靠读回 holder 判断，不看 RowsAffected：MySQL 只数值真正变化的行，同一秒内续期一行都不变。
 
 package commercial
 
@@ -57,17 +58,22 @@ func (s *Store) acquireJobLease(ctx context.Context, name, holder string, now, l
 	if _, err := s.db.ExecContext(ctx, insert, name, now); err != nil {
 		return 0, false, err
 	}
-	res, err := s.db.ExecContext(ctx, s.rebind(`
+	if _, err := s.db.ExecContext(ctx, s.rebind(`
 		UPDATE commercial_job_state SET holder = ?, lease_until = ?, updated_at = ?
-		WHERE name = ? AND (holder = ? OR lease_until IS NULL OR lease_until < ?)`), holder, leaseUntil, now, name, holder, now)
-	if err != nil {
+		WHERE name = ? AND (holder = ? OR lease_until IS NULL OR lease_until < ?)`), holder, leaseUntil, now, name, holder, now); err != nil {
 		return 0, false, err
 	}
-	if n, err := res.RowsAffected(); err != nil || n == 0 {
+	// Who holds the lease comes from reading it back, not RowsAffected: MySQL counts changed rows only, and a
+	// renewal within the same second changes none.
+	var current string
+	if err := s.db.QueryRowContext(ctx, s.rebind(`SELECT holder, watermark FROM commercial_job_state WHERE name = ?`), name).
+		Scan(&current, &watermark); err != nil {
 		return 0, false, err
 	}
-	err = s.db.QueryRowContext(ctx, s.rebind(`SELECT watermark FROM commercial_job_state WHERE name = ?`), name).Scan(&watermark)
-	return watermark, err == nil, err
+	if current != holder {
+		return 0, false, nil
+	}
+	return watermark, true, nil
 }
 
 // saveJobWatermark stores job name's watermark, while holder holds its lease.

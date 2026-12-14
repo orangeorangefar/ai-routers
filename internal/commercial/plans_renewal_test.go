@@ -78,6 +78,8 @@ func TestPlanPurchase_RenewsTheSamePlanAndRefusesSwitching(t *testing.T) {
 	p.DurationDays, p.DailyQuotaMicro, p.MonthlyQuotaMicro = 10, 100_000, 10_000_000
 	_, err = store.UpdatePlan(ctx, *p)
 	require.NoError(t, err)
+	_, err = store.UpdatePlan(ctx, *p)
+	require.NoError(t, err, "saving it unchanged within the second: MySQL reports no changed row")
 	w = subscribe(p)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var body struct {
@@ -116,7 +118,7 @@ func TestPlanPurchase_RenewsTheSamePlanAndRefusesSwitching(t *testing.T) {
 	require.Equal(t, renewed.ID, still.ID)
 
 	// Once p ends, q starts a subscription of its own.
-	_, err = store.db.Exec(`UPDATE commercial_user_subscriptions SET expires_at = ? WHERE id = ?`, time.Now().UTC().Add(-time.Minute), renewed.ID)
+	_, err = store.db.Exec(store.rebind(`UPDATE commercial_user_subscriptions SET expires_at = ? WHERE id = ?`), time.Now().UTC().Add(-time.Minute), renewed.ID)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, subscribe(q).Code)
 	next, err := store.GetActiveSubscription(ctx, 20, nil)
@@ -124,7 +126,7 @@ func TestPlanPurchase_RenewsTheSamePlanAndRefusesSwitching(t *testing.T) {
 	require.NotEqual(t, renewed.ID, next.ID)
 	require.Equal(t, q.ID, next.PlanID)
 	var status string
-	require.NoError(t, store.db.QueryRow(`SELECT status FROM commercial_user_subscriptions WHERE id = ?`, renewed.ID).Scan(&status))
+	require.NoError(t, store.db.QueryRow(store.rebind(`SELECT status FROM commercial_user_subscriptions WHERE id = ?`), renewed.ID).Scan(&status))
 	require.Equal(t, SubStatusExpired, status)
 }
 
@@ -204,7 +206,7 @@ func TestAdminCancelSubscription_OptionalProratedRefundIsAudited(t *testing.T) {
 		sub, _, err := store.SubscribeFromWallet(ctx, 23, plan.ID, nil)
 		require.NoError(t, err)
 		now := time.Now().UTC()
-		_, err = store.db.Exec(`UPDATE commercial_user_subscriptions SET started_at = ?, expires_at = ? WHERE id = ?`,
+		_, err = store.db.Exec(store.rebind(`UPDATE commercial_user_subscriptions SET started_at = ?, expires_at = ? WHERE id = ?`),
 			now.Add(-252*time.Hour), now.Add(468*time.Hour), sub.ID)
 		require.NoError(t, err)
 		return sub
