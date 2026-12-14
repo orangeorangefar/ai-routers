@@ -1,19 +1,41 @@
-# Production Commercial AI API Gateway Configuration
-# Copy to deploy/commercial/config.commercial.yml and customize before deploying.
-# docker-compose.prod.yml mounts that copy read-only at /app/config.yml and refuses
-# to start without it. The AXONHUB_* variables set in the compose file win over
-# the values below.
+# AI Routers 生产配置示例（商业版）
+#
+# 复制为 deploy/commercial/config.commercial.yml 后按需修改。docker-compose.prod.yml 把这份副本
+# 只读挂载到 /app/config.yml，文件不存在时拒绝启动。
+#
+# 优先级：环境变量 > 本文件 > 程序默认值。compose 文件的 environment 已经设置了数据库 DSN、
+# 缓存模式与 Redis 地址和密码、public_url、品牌名、注册限流和 commercial.secret_key，这些键在本文件里
+# 改了也不生效。.env 里的 AXONHUB_* 变量同样会传给网关。
+# 环境变量名 = AXONHUB_ + 键路径大写，点换成下划线，例如 server.trusted_proxies →
+# AXONHUB_SERVER_TRUSTED_PROXIES；列表写成 JSON 数组：AXONHUB_SERVER_TRUSTED_PROXIES='["172.16.0.0/12"]'。
+#
+# 完整说明见 docs/commercial/DEPLOYMENT.md。
 
 server:
   port: 8090
   host: "0.0.0.0"
   name: "AI Routers"
+  # 站点对外的 HTTPS 地址。支付回调、支付完成后的返回页、邮件里的链接都基于它
+  # （commercial 运行时设置 public_web_base_url 为空时取这个值）。
   public_url: "https://api.example.com"
+  # 允许提供 X-Forwarded-For / X-Real-IP 的代理网段。留空表示不信任任何代理头，直接用 TCP 对端地址。
+  # compose 部署里 nginx 与网关在同一个 Docker 网络，nginx 的地址落在下面的私网段里。
+  # 前面再加 CDN 或云负载均衡时，在 nginx 里用 set_real_ip_from 还原客户端地址（见 nginx.conf），
+  # 不要把 CDN 网段加到这里。这个值错了，按 IP 的登录、注册、验证码限流和微信 H5 的
+  # payer_client_ip 都会拿到错误的地址。
   trusted_proxies:
     - "127.0.0.1"
     - "10.0.0.0/8"
     - "172.16.0.0/12"
     - "192.168.0.0/16"
+  # 管理员配置的出站 URL（渠道 Base URL、拉取模型列表、额度查询、通知 webhook）能否访问回环和内网地址。
+  # 云元数据和链路本地地址始终拒绝。所有上游都在公网时建议改为 false。
+  # 商业告警 webhook（alert_webhook_url）不受这一项影响，始终允许内网地址。
+  outbound_allow_private_networks: true
+  # GraphQL 内省（__schema / __type）。前端不需要；只有用 GraphQL Playground 浏览 schema 时才临时打开。
+  graphql_introspection: false
+  # 初始化令牌请用环境变量 AXONHUB_SERVER_INIT_TOKEN 设置（见 .env.commercial.example）。
+  # 未设置时，每个进程启动时随机生成一个，打印在 WARN 日志的 init_token 字段里。
   llm_request_timeout: "5m"
   llm_stream_request_timeout: "10m"
   llm_stream_idle_timeout: "2m"
@@ -26,8 +48,10 @@ server:
       key_prefix: "ar"
 
 db:
+  # postgres、mysql 或 sqlite3。MySQL 需 8.0 及以上，binlog_format=ROW、
+  # explicit_defaults_for_timestamp=ON、utf8mb4，详见 DEPLOYMENT.md。
   dialect: "postgres"
-  # Overridden by AXONHUB_DB_DSN in docker-compose.prod.yml
+  # compose 部署时被 docker-compose.prod.yml 里的 AXONHUB_DB_DSN 覆盖。
   dsn: "postgres://airouters:change_me@postgres:5432/airouters?sslmode=disable"
   max_open_conns: 50
   max_idle_conns: 20
@@ -35,24 +59,27 @@ db:
   conn_max_idle_time: "10m"
 
 cache:
-  # Two-level (local memory + Redis) enables distributed rate limiting & Redis Lua atomic inflight reservation
+  # memory、redis 或 two-level（本地内存 + Redis）。商业计费的在途预扣、并发上限、RPM 和
+  # 注册、验证码限流计数都放在 Redis：多副本部署必须用 redis 或 two-level。
+  # Redis 要用 noeviction 策略（compose 里的 redis 服务已按此配置），满了时计费请求返回 503。
   mode: "two-level"
-  default_expiration: "5m"
-  cleanup_interval: "10m"
+  memory:
+    expiration: "5m"
+    cleanup_interval: "10m"
   redis:
     addrs:
       - "redis:6379"
+    # 密码请用环境变量 AXONHUB_CACHE_REDIS_PASSWORD（compose 从 .env 的 REDIS_PASSWORD 传入）。
 
-# Metrics are pushed with OpenTelemetry; there is no Prometheus scrape endpoint.
-# enabled: true without exporter.type makes the gateway exit at startup, so keep
-# it off until an exporter is reachable. To enable, for example:
+# 指标通过 OpenTelemetry 推送，没有 Prometheus 拉取端点。
+# enabled: true 但没有 exporter.type 时网关启动即退出，所以在导出端可用之前保持关闭。启用示例：
 #   enabled: true
 #   exporter:
 #     type: "otlphttp"              # stdout | otlpgrpc | otlphttp
 #     endpoint: "otel-collector:4318"
-#     insecure: true                # plain HTTP inside the compose network
-# Env overrides: AXONHUB_METRICS_ENABLED, AXONHUB_METRICS_EXPORTER_TYPE,
-# AXONHUB_METRICS_EXPORTER_ENDPOINT, AXONHUB_METRICS_EXPORTER_INSECURE.
+#     insecure: true                # compose 网络内用明文 HTTP
+# 对应环境变量：AXONHUB_METRICS_ENABLED、AXONHUB_METRICS_EXPORTER_TYPE、
+# AXONHUB_METRICS_EXPORTER_ENDPOINT、AXONHUB_METRICS_EXPORTER_INSECURE。
 metrics:
   enabled: false
 
@@ -63,26 +90,66 @@ log:
   output: "stdio"
 
 commercial:
+  # 商业模块总开关。关闭后不计费、不校验两步验证，注册入口关闭，对账任务不启动。
   enabled: true
+
+  # ---- 以下品牌、注册、计费和返佣字段只是运行时设置的初始值 ----
+  # 管理员在商业运营后台保存过一次设置后，以数据库为准，再改这里不会生效（品牌名为空时回落到这里）。
   brand_name: "AI Routers"
   brand_name_zh: "AI Routers"
-  brand_tagline: "Route every AI model on one unified cloud."
-  brand_tagline_zh: "统一路由全球大模型，毫秒级生产交付。"
-  support_email: "" # a mailbox on a domain you own; public pages leave it out until set
+  # 标语和简介显示在门户和登录页，只写能兑现的内容。程序默认的标语和简介含「毫秒级」「防刷穿」这类宣传，
+  # 这里给出替代文本。
+  brand_tagline: "One API key for many model providers."
+  brand_tagline_zh: "一个 API Key 接入多家大模型。"
+  brand_description: "One API key for OpenAI, Claude, Gemini, DeepSeek and more, with adaptive routing, failover across channels, prepaid billing and request tracing."
+  brand_description_zh: "一个 API Key 接入 OpenAI、Claude、Gemini、DeepSeek 等模型，提供自适应路由、渠道故障切换、预付费计费和请求追踪。"
+  # brand_logo_url、docs_url 不写时用程序默认值。
+  # 客服邮箱：填你自己域名下的邮箱；留空时公开页面不显示。
+  support_email: ""
+  # 对外展示给用户的 API Base URL。
   public_api_base_url: "https://api.example.com"
   allow_self_registration: true
   enforce_billing: true
+  # 是否对系统 Owner 也计费。
   enforce_for_owners: false
+  # 门户和钱包的展示货币（CNY 或 USD）。钱包一律按美元记账；渠道价格按「系统设置 → 通用」里的
+  # 系统货币录入，计费只支持 USD 和 CNY，CNY 按 cny_per_usd 换算成美元，其他货币一律返回 503。
   default_currency: "CNY"
   cny_per_usd: 7.2
+  # 零售价 = 上游价 × 该倍率。
   sell_price_multiplier: 1.2
+  # 允许未定价模型时（运行时设置 allow_unpriced_models），每 1K token 的兜底价，单位微美元（1000000 = $1）。
   fallback_per_1k_micro_usd: 1000
-  welcome_credit_micro_usd: 0 # sign-up credit in micro-USD (1000000 = $1); 0 gives none
+  # 注册赠金，单位微美元；0 表示不送。
+  welcome_credit_micro_usd: 0
+  # 每个请求至少预扣的金额，单位微美元（10000 = $0.01）；实际预扣取它与按价格估算的最高费用中的较大者。
   min_reserve_micro_usd: 10000
-  inflight_ttl: "5m"
-  register_rate_limit_per_hour: 5
   invite_rebate_enabled: true
-  invite_rebate_mode: "percent"
+  invite_rebate_mode: "percent"   # percent 或 fixed
   invite_rebate_percent: 10.0
-  # ALWAYS keep false in production!
+  invite_rebate_fixed_micro_usd: 0
+
+  # ---- 以下只能在服务器配置里设置，后台改不了 ----
+  # 预扣在 Redis 里的存活时间；进程崩溃时，未释放的预扣到期后自动归还。WebSocket/Realtime 至少 30m。
+  inflight_ttl: "5m"
+  # 每个 IP 每小时最多注册几次（应用层限流，nginx 另有一层）。
+  register_rate_limit_per_hour: 5
+  # 沙箱支付的服务器锁。生产环境必须保持 false：为 false 时，后台无论怎么设置都不能开启沙箱支付。
   enable_sandbox_payment: false
+
+  # 加密数据库里支付密钥、告警密钥、SMTP 密码等设置，以及渠道凭证的主密钥。
+  # 不要写在本文件里：用 .env 的 AXONHUB_COMMERCIAL_SECRET_KEY 提供（openssl rand -hex 32），
+  # 所有副本必须相同，并与数据库备份分开离线保存。丢失后已加密的数据无法解密。
+
+  # 用量结算：请求结束后等待上游回报真实用量的宽限期，超时则按估算扣费，真实用量到达后再调整。
+  settlement_grace: "2m"
+  # 对账任务：每隔 reconcile_interval，从最近 reconcile_window 内补结算请求路径漏掉的用量，
+  # 每批 reconcile_batch 条，每轮最多 10 批。小于等于 0 时使用默认值。
+  reconcile_interval: "5m"
+  reconcile_batch: 500
+  reconcile_window: "48h"
+
+  # 用 secret_key 加密渠道的 API Key、OAuth 令牌和服务账号 JSON（AES-256-GCM），没有 secret_key 时不生效。
+  # 多副本升级：先以 false 升级所有副本，全部升级完再改为 true。
+  # 回滚：保留 secret_key，改为 false 并重启，约 1 分钟后已加密的数据被解回明文，之后才能降级或移除密钥。
+  encrypt_channel_credentials: true

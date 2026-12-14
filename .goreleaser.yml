@@ -75,8 +75,10 @@ archives:
       - LICENSE
       - NOTICE
       - llm/LICENSE
+      - llm/COPYING
       - llm/bedrock/NOTICE
       - frontend/NOTICE
+      - docs/MODIFIED_UPSTREAM_FILES.md
       - CHANGELOG.md
       - src: deploy/install.sh
         dst: install.sh

@@ -1,64 +1,121 @@
 # 商业化自主品牌 AI 聚合 API 平台 — 部署与运营指南 / Operations Guide
 
-本平台基于 **`looplj/axonhub`**（Apache-2.0 协议）二开，完整保留其高性能自适应延迟路由、三态熔断器、全协议互转、Prompt 防护与全链路追踪能力，并新增独立的商业化账务、并发防刷穿在途预扣、国内与国际支付、套餐订阅、兑换码、邀请返佣与中英双语对外门户。
+本平台基于 AxonHub（`looplj/axonhub`，Apache-2.0）二次开发，保留其多渠道路由、负载均衡与熔断、协议互转、Prompt 防护和请求追踪，并新增独立的商业层：按价格预扣的计费、国内与国际支付、按天计期的套餐、兑换码、邀请返佣、账户安全和中英双语对外门户。部署见 [DEPLOYMENT.md](DEPLOYMENT.md)，从旧版本升级先读 [UPGRADE_NOTES.md](UPGRADE_NOTES.md)。
+
+This platform is built on AxonHub (`looplj/axonhub`, Apache-2.0). It keeps AxonHub's multi-channel routing, load balancing and circuit breaking, protocol conversion, prompt protection and request tracing, and adds a separate commercial layer: price-based reservations and billing, Chinese and international payments, day-based plans, redeem codes, invite rebates, account security and a bilingual public portal. Deployment is covered in [DEPLOYMENT.md](DEPLOYMENT.md); read [UPGRADE_NOTES.md](UPGRADE_NOTES.md) before upgrading from an earlier version.
+
+本文提到的 Owner 接口都在 `/admin/commercial/manage` 下，需要系统 Owner 登录后的令牌（`Authorization: Bearer <token>`）。商业运营后台还没有页面的功能，可以直接调用这些接口。
+
+The Owner endpoints named here live under `/admin/commercial/manage` and need a System Owner's sign-in token (`Authorization: Bearer <token>`). Where the Commercial Admin console has no page for a feature yet, call the endpoint directly.
 
 ---
 
-## 一、核心功能一览
+## 一、核心功能一览 / Features
 
-1. **自主白标与中英双语（zh-CN / en）**
-   - 公开官网门户与实时模型价格/接入文档页：`/portal`（无需登录即可访问，自动拉取后台已启用模型并按零售倍率计算售价）。
-   - 管理员可在 **商业运营后台 (`/commercial`) → 品牌与支付配置** 随时修改中英文品牌名、标语、LOGO、客服邮箱与对外 Base URL，全站实时生效。
-2. **高并发零透支账务内核**
-   - 全链路使用整数 **微美元（`int64`, `1 USD = 1,000,000 microUSD`）** 记账与不可篡改复式账本（`commercial_ledger_entries`）。
-   - **Redis Lua 原子在途预扣**（生产配置 Redis 时自动启用；本地无 Redis 时自动降级单机内存原子锁）：防止高并发同时请求刷穿余额。
-   - **混合计费模型**：套餐按天计期（如 30 天），优先扣除有效套餐的每日额度与周期总额度，超额部分自动切至钱包余额，同时记录上游成本用于毛利对账：收入按钱包实付的用量加套餐销售计，套餐额度支付的用量不重复计收入。
-3. **国内 + 国际支付网关与增长运营**
-   - 原生支持 **易支付（EasyPay）**、**支付宝官方（RSA2）**、**微信支付官方（APIv3 Native）**、**Stripe**，以及本地联调专用的 **沙箱支付（默认关闭）**。
-   - 订单状态机严格幂等核销，重复 Webhook 回调绝不重复入账。
-   - 自带自助注册（自动建个人工作空间、钱包、欢迎赠金与专属邀请码）、兑换码批量生成与防重复核销、邀请充值自动返佣。
+1. **白标与中英双语**
+   - 公开门户 `/portal`：模型价格和接入示例，无需登录。价格与结算同一口径：取渠道里的模型价（没有时用模型库价），换算成美元后乘零售倍率；同一模型有多个渠道时展示最高价。
+   - 品牌名、标语、LOGO、客服信息和对外 Base URL 在商业运营后台（`/commercial`）修改，各副本最多 10 秒后生效。
+2. **计费**
+   - 金额一律用整数微美元（`int64`，1 USD = 1,000,000）记账，每次余额变动都在同一事务里写入流水（`commercial_ledger_entries`）。
+   - 转发上游之前，按价格估算这次请求最多花多少钱并原子预扣（配置了 Redis 时在 Redis 中执行，各副本共享；否则在进程内存中），同时限制每个用户的在途请求数。Redis、运行时设置或系统货币不可用时拒绝请求（503），不放行。
+   - 预扣只是估算：单个请求的实际费用仍可能超过预扣，余额会变成负数（告警 `wallet_negative`），之后该用户的请求被拒绝，直到充值。
+   - 用量优先扣有效套餐的日额度和周期额度，不够的部分扣钱包余额。图片、音频、视频、审核、搜索等端点按 Owner 配置的按次价格收费。
+3. **支付**
+   - 易支付、支付宝（电脑网站支付、手机网站支付）、微信支付 APIv3（Native、H5）、Stripe Checkout，以及仅供本地联调的沙箱支付（默认关闭，并受服务器配置锁定）。
+   - 回调验签并核对金额、币种和渠道，同一笔付款只入账一次；回调丢失时后台主动查单补入账。
+   - 全额、部分和线下登记的退款，退款结果通知与查询，Stripe 争议告警。
+4. **增长**
+   - 自助注册自动创建用户、个人项目、钱包和邀请码，注册赠金默认 0。注册模式分开放、仅邀请和关闭，可要求邮箱验证码和 Cloudflare Turnstile（注册页还没有接入这两项，见第八节）。
+   - 兑换码批量生成；邀请返佣默认只返被邀请人的第一笔已付订单。
+5. **账户与合规**
+   - TOTP 两步验证、会话吊销、找回密码、个人数据导出与注销。
+   - Owner 通过接口编辑、按版本保存的服务条款、隐私政策、退款政策和可接受使用政策（中英文），站内公告，ICP 与公安备案信息，关键词审核。
+   - 以上账户与合规功能，以及退款、按次价格、每日消费上限和 SMTP 设置，目前只提供 HTTP 接口：控制台没有对应页面，登录、注册和「忘记密码」页面也还没有接入两步验证、邮箱验证码和 Turnstile。用法见第五至八节。
+
+English:
+
+1. **White label, Chinese and English**
+   - Public portal `/portal` with model prices and integration examples, no sign-in needed. Prices follow the same rules as billing: the channel's model price (else the model library price), converted to US dollars and multiplied by the sell multiplier; a model served by several channels shows the highest price.
+   - Brand names, taglines, logo, support details and public base URLs are edited in the Commercial Admin console (`/commercial`); every replica picks them up within 10 seconds.
+2. **Billing**
+   - Money is kept in integer micro-USD (`int64`, 1 USD = 1,000,000), and every balance change writes ledger entries (`commercial_ledger_entries`) in the same transaction.
+   - Before a request goes upstream, the highest cost it can reach is estimated from prices and reserved atomically (in Redis, shared by all replicas, when Redis is configured; in process memory otherwise), and each user's in-flight requests are capped. If Redis, the runtime settings or the system currency are unavailable, requests are refused (503) rather than let through.
+   - A reservation is an estimate: one request can still cost more than it reserved and push the balance below zero (alert `wallet_negative`); the user's later requests are then refused until they top up.
+   - Usage is paid from the active plan's daily and period quotas first, then from the wallet. Endpoints such as images, audio, video, moderation and search are charged the per-call prices the Owner sets.
+3. **Payments**
+   - EasyPay, Alipay (desktop and mobile website payment), WeChat Pay APIv3 (Native and H5), Stripe Checkout, and a sandbox for local testing only (off by default and locked by the server config).
+   - Callbacks are verified and checked against the order's amount, currency and provider, and a payment is credited once; when a callback is lost, the gateway queries the provider and credits the order.
+   - Full, partial and offline-recorded refunds, refund notifications and queries, and alerts for Stripe disputes.
+4. **Growth**
+   - Self sign-up creates the user, a personal project, a wallet and an invite code; the sign-up credit is 0 by default. Registration can be open, invite-only or closed, and can require an email code and Cloudflare Turnstile (the sign-up page does not support either yet; see section 8).
+   - Redeem codes in batches; invite rebates are paid only for the invitee's first paid order by default.
+5. **Accounts and compliance**
+   - TOTP two-factor authentication, session revocation, password reset, personal data export and account deletion.
+   - Terms of service, privacy policy, refund policy and acceptable use policy in Chinese and English, edited by the Owner through the API and kept by version; site announcements; ICP and public security filing details; keyword moderation.
+   - These account and compliance features, and refunds, per-call prices, daily spend caps and SMTP settings, have HTTP endpoints only for now: the console has no pages for them, and the sign-in, sign-up and "forgot password" pages do not support two-factor codes, email codes or Turnstile yet. See sections 5 to 8.
 
 ---
 
-## 二、本地开发与快速启动
+## 二、本地开发与快速启动 / Local Development
 
 ```bash
-# 1. 构建前端并同步到 Go 嵌入式静态目录
+# 1. 构建前端并复制到 Go 嵌入目录 / build the frontend into the embedded static directory
 make build-frontend
 
-# 2. 构建后端单二进制（使用 Go 1.27 工具链）
+# 2. 构建后端（Go 1.27 工具链）/ build the backend (Go 1.27 toolchain)
 GOTOOLCHAIN=auto go build -ldflags "-s -w" -tags=nomsgpack -o ai-routers ./cmd/axonhub
 
-# 3. 启动服务（默认 SQLite + 内存缓存，端口 8090）
+# 3. 启动（默认 SQLite + 内存缓存，端口 8090）/ start (SQLite and in-memory cache by default, port 8090)
 ./ai-routers
 ```
 
-启动后访问：
-- 首次初始化管理员：`http://localhost:8090/initialization`
-- 对外双语门户、模型价格与文档：`http://localhost:8090/portal`
-- 用户自助注册：`http://localhost:8090/sign-up`
-- 用户钱包与计费中心：`http://localhost:8090/billing`
-- 管理员商业运营后台（含毛利看板、支付配置、兑换码、套餐管理）：`http://localhost:8090/commercial`
+- 首次打开 `http://localhost:8090/initialization` 创建 Owner 时需要初始化令牌：在启动日志里找 WARN 级别、带 `init_token` 字段的一行，或启动前设置 `AXONHUB_SERVER_INIT_TOKEN`。初始化页没有令牌输入框时，按 [DEPLOYMENT.md 第 3 节](DEPLOYMENT.md#3-首次启动与-https) 用 curl 调用接口。
+- 本地不配 Redis 时，预扣和限流计数放在进程内存里，只适合单进程。
+- 页面：门户 `/portal`，注册 `/sign-up`，钱包与计费 `/billing`，商业运营后台 `/commercial`（系统 Owner）。
+- 沙箱支付要同时打开服务器配置 `commercial.enable_sandbox_payment` 和后台开关（第四节），只用于本地联调。
+
+English:
+
+- The first visit to `http://localhost:8090/initialization` creates the owner and needs the initialization token: find the WARN line with an `init_token` field in the startup log, or set `AXONHUB_SERVER_INIT_TOKEN` before starting. If the page has no token field, call the endpoint with curl as in [section 3 of DEPLOYMENT.md](DEPLOYMENT.md#3-first-start-and-https).
+- Without Redis, reservations and rate-limit counters live in process memory, which only suits a single process.
+- Pages: portal `/portal`, sign-up `/sign-up`, wallet and billing `/billing`, Commercial Admin console `/commercial` (System Owner).
+- The sandbox payment needs both the server config `commercial.enable_sandbox_payment` and the console switch (section 四); use it for local testing only.
 
 ---
 
-## 三、生产环境部署（PostgreSQL + Redis + Nginx）
+## 三、生产环境部署 / Production Deployment
 
-首次部署、密钥生成、初始化令牌、HTTPS 证书、备份与恢复、升级与回滚见 **[生产部署指南 DEPLOYMENT.md](DEPLOYMENT.md)**（中英双语）。
+部署、密钥、初始化令牌、HTTPS、Redis、数据库、备份恢复、升级回滚和告警见 **[生产部署指南 DEPLOYMENT.md](DEPLOYMENT.md)**（中英双语）。
 
-### 支付异步回调地址（Webhook URLs）
-在各支付商户后台配置以下回调地址（将 `https://api.yourdomain.com` 替换为你的实际域名）：
-- 易支付 (EasyPay)：`https://api.yourdomain.com/commercial/payments/webhook/easypay`
-- 支付宝官方 (RSA2)：`https://api.yourdomain.com/commercial/payments/webhook/alipay`
-- 微信支付官方 (APIv3)：`https://api.yourdomain.com/commercial/payments/webhook/wechat`
-- Stripe Webhook：`https://api.yourdomain.com/commercial/payments/webhook/stripe`（订阅事件 `checkout.session.completed`）
+Deployment, secrets, the initialization token, HTTPS, Redis, databases, backup and restore, upgrade and rollback, and alerts are covered in the **[production deployment guide, DEPLOYMENT.md](DEPLOYMENT.md)** (Chinese and English).
 
-### 运营安全检查清单
-- 生产环境务必保持 `commercial.enable_sandbox_payment: false`，此时后台无法打开沙箱支付（见「四、设置优先级」）。
-- `.env`（含 `AXONHUB_COMMERCIAL_SECRET_KEY`）与数据库转储一起异地保存，并定期做恢复演练（见 DEPLOYMENT.md 第 5 节）。
-- 在 **商业运营后台 → 品牌与支付配置** 中填写准确的 `public_web_base_url` 与 `public_api_base_url`。
-- 建议开启大报文 S3 对象存储（AxonHub 原生 Data Storages），避免多模态大请求膨胀数据库。
-- 面向国内公众提供商业化生成式 AI API 服务前，请按所在司法辖区要求完成上游授权、备案、实名与内容安全合规义务。
+### 支付回调地址 / Payment callback URLs
+
+在各支付商户后台填写以下回调地址（`https://api.example.com` 换成实际域名）；各渠道的开通条件见 DEPLOYMENT.md 第 12 节。
+Register these callback URLs with each provider (replace `https://api.example.com` with your domain); section 12 of DEPLOYMENT.md lists what each provider needs.
+
+- 易支付 / EasyPay: `https://api.example.com/commercial/payments/webhook/easypay`
+- 支付宝 / Alipay: `https://api.example.com/commercial/payments/webhook/alipay`
+- 微信支付 / WeChat Pay: `https://api.example.com/commercial/payments/webhook/wechat`
+- Stripe: `https://api.example.com/commercial/payments/webhook/stripe`，订阅 6 个事件 / subscribed to 6 events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `charge.refunded`, `charge.dispute.created`
+
+### 运营安全检查清单 / Operations checklist
+
+- 生产环境保持 `commercial.enable_sandbox_payment: false`，此时后台无法打开沙箱支付（见第四节）。
+- 主密钥 `AXONHUB_COMMERCIAL_SECRET_KEY` 离线备份，与数据库转储分开保存；定期做恢复演练（DEPLOYMENT.md 第 5、8 节）。
+- 在商业运营后台填写准确的 `public_web_base_url` 和 `public_api_base_url`。
+- 请求与响应正文：AxonHub 默认把它们存进数据库，多模态请求多时数据库会膨胀。可以在系统设置的存储策略里关闭保存正文或开启定期清理，或在「数据存储」里添加 S3、GCS、WebDAV 或本地目录并设为默认；compose 部署不带对象存储，需要自备。
+- 上线前逐项核对 DEPLOYMENT.md 第 14 节。
+- 面向中国境内公众提供生成式 AI 服务前，按所在司法辖区要求完成上游授权、备案、实名与内容安全义务。
+
+English:
+
+- Keep `commercial.enable_sandbox_payment: false` in production; the console then cannot turn the sandbox on (section 四).
+- Back up the master key `AXONHUB_COMMERCIAL_SECRET_KEY` offline and apart from the database dumps, and rehearse restores (sections 5 and 8 of DEPLOYMENT.md).
+- Set accurate `public_web_base_url` and `public_api_base_url` values in the console.
+- Request and response bodies: AxonHub stores them in the database by default, which grows quickly with multimodal requests. Turn body storage off or enable cleanup in the storage policy of the system settings, or add an S3, GCS, WebDAV or local-directory data storage and make it the default; the compose deployment ships no object storage, so bring your own.
+- Go through the checklist in section 14 of DEPLOYMENT.md before going live.
+- Before serving generative AI to the public in mainland China, meet the local obligations for upstream authorization, filing, real-name verification and content safety.
 
 ---
 
@@ -71,6 +128,7 @@ GOTOOLCHAIN=auto go build -ldflags "-s -w" -tags=nomsgpack -o ai-routers ./cmd/a
 3. **服务器配置锁定**：少数安全敏感的开关以服务器配置为上限，数据库中的值只在服务器允许时生效。目前只有沙箱支付：实际是否开启 = `commercial.enable_sandbox_payment` **且** 后台的沙箱支付开关。配置为 `false` 时，无论数据库如何设置，都不展示沙箱渠道、不能创建 `provider=sandbox` 的订单，`sandbox-pay` 接口也拒绝核销。
 4. 管理端设置接口（`GET/PUT /admin/commercial/manage/settings`）对锁定字段返回生效值，并在 `locked_by_server` 中列出其路径（如 `["payment.sandbox_enabled"]`），后台应将其显示为只读。锁定期间保存设置会把提交的值写入数据库，但不会生效；放开服务器配置后，请在后台重新确认该开关。
 5. `commercial.secret_key`（环境变量 `AXONHUB_COMMERCIAL_SECRET_KEY`）只能由服务器配置提供，后台不可查看或修改，`config preview` 也不会输出它。取值为 64 位 hex 或 32 字节的 base64，请用 `openssl rand -hex 32` 生成；其他字符串只做一次 SHA-256，短于 32 个字符时启动会告警。
+6. `PUT /admin/commercial/manage/settings` 整体替换运行时设置，要把所有字段原样带回；密钥字段读出时是 `***`，原样提交表示保留原值。
 
 Commercial settings come from two places: the server config (`commercial.*` in the config file or `AXONHUB_COMMERCIAL_*` environment variables, read at startup) and the runtime settings an administrator saves in the **Commercial Admin console**, stored in the `commercial_settings` table.
 
@@ -79,14 +137,16 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 3. **Server locks**: a few safety-critical switches are capped by the server config, so the stored value only takes effect when the server allows it. Today this covers sandbox payment, which is on only when `commercial.enable_sandbox_payment` **and** the console's sandbox switch are both on. With the config set to `false`, the sandbox channel is hidden, `provider=sandbox` orders are rejected, and the `sandbox-pay` endpoint refuses to settle orders, whatever the database says.
 4. The admin settings endpoints (`GET/PUT /admin/commercial/manage/settings`) return the effective value of each locked field and list its path in `locked_by_server` (for example `["payment.sandbox_enabled"]`); the console should show these fields read-only. Saving settings while a field is locked stores the submitted value without applying it, so confirm the switch in the console again after the server config allows it.
 5. `commercial.secret_key` (`AXONHUB_COMMERCIAL_SECRET_KEY`) comes only from the server config: the console cannot view or change it, and `config preview` omits it. Use 64 hex characters or the base64 of 32 bytes, generated with `openssl rand -hex 32`; any other string is hashed once with SHA-256, and one shorter than 32 characters logs a warning at startup.
+6. `PUT /admin/commercial/manage/settings` replaces the runtime settings as a whole, so send every field back; secret fields read as `***`, and sending `***` back keeps the stored value.
 
 ---
 
 ## 五、两步验证与渠道密钥加密 / Two-Factor Authentication and Channel Credential Encryption
 
 ### 两步验证（TOTP）
-- 登录用户可在 `/admin/commercial/mfa` 下开通 TOTP 两步验证（Google Authenticator、1Password 等均可）：开通时需输入当前密码，扫码后提交一次验证码才生效，并一次性返回 10 个恢复码。仅限 SSO 登录的账号不能开通。
+- 登录用户可调用 `/admin/commercial/mfa` 下的接口开通 TOTP 两步验证（Google Authenticator、1Password 等均可）：开通时需输入当前密码，扫码后提交一次验证码才生效，并一次性返回 10 个恢复码。仅限 SSO 登录的账号不能开通。
 - 开通后，密码登录 `POST /admin/auth/signin` 还需提交 `totp_code` 或 `recovery_code`。验证码错误与密码错误一样计入登录失败次数。OIDC 登录和 API Key 不受影响。
+- 控制台登录页目前不能填写两步验证码：开通两步验证的账号在网页登录时会一直收到 401 `mfa_required`，只能通过上面的接口登录。登录页支持之前，不要为需要使用控制台的账号开通，尤其是唯一的 Owner。
 - 用户丢失验证器和恢复码时，由系统 Owner 调用 `DELETE /admin/commercial/manage/mfa/:userId` 为其重置，操作写入审计日志。
 - 唯一的 Owner 自己丢失验证器时：临时设置 `commercial.enabled: false` 并重启（此时登录不校验两步验证），用密码登录后调用上面的重置接口，再改回 `true` 重启。也可以直接删除 `commercial_user_mfa` 表中该用户的行。
 - 关闭商业模块时，登录不校验两步验证，两步验证接口返回 404。
@@ -96,12 +156,13 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 - 已有渠道在启动约 1 分钟后由后台任务分批加密，`updated_at` 保持不变；之后的每次写入都直接加密。
 - 回滚：保留 `secret_key`，设置 `commercial.encrypt_channel_credentials: false` 后重启，约 1 分钟后已加密的渠道会被解回明文。确认日志中没有解密错误后，才能移除 `secret_key` 或降级到不含此功能的版本。保留密钥并关闭商业模块，同样会解回明文。
 - 多副本部署：先以 `encrypt_channel_credentials: false` 把所有副本升级到新版本，再统一改为 `true`，以免旧版本副本读到密文。
-- 更换密钥：先用旧密钥按上面的步骤解回明文，再换上新密钥并改回 `true`。丢失密钥后已加密的渠道无法解密，启动时会记录错误并发出 `channel_credentials` 告警，请妥善备份密钥。
+- 更换密钥：按 DEPLOYMENT.md 第 8 节操作。运行时设置里的支付、SMTP 等密钥也用同一个主密钥加密，不会自动换成新密钥加密，只换密钥会让整份设置读不出来、计费全部返回 503。丢失密钥后，已加密的渠道无法解密：读到它们时记录错误，启动约 1 分钟后发出 `channel_credentials` 告警，请妥善备份密钥。
 - 不在加密范围内的：渠道设置中的代理密码、覆盖请求头等。系统的备份导出读到的是明文，与之前相同；直接导出数据库（如 `pg_dump`）得到的是密文。
 
 ### Two-factor authentication (TOTP)
-- Signed-in users enroll in TOTP two-factor authentication under `/admin/commercial/mfa` (Google Authenticator, 1Password and similar apps work). Setup asks for the current password, MFA turns on only after one code from the app checks out, and the response returns 10 recovery codes once. Accounts that sign in with SSO only cannot enroll.
+- Signed-in users enroll in TOTP two-factor authentication through the endpoints under `/admin/commercial/mfa` (Google Authenticator, 1Password and similar apps work). Setup asks for the current password, MFA turns on only after one code from the app checks out, and the response returns 10 recovery codes once. Accounts that sign in with SSO only cannot enroll.
 - With MFA on, password sign-in at `POST /admin/auth/signin` also needs `totp_code` or `recovery_code`. A wrong code counts as a failed sign-in, the same as a wrong password. OIDC sign-in and API keys are not affected.
+- The console sign-in page cannot take a two-factor code yet: accounts with MFA on get 401 `mfa_required` there and can sign in through the endpoint above only. Until the page supports it, do not turn MFA on for accounts that use the console, least of all the only Owner.
 - When a user loses both the authenticator and the recovery codes, the System Owner resets their MFA with `DELETE /admin/commercial/manage/mfa/:userId`; the reset is audited.
 - If the only Owner loses their authenticator: set `commercial.enabled: false` and restart (sign-in then skips the second factor), sign in with the password, call the reset endpoint above, and set it back to `true`. Deleting the user's row from the `commercial_user_mfa` table also works.
 - With the commercial module off, sign-in does not check the second factor and the MFA endpoints answer 404.
@@ -111,5 +172,201 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 - About a minute after startup a background job encrypts existing channels in batches, keeping their `updated_at`; every later write is encrypted directly.
 - Rollback: keep `secret_key`, set `commercial.encrypt_channel_credentials: false` and restart; about a minute later the encrypted channels are decrypted back. Only after the logs show no decryption errors, remove `secret_key` or downgrade to a version without this feature. Turning the commercial module off while keeping the key also decrypts them back.
 - Multiple replicas: upgrade every replica with `encrypt_channel_credentials: false` first, then switch all of them to `true`, so no old replica reads ciphertext.
-- Changing the key: decrypt back with the old key as above, then set the new key and switch back to `true`. Channels encrypted with a lost key cannot be decrypted; startup logs an error and raises a `channel_credentials` alert, so keep a backup of the key.
+- Changing the key: follow section 8 of DEPLOYMENT.md. The payment, SMTP and other secrets in the runtime settings are encrypted with the same master key and are not re-encrypted automatically, so changing only the key leaves the settings unreadable and every metered request answers 503. Channels encrypted with a lost key cannot be decrypted: reads log an error and a `channel_credentials` alert goes out about a minute after startup, so keep a backup of the key.
 - Not covered: proxy passwords, override headers and other channel settings. The built-in backup export reads plaintext, as before; a raw database dump (such as `pg_dump`) contains ciphertext.
+
+---
+
+## 六、计费与套餐 / Billing and Plans
+
+### 计费流程
+- 计费中间件挂在所有调用上游的路由上（OpenAI、Anthropic、Gemini 等兼容接口，Codex，Realtime/WebSocket，Playground）。准入依次检查：识别付款用户 → 关键词审核 → 每分钟请求数 → 系统货币 → 模型价格 → 预扣（含在途请求数上限）→ 每日消费上限。
+- 预扣额：按模型每条路由的价格估算这次请求最多花多少（输入 token 按请求体字节数 / 3 估算，输出按请求里的输出上限，没写时按 `default_max_output_tokens`），取最高的一条，乘零售倍率，且不低于 `min_reserve_micro_usd`。
+- 拒绝时的响应：402 `insufficient_balance`（余额加套餐额度不够预扣）、429 `too_many_inflight`、429 `rate_limit_exceeded`、429 `daily_spend_cap_exceeded`、403 `model_not_priced`、400 `content_blocked`、503（计费依赖不可用）。
+- 结算：上游回报用量后按实际用量扣费，先扣套餐额度、再扣钱包，同一条用量只扣一次。请求结束 `settlement_grace`（默认 2 分钟）后还没有用量的，按预扣时的估算扣费，真实用量之后到达时按差额调整；对账任务每 `reconcile_interval` 补结算漏掉的用量。
+- 系统 Owner 默认不计费、不限流（`enforce_for_owners: false`），他们的用量不写结算记录，也不进报表。其他管理员角色照常计费。
+- 用户可以查自己的扣费明细：`GET /admin/commercial/charges`（不含上游成本）。
+- 价格、按次价格、在途上限、每日消费上限等配置见 DEPLOYMENT.md 第 11 节。
+
+### 收入与毛利
+- 后台看板 `GET /admin/commercial/manage/overview?from=YYYY-MM-DD&to=YYYY-MM-DD` 按 `quota_timezone` 划分日期。收入 = 钱包余额支付的用量（含按次和估算扣费）+ 套餐销售额（购买和续费的实付，减去按天数的退款，记在购买当天）。用套餐额度支付的用量不再计入收入；充值到账时不计收入，花掉时才计。
+- 毛利 = 收入 − 已知上游成本。按兜底价收费、没有用量的按次扣费和估算扣费的上游成本未知，单独计数。
+- 明细导出：`GET /admin/commercial/manage/reports/export?from=...&to=...`（CSV），各列求和与看板一致。
+
+### 套餐
+- 套餐按天计期：有效期 `period_days` 天（旧字段名 `duration_days`），周期额度 `period_quota_micro`（旧字段名 `monthly_quota_micro`），日额度 `daily_quota_micro` 在 `quota_timezone` 的零点重置，可用 `allowed_models` 限定模型。
+- 购买时记下价格、额度、模型范围和零售倍率的快照，之后修改套餐不影响已购订阅。
+- 续费：再次购买同一套餐时，到期时间加上套餐当前的天数，周期额度累加，日额度和模型范围保持原快照。
+- 换套餐：持有其他有效套餐时购买返回 409 `plan_switch_blocked`，到期后才能买别的套餐。付款后才发现冲突的套餐订单，金额转入钱包余额。
+- 取消：Owner 用 `POST /admin/commercial/manage/wallets/<用户 ID>/subscription/cancel` 立即结束订阅，默认不退款；带 `{"prorated_refund": true}` 时按剩余整天数折算实付金额退到钱包（流水类型 `plan_refund`），不看已用额度。
+- 一笔套餐订单只能退一次：按天退到钱包和通过支付渠道退款二选一（第七节）。
+- 首次启动且套餐表为空时会写入几个示例套餐，默认未启用；定价后再启用。
+
+### Billing flow
+- The billing middleware covers every route that calls upstream (the OpenAI, Anthropic, Gemini and other compatible APIs, Codex, Realtime/WebSocket and the Playground). Admission checks, in order: who pays → keyword moderation → requests per minute → system currency → model price → reservation (with the in-flight cap) → daily spend cap.
+- The reservation is the highest cost estimated across the model's routes (input tokens estimated as request body bytes / 3, output from the request's output limit or `default_max_output_tokens` when it sets none), multiplied by the sell multiplier and never below `min_reserve_micro_usd`.
+- Refusals: 402 `insufficient_balance` (balance plus plan quota cannot cover the reservation), 429 `too_many_inflight`, 429 `rate_limit_exceeded`, 429 `daily_spend_cap_exceeded`, 403 `model_not_priced`, 400 `content_blocked`, and 503 when a billing dependency is unavailable.
+- Settlement: once upstream reports usage, it is charged, plan quota first and then the wallet, and each usage record is charged once. A request without usage `settlement_grace` (default 2 minutes) after it ends is charged by the estimate made at reservation and adjusted by the difference if real usage arrives later; the reconcile job settles missed usage every `reconcile_interval`.
+- System Owners are neither charged nor limited by default (`enforce_for_owners: false`); their usage writes no settlement and stays out of the reports. Other admin roles are charged as usual.
+- Users can list their own charges at `GET /admin/commercial/charges` (without upstream cost).
+- Prices, per-call prices, the in-flight cap, daily spend caps and related settings are described in section 11 of DEPLOYMENT.md.
+
+### Revenue and gross profit
+- The console overview `GET /admin/commercial/manage/overview?from=YYYY-MM-DD&to=YYYY-MM-DD` counts days in `quota_timezone`. Revenue = usage paid from wallet balances (per-call and estimated charges included) + plan sales (what purchases and renewals paid, less day-based refunds, counted on the purchase day). Usage paid from plan quota no longer counts as revenue, and a top-up counts only when it is spent.
+- Gross profit = revenue − known upstream cost. Charges at the fallback rate, per-call charges without usage and estimated charges have unknown upstream cost and are counted separately.
+- Detail export: `GET /admin/commercial/manage/reports/export?from=...&to=...` (CSV); its column totals match the overview.
+
+### Plans
+- Plans run for a number of days: `period_days` (formerly `duration_days`), with a period quota `period_quota_micro` (formerly `monthly_quota_micro`), a daily quota `daily_quota_micro` reset at midnight in `quota_timezone`, and optionally `allowed_models`.
+- A purchase snapshots the price, quotas, model list and sell multiplier, so later plan edits do not touch existing subscriptions.
+- Renewal: buying the same plan again extends the end date by the plan's current number of days and adds its period quota; the daily quota and model list keep the original snapshot.
+- Switching: buying while another plan is active answers 409 `plan_switch_blocked`; another plan can be bought once the current one ends. A plan order whose conflict shows up only after payment is credited to the wallet balance instead.
+- Cancellation: the Owner ends a subscription at once with `POST /admin/commercial/manage/wallets/<user id>/subscription/cancel`, without a refund by default; with `{"prorated_refund": true}` the wallet gets back the paid amount for the whole days left (ledger type `plan_refund`), regardless of the quota used.
+- A plan order is refunded once only: either by days left to the wallet or through the payment provider (section 七).
+- When the plan table is empty at first start, a few example plans are written, disabled; price them before enabling them.
+
+---
+
+## 七、订单、退款与返佣 / Orders, Refunds and Rebates
+
+### 订单
+- 充值和套餐订单要在下单后 30 分钟内付款。已过期、已取消或付款失败的订单，渠道之后确认到账时照样入账：易支付不能关单，支付宝没人打开过的收银台在过期前仍能付款。
+- 订单状态：`pending`、`paid`、`expired`、`cancelled`、`failed`（Stripe 异步付款失败）、`partially_refunded`、`refunded`。
+- 买家或 Owner 可以取消未付订单（`POST /admin/commercial/orders/<订单号>/cancel`）：先向渠道关单，渠道已收款时改为入账。
+- 新账号限额：注册不满 `new_account_days`（默认 7）天的账号，单笔订单不能超过 `new_account_max_topup_micro`（默认 $200），超出时返回 400 `topup_limit_new_account`。只限单笔、不累计，充值和套餐订单都算；设为 `0` 关闭。
+- 排查：支付事件 `GET /admin/commercial/manage/payment-events?order_no=<订单号>`；立即查单 `POST /admin/commercial/manage/orders/<订单号>/sync`。渠道已到账但回调和查单都失败时，Owner 可以凭渠道流水号人工入账：`POST /admin/commercial/manage/orders/<订单号>/mark-paid`，请求体 `{"provider_trade_no":"...","note":"..."}`。人工入账不核对金额，由 Owner 担保；同一流水号不能入账两次。
+
+### 退款
+- 发起：`POST /admin/commercial/manage/orders/<订单号>/refunds`，请求体如 `{"refund_no":"RF-20261213-0001","amount_micro":0,"reason":"重复付款","force":false,"offline":false}`。`amount_micro` 为 0 时退剩余全部；`refund_no` 是幂等键，可不填，重试时用同一个；`reason` 必填，最多 80 个字符。
+- 先记账再调渠道：发起时就从买家钱包扣回对应额度，并按比例扣回邀请人的返佣。渠道明确拒绝时整笔撤销；结果未知（超时、5xx）时保持处理中，后台在 7 天内依次隔 1 分钟、5 分钟、30 分钟、2 小时查询，之后每 6 小时查一次，也可以用同一个 `refund_no` 重发。
+- 买家余额不够扣时返回 409 `insufficient_balance`，可以带 `force: true` 照扣，余额会变成负数。
+- 套餐订单：退款不扣钱包，全额退款成功后结束对应订阅。已经按天退到钱包的套餐订单不能再走渠道退款（409 `order_not_refundable`）；已经走过渠道退款的订阅也不能再按天退款（409 `plan_payment_refunded`）。
+- 查询与定夺：`GET /admin/commercial/manage/orders/<订单号>/refunds` 列出订单的退款；`POST /admin/commercial/manage/refunds/<退款单号>/sync` 立即查询一笔待定退款；`POST /admin/commercial/manage/refunds/<退款单号>/resolve`（`{"status":"succeeded","note":"..."}`，`status` 也可以是 `failed`）由 Owner 人工定夺，选 `failed` 会撤销扣款和返佣扣回。
+- 易支付：退款接口不幂等也不能查询，结果未知的退款不会自动重发，Owner 到易支付后台核对后用 resolve 定夺。部署不支持退款接口时返回 502 `refund_not_supported`：先在易支付后台退款，再用新的 `refund_no` 加 `offline: true` 登记。
+- 渠道对已有结果的退款给出相反答复时只告警（`payment_refund_conflict`）；Stripe 争议（`payment_dispute`）和本站对不上的退款（`payment_refund_unmatched`）都不会自动扣款，由 Owner 处理。
+
+### 邀请返佣
+- 每个用户有自己的邀请码，被邀请人注册时填写（`/sign-up?ref=<邀请码>`）。被邀请人的订单付款后，邀请人按比例（`invite_rebate_percent`，最多 50%）或固定金额（`invite_rebate_fixed_micro_usd`）获得返佣，由 `invite_rebate_enabled` 和 `invite_rebate_mode` 控制。
+- 默认只返被邀请人的第一笔已付订单（`rebate_first_order_only`）。`rebate_max_per_invitee_micro` 限制每个被邀请人带来的累计返佣，`rebate_fixed_cap_micro` 限制固定返佣的单笔金额，`0` 表示不限。
+- 订单退款时按比例扣回返佣；邀请人余额不够时只扣到 0，差额不再追扣。
+- 邀请人看到的被邀请人邮箱是打码的，只有系统 Owner 看到完整邮箱。
+
+### 兑换码
+- Owner 批量生成（`POST /admin/commercial/manage/redeem-codes/batch`），用户在钱包页兑换（`POST /admin/commercial/redeem`）。每个码有使用次数上限，同一用户对同一个码只能兑换一次。
+
+### Orders
+- Top-up and plan orders must be paid within 30 minutes of being placed. Expired, cancelled and failed orders are still credited when the provider later confirms the money: EasyPay cannot close orders, and an Alipay cashier nobody opened can be paid until it times out.
+- Order states: `pending`, `paid`, `expired`, `cancelled`, `failed` (a Stripe asynchronous payment failed), `partially_refunded` and `refunded`.
+- The buyer or the Owner can cancel an unpaid order (`POST /admin/commercial/orders/<order no>/cancel`): the order is closed at the provider first, and credited instead if the provider has taken the money.
+- New-account limit: accounts younger than `new_account_days` (default 7) days cannot pay more than `new_account_max_topup_micro` (default $200) per order and get 400 `topup_limit_new_account` beyond it. It limits single orders, top-ups and plans alike, not their sum; `0` turns it off.
+- Troubleshooting: payment events at `GET /admin/commercial/manage/payment-events?order_no=<order no>`; query at once with `POST /admin/commercial/manage/orders/<order no>/sync`. When the provider has the money but neither callbacks nor queries got it credited, the Owner can credit the order by hand with the provider's transaction number: `POST /admin/commercial/manage/orders/<order no>/mark-paid` with `{"provider_trade_no":"...","note":"..."}`. The amount is not checked, so the Owner vouches for it; one transaction number cannot be credited twice.
+
+### Refunds
+- Start one with `POST /admin/commercial/manage/orders/<order no>/refunds`, for example `{"refund_no":"RF-20261213-0001","amount_micro":0,"reason":"duplicate payment","force":false,"offline":false}`. `amount_micro` 0 refunds everything not yet refunded; `refund_no` is the idempotency key, optional, and reused on retries; `reason` is required, at most 80 characters.
+- The books come first: starting a refund takes the credits back from the buyer's wallet and the matching share of the inviter's rebate. A refusal from the provider undoes it in full; an unknown result (timeout, 5xx) keeps it pending, and the gateway queries it after 1 minute, 5 minutes, 30 minutes, 2 hours and then every 6 hours for 7 days, or the Owner resends it with the same `refund_no`.
+- If the buyer's balance cannot cover it, the answer is 409 `insufficient_balance`; `force: true` takes it anyway and the balance goes negative.
+- Plan orders: the wallet is not charged, and a full refund ends the subscription once it succeeds. A plan order already refunded by days to the wallet cannot be refunded through the provider (409 `order_not_refundable`), and a subscription whose payment was refunded through the provider cannot be refunded by days (409 `plan_payment_refunded`).
+- Queries and decisions: `GET /admin/commercial/manage/orders/<order no>/refunds` lists an order's refunds; `POST /admin/commercial/manage/refunds/<refund no>/sync` queries a pending refund at once; `POST /admin/commercial/manage/refunds/<refund no>/resolve` with `{"status":"succeeded","note":"..."}` (or `failed`) lets the Owner decide, and `failed` undoes the deduction and the rebate reversal.
+- EasyPay: its refund API is neither idempotent nor queryable, so a refund with an unknown result is never resent automatically; check the EasyPay dashboard and decide with resolve. A deployment without the refund API answers 502 `refund_not_supported`: refund in the EasyPay dashboard first, then record it with a new `refund_no` and `offline: true`.
+- A provider answer that contradicts a refund's settled result only raises `payment_refund_conflict`; Stripe disputes (`payment_dispute`) and refunds this site does not know (`payment_refund_unmatched`) never deduct anything automatically. The Owner handles them.
+
+### Invite rebates
+- Every user has an invite code, which invitees enter at sign-up (`/sign-up?ref=<code>`). When an invitee's order is paid, the inviter earns a rebate, either a percentage (`invite_rebate_percent`, at most 50%) or a fixed amount (`invite_rebate_fixed_micro_usd`), as set by `invite_rebate_enabled` and `invite_rebate_mode`.
+- By default only the invitee's first paid order earns a rebate (`rebate_first_order_only`). `rebate_max_per_invitee_micro` caps the lifetime rebates one invitee brings, and `rebate_fixed_cap_micro` caps a single fixed-mode rebate; `0` means no cap.
+- Refunds take back the matching share of the rebate; if the inviter's balance runs out, it is taken down to 0 and the rest is not pursued.
+- Inviters see their invitees' email addresses masked; only the System Owner sees them in full.
+
+### Redeem codes
+- The Owner creates them in batches (`POST /admin/commercial/manage/redeem-codes/batch`) and users redeem them on the wallet page (`POST /admin/commercial/redeem`). Each code has a use limit, and a user can redeem a given code once.
+
+---
+
+## 八、账户与站点 / Accounts and Site
+
+### 注册
+- 注册模式 `registration_mode`：`open`（默认）、`invite_only`（必须填有效的邀请码）或 `closed`。`allow_self_registration: false` 或关闭商业模块时，无论模式如何都视为关闭。
+- 注册赠金 `welcome_credit_micro_usd` 默认 0；每个 IP 每小时最多注册 `register_rate_limit_per_hour`（默认 5）次。
+- 已被占用的邮箱注册时，与其他失败一样返回 400 `registration_failed`，不透露账号是否存在。密码 7 个字符到 72 字节。
+- 项目邀请（上游的 `/auth/invitations/<令牌>/register`）：有系统级 `write_users` 的用户随时可以发出邀请；项目管理员只能在注册没有关闭时发出。
+
+### 邮箱验证码与找回密码
+- 发信要先配置 SMTP：`smtp_host`、`smtp_port`、`smtp_username`、`smtp_password`、`smtp_from`、`smtp_tls_mode`（`starttls`、`tls` 或 `none`），只支持 AUTH PLAIN；用 `POST /admin/commercial/manage/smtp/test` 测试。
+- 打开 `email_verification_required` 后，注册前要先用 `POST /commercial/public/email-code`（`purpose` 为 `register`）获取验证码。
+- 找回密码：用 `purpose` 为 `reset_password` 获取验证码，再调用 `POST /commercial/auth/reset-password`；成功后该用户所有会话失效。
+- 注册页目前不提交验证码，控制台的「忘记密码」页也不会发出请求：打开 `email_verification_required` 后网页注册会返回 400，找回密码只能通过接口完成。
+- 验证码 10 分钟有效，最多试 5 次；同一邮箱 60 秒 1 次、每小时 5 次，同一 IP 每小时 20 次。接口对存在和不存在的邮箱回答相同；已注册的邮箱申请注册验证码时会收到「你已有账号」提醒。
+
+### 人机验证
+- 同时填写 `turnstile_site_key` 和 `turnstile_secret_key` 后，注册、发送验证码和找回密码都要通过 Cloudflare Turnstile。校验服务不可达或密钥无效时拒绝请求（503 `captcha_unavailable`）并告警。
+- 注册页目前不显示 Turnstile 组件，也不提交 `turnstileToken`：两个密钥都填写后，网页注册会返回 400 `captcha_failed`。
+
+### 会话
+- 改密码、找回密码、用户自己「退出所有设备」（`POST /admin/commercial/sessions/logout-all`）、Owner 强制下线（`POST /admin/commercial/manage/users/<用户 ID>/sessions/revoke`，全站用 `POST /admin/commercial/manage/sessions/revoke-all`）都会吊销会话。本进程立即生效，其他副本最多晚 30 秒。
+- 本人修改密码时保留当前会话，其他会话失效；管理员修改他人密码时该用户所有会话失效。
+
+### 数据导出与注销
+- 用户可导出自己的数据：`GET /admin/commercial/account/export`（JSON，用量按月份和模型汇总，不含 API Key 和上游成本），每人每小时 5 次。
+- 注销：`POST /admin/commercial/account/delete`，请求体 `{"password":"...","confirm_forfeit":false}`。还有余额或有效套餐时返回 409 `balance_remaining`，确认放弃（`confirm_forfeit: true`）后才注销。注销会结清钱包、归档 API Key、匿名化并停用账号、吊销全部会话；财务记录按用户 ID 保留。系统 Owner 和只用 SSO 登录、没有密码的账号不能自助注销。
+
+### 法律文档
+- 服务条款 `terms`、隐私政策 `privacy`、退款政策 `refund`、可接受使用政策 `acceptable_use` 各有中英文。Owner 用 `PUT /admin/commercial/manage/legal-docs/<slug>/<zh|en>`（`{"title":"...","body_markdown":"..."}`）编辑，每次保存生成新版本，旧版本保留。公开读取：`GET /commercial/public/legal/<slug>?locale=zh|en`。
+- 初始内容是占位文本（带「请由律师审阅后替换」提示），上线前必须替换。正文中的 `{{brand}}` 和 `{{email}}` 会换成品牌名和客服联系方式。
+- 前端的 `/terms` 和 `/privacy` 页面目前显示前端内置的文本，不读取这里保存的文档。上线前两处都要换成正式文本，前端文本需要修改源码后重新构建。
+- 注册时记录用户同意的服务条款和隐私政策版本；用户注册期间文档改了版本时返回 409 `legal_outdated`，需要重新确认。
+
+### 公告与站点信息
+- Owner 在 `/admin/commercial/manage/announcements` 增删改公告：中英文标题和正文、`level`（`info`、`warning` 或 `critical`）、起止时间和启用开关。生效的公告由 `GET /commercial/public/site` 返回，最多 20 条，缓存 10 秒。
+- 客服与备案信息：`support_email`（默认空，为空时不对外返回）、`support_url`、`icp_number`、`police_record_number`、`police_record_url`，同样由 `GET /commercial/public/site` 返回。
+- 前端页面目前不展示公告和这些字段。面向中国大陆的站点须展示 ICP 备案号和公安备案信息，前端接入之前要另外在页面上加上。
+
+### 关键词审核
+- 设置 `moderation_enabled`、`moderation_keywords`（每行一条：普通行按不区分大小写的子串匹配，`re:` 开头的行是 Go 正则）和 `moderation_action`（`block` 或 `log`，默认 `block`）。
+- 只检查请求里的文本输入。`block` 命中时返回 400 `content_blocked`，不预扣、不扣费；`log` 只记录。命中记录不含原文，见 `GET /admin/commercial/manage/moderation/hits`，同时告警 `moderation_hit`。
+- 系统 Owner、`enforce_billing: false`、无需鉴权的 API Key 不审核，WebSocket/Realtime 连接建立后的消息也不审核。关键词挡不住编码、拆字、谐音、图片里的文字等绕过，不能代替正式的内容安全服务。
+
+### 租户可见范围
+- 只有项目角色的用户不再获得系统级权限：看不到上游成本（GraphQL 中成本字段返回 null 或 0）、全站看板和渠道详情。持有系统级 `read_channels` 或 `read_dashboard` 的用户不受影响。
+
+### Sign-up
+- `registration_mode` is `open` (the default), `invite_only` (a valid invite code is required) or `closed`. With `allow_self_registration: false` or the commercial module off, sign-up is closed whatever the mode says.
+- The sign-up credit `welcome_credit_micro_usd` defaults to 0; each IP may sign up `register_rate_limit_per_hour` (default 5) times per hour.
+- Signing up with an email already in use answers 400 `registration_failed`, like any other failure, so it does not reveal that the account exists. Passwords are 7 characters to 72 bytes.
+- Project invitations (upstream's `/auth/invitations/<token>/register`): holders of the system-level `write_users` scope can invite at any time; project administrators only while sign-up is not closed.
+
+### Email codes and password reset
+- Email needs SMTP: `smtp_host`, `smtp_port`, `smtp_username`, `smtp_password`, `smtp_from` and `smtp_tls_mode` (`starttls`, `tls` or `none`); only AUTH PLAIN is supported. Test it with `POST /admin/commercial/manage/smtp/test`.
+- With `email_verification_required` on, sign-up first needs a code from `POST /commercial/public/email-code` (`purpose` `register`).
+- Password reset: request a code with `purpose` `reset_password`, then call `POST /commercial/auth/reset-password`; on success every session of that user ends.
+- The sign-up page does not send a code yet, and the console's "forgot password" page sends no request: with `email_verification_required` on, web sign-up answers 400, and passwords can be reset through the endpoints only.
+- Codes are valid for 10 minutes and allow 5 attempts; an address can request one every 60 seconds and 5 per hour, an IP 20 per hour. The endpoint answers the same for known and unknown addresses; a registered address that asks for a sign-up code gets an "you already have an account" email instead.
+
+### Bot protection
+- With both `turnstile_site_key` and `turnstile_secret_key` set, sign-up, email-code requests and password reset require Cloudflare Turnstile. When its verification API is unreachable or the secret is invalid, requests are refused (503 `captcha_unavailable`) and an alert goes out.
+- The sign-up page does not show the Turnstile widget or send `turnstileToken` yet: with both keys set, web sign-up answers 400 `captcha_failed`.
+
+### Sessions
+- Password changes, password resets, a user's own "sign out everywhere" (`POST /admin/commercial/sessions/logout-all`) and Owner sign-outs (`POST /admin/commercial/manage/users/<user id>/sessions/revoke`, or `POST /admin/commercial/manage/sessions/revoke-all` for everyone) revoke sessions. This takes effect at once in the same process and within 30 seconds on other replicas.
+- Changing your own password keeps the current session and ends the others; an administrator changing someone else's password ends all of that user's sessions.
+
+### Data export and account deletion
+- Users can export their data: `GET /admin/commercial/account/export` (JSON, usage summed by month and model, without API keys or upstream cost), 5 times per hour.
+- Deletion: `POST /admin/commercial/account/delete` with `{"password":"...","confirm_forfeit":false}`. With a balance or an active plan left the answer is 409 `balance_remaining`, and the account is deleted only once the user gives them up (`confirm_forfeit: true`). Deletion settles the wallet, archives the API keys, anonymizes and disables the account and revokes every session; financial records stay, linked by user ID. The System Owner and SSO-only accounts without a password cannot delete themselves.
+
+### Legal documents
+- Terms of service `terms`, privacy policy `privacy`, refund policy `refund` and acceptable use policy `acceptable_use` each exist in Chinese and English. The Owner edits them with `PUT /admin/commercial/manage/legal-docs/<slug>/<zh|en>` (`{"title":"...","body_markdown":"..."}`); every save creates a new version and older ones are kept. Public reads: `GET /commercial/public/legal/<slug>?locale=zh|en`.
+- The initial text is a placeholder (with a note to have a lawyer replace it) and must be replaced before going live. `{{brand}}` and `{{email}}` in the text are replaced with the brand name and the support contact.
+- The frontend's `/terms` and `/privacy` pages show text built into the frontend and do not read the documents stored here yet. Replace both before going live; the frontend text needs a source change and a rebuild.
+- Sign-up records the versions of the terms and privacy policy the user accepted; if a document changes while someone signs up, the answer is 409 `legal_outdated` and they confirm again.
+
+### Announcements and site details
+- The Owner manages announcements at `/admin/commercial/manage/announcements`: titles and bodies in Chinese and English, `level` (`info`, `warning` or `critical`), start and end times and an enabled switch. Active announcements are returned by `GET /commercial/public/site`, at most 20, cached for 10 seconds.
+- Support and filing details: `support_email` (empty by default, and left out of public responses while empty), `support_url`, `icp_number`, `police_record_number` and `police_record_url`, also returned by `GET /commercial/public/site`.
+- The frontend does not show announcements or these fields yet. Sites serving mainland China must show their ICP number and public security filing, so add them to the pages until the frontend does.
+
+### Keyword moderation
+- Settings: `moderation_enabled`, `moderation_keywords` (one rule per line: plain lines match as case-insensitive substrings, lines starting with `re:` are Go regular expressions) and `moderation_action` (`block` or `log`, default `block`).
+- Only the text input of requests is checked. A `block` match answers 400 `content_blocked` with nothing reserved or charged; `log` only records it. Hits are recorded without the text at `GET /admin/commercial/manage/moderation/hits` and raise the `moderation_hit` alert.
+- System Owners, `enforce_billing: false` and no-auth API keys are not moderated, and neither are messages on an established WebSocket/Realtime connection. Keywords cannot stop encodings, split characters, homophones, text in images and similar tricks, so they do not replace a real content safety service.
+
+### What tenants can see
+- Users with project roles only no longer get system-level permissions: they cannot see upstream cost (cost fields in GraphQL return null or 0), the site-wide dashboards or channel details. Holders of the system-level `read_channels` or `read_dashboard` scope are not affected.
