@@ -519,10 +519,12 @@ function ProfileCard({
   const quotaUsageEnd = quotaUsage?.window.end ?? (quotaUsagePeriod?.type !== 'calendar_duration' ? new Date() : null);
 
   // Initialize local state from form value
-  useEffect(() => {
+  const [prevNameSource, setPrevNameSource] = useState<{ form: typeof form; profileIndex: number } | null>(null);
+  if (prevNameSource?.form !== form || prevNameSource.profileIndex !== profileIndex) {
+    setPrevNameSource({ form, profileIndex });
     const currentName = form.getValues(`profiles.${profileIndex}.name`);
     setLocalProfileName(currentName || '');
-  }, [form, profileIndex]);
+  }
 
   // Immediate duplicate check (no debounce for error display)
   const checkDuplicate = useCallback(
@@ -1154,13 +1156,18 @@ function MappingRow({ profileIndex, mappingIndex, form, onRemove, availableModel
   const [fromSearch, setFromSearch] = useState(fromValue || '');
   const [toSearch, setToSearch] = useState(toValue || '');
 
-  useEffect(() => {
+  // Show the selected value again whenever the field value changes.
+  const [prevFromValue, setPrevFromValue] = useState(fromValue);
+  if (fromValue !== prevFromValue) {
+    setPrevFromValue(fromValue);
     setFromSearch(fromValue || '');
-  }, [fromValue]);
+  }
 
-  useEffect(() => {
+  const [prevToValue, setPrevToValue] = useState(toValue);
+  if (toValue !== prevToValue) {
+    setPrevToValue(toValue);
     setToSearch(toValue || '');
-  }, [toValue]);
+  }
 
   useEffect(() => {
     form.trigger(fromFieldName);
