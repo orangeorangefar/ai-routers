@@ -78,6 +78,8 @@ func TestPlanPurchase_RenewsTheSamePlanAndRefusesSwitching(t *testing.T) {
 	p.DurationDays, p.DailyQuotaMicro, p.MonthlyQuotaMicro = 10, 100_000, 10_000_000
 	_, err = store.UpdatePlan(ctx, *p)
 	require.NoError(t, err)
+	_, err = store.UpdatePlan(ctx, *p)
+	require.NoError(t, err, "saving it unchanged within the second: MySQL reports no changed row")
 	w = subscribe(p)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var body struct {

@@ -235,6 +235,8 @@ func TestReconcile_OnlyTheLeaseHolderRuns(t *testing.T) {
 	require.NoError(t, store.saveJobWatermark(ctx, "job", "a", 99))
 	wm, _ = acquire("b", 17*time.Minute)
 	require.EqualValues(t, 42, wm, "a lost the lease: its watermark does not count")
+	_, ok = acquire("b", 17*time.Minute)
+	require.True(t, ok, "renewing within the second: MySQL reports no changed row")
 }
 
 func TestReconciler_StartsAndStopsWithTheLifecycle(t *testing.T) {
