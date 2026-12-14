@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useSystemContext } from '../context/system-context';
 import { useBrandSettings, useUpdateBrandSettings } from '../data/system';
+import { brandSettingsPatch } from './brand-settings-patch';
 
 export function BrandSettings() {
   const { t } = useTranslation();
@@ -75,11 +76,8 @@ export function BrandSettings() {
   const handleSave = async () => {
     setIsLoading(true);
     try {
-      await updateSettings.mutateAsync({
-        brandName: brandName.trim() || undefined,
-        title: title.trim() !== '' ? title.trim() : null,
-        brandLogo: brandLogo || undefined,
-      });
+      // Only changed fields; an emptied field is sent as '' because the backend reads null as "keep".
+      await updateSettings.mutateAsync(brandSettingsPatch(settings, { brandName, title, brandLogo }));
     } finally {
       setIsLoading(false);
     }

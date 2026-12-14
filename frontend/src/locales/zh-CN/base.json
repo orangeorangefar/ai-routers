@@ -378,6 +378,12 @@
   "auth.signIn.validation.passwordPattern": "密码必须包含大写字母、小写字母和数字",
   "auth.signIn.footer.agreement": "登录即表示您同意我们的服务条款和隐私政策",
   "settings.nav.appearance": "外观",
+  "settings.appearance.description": "自定义控制台的外观，主题可以跟随系统的日间和夜间设置。",
+  "settings.appearance.colorSchemeDescription": "选择界面的配色方案。",
+  "settings.appearance.theme": "主题",
+  "settings.appearance.themeDescription": "选择浅色或深色界面。",
+  "settings.appearance.submit": "保存偏好",
+  "settings.appearance.saved": "外观偏好已保存",
   "settings.nav.display": "显示",
   "settings.nav.notifications": "通知"
 }

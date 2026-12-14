@@ -32,6 +32,8 @@ export function useVersionCheck() {
     queryKey: ['versionCheck'],
     queryFn: async () => {
       const data = await graphqlRequest<{ checkForUpdate: VersionCheck }>(CHECK_FOR_UPDATE_QUERY, { includeBeta: false });
+      // Without this the 10-minute throttle above never applies and every page load asks GitHub again.
+      localStorage.setItem(VERSION_CHECK_TIMESTAMP_KEY, String(Date.now()));
       return data.checkForUpdate;
     },
     enabled: shouldCheckVersion(),

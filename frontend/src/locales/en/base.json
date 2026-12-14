@@ -378,6 +378,12 @@
   "auth.signIn.validation.passwordPattern": "Password must contain uppercase, lowercase, and numbers",
   "auth.signIn.footer.agreement": "By signing in, you agree to our Terms of Service and Privacy Policy",
   "settings.nav.appearance": "Appearance",
+  "settings.appearance.description": "Customize how the console looks. The theme can follow your system's day and night setting.",
+  "settings.appearance.colorSchemeDescription": "Choose the color scheme for the interface.",
+  "settings.appearance.theme": "Theme",
+  "settings.appearance.themeDescription": "Choose a light or dark interface.",
+  "settings.appearance.submit": "Save preferences",
+  "settings.appearance.saved": "Appearance preferences saved",
   "settings.nav.display": "Display",
   "settings.nav.notifications": "Notifications"
 }
