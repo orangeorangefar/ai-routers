@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, useEffect } from 'react';
+import { useMemo, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { format } from 'date-fns';
 import {
@@ -62,16 +62,14 @@ export function ChannelsTestHistoryDrawer({ open, onOpenChange, channel }: Props
 
   const requests = useMemo(() => data?.edges?.map((edge) => edge.node) || [], [data]);
 
-  useEffect(() => {
-    if (!open) {
+  // 关闭时清空选中项；打开后默认选中第一条记录（渲染期调整，条件满足后即收敛）。
+  if (!open) {
+    if (selectedRequestId !== null) {
       setSelectedRequestId(null);
-      return;
     }
-
-    if (!selectedRequestId && requests.length > 0) {
-      setSelectedRequestId(requests[0].id);
-    }
-  }, [open, selectedRequestId, requests]);
+  } else if (!selectedRequestId && requests.length > 0) {
+    setSelectedRequestId(requests[0].id);
+  }
 
   const { data: request, isLoading: isRequestLoading } = useRequest(selectedRequestId ?? '', {
     projectId: null,

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
@@ -12,15 +12,14 @@ export function ChannelsBulkManageTagsDialog() {
   const { open, setOpen, selectedChannels, resetRowSelection, setSelectedChannels } = useChannels();
   const bulkManageChannelTags = useBulkManageChannelTags();
   const { data: allTags = [], isLoading: isLoadingTags } = useAllChannelTags();
-  const [tags, setTags] = useState<string[]>([]);
-  const [isTagsDirty, setIsTagsDirty] = useState(false);
+  // 用户编辑过的标签只对编辑时的那组渠道生效；没有编辑时直接显示公共标签。
+  const [editedTags, setEditedTags] = useState<{ selectionKey: string; tags: string[] } | null>(null);
 
   const isDialogOpen = open === 'bulkManageTags';
   const selectedCount = selectedChannels.length;
   const selectedChannelIDs = useMemo(() => selectedChannels.map((channel) => channel.id).sort(), [selectedChannels]);
   const selectionKey = JSON.stringify(selectedChannelIDs);
   const selectedChannelTagsQuery = useSelectedChannelTags(selectedChannelIDs, { enabled: isDialogOpen });
-  const initializedSelectionRef = useRef<string | null>(null);
   const isLoadingSelectedTags = selectedChannelTagsQuery.isLoading || selectedChannelTagsQuery.isFetching;
   const hasSelectedChannelTagsError = selectedChannelTagsQuery.isError;
 
@@ -42,26 +41,14 @@ export function ChannelsBulkManageTagsDialog() {
     return [...firstChannelTags].filter((tag) => selectedChannelIDs.every((id) => tagsByChannelID.get(id)?.has(tag)));
   }, [isDialogOpen, selectedChannelIDs, selectedChannelTagsQuery.data]);
 
-  useEffect(() => {
-    if (!isDialogOpen) {
-      setTags([]);
-      setIsTagsDirty(false);
-      initializedSelectionRef.current = null;
-      return;
-    }
-
-    if (isLoadingSelectedTags || hasSelectedChannelTagsError) {
-      return;
-    }
-
-    if (initializedSelectionRef.current === selectionKey && isTagsDirty) {
-      return;
-    }
-
-    setTags(commonTags);
-    setIsTagsDirty(false);
-    initializedSelectionRef.current = selectionKey;
-  }, [commonTags, hasSelectedChannelTagsError, isDialogOpen, isLoadingSelectedTags, isTagsDirty, selectionKey]);
+  // 关闭弹窗，或换成另一组已加载完成的渠道时，丢弃旧的编辑。
+  if (
+    editedTags &&
+    (!isDialogOpen || (editedTags.selectionKey !== selectionKey && !isLoadingSelectedTags && !hasSelectedChannelTagsError))
+  ) {
+    setEditedTags(null);
+  }
+  const tags = editedTags?.selectionKey === selectionKey ? editedTags.tags : commonTags;
 
   if (selectedCount === 0 && !isDialogOpen) {
     return null;
@@ -74,8 +61,7 @@ export function ChannelsBulkManageTagsDialog() {
     }
 
     if (!bulkManageChannelTags.isPending) {
-      setTags([]);
-      setIsTagsDirty(false);
+      setEditedTags(null);
       setOpen(null);
     }
   };
@@ -97,7 +83,7 @@ export function ChannelsBulkManageTagsDialog() {
       await bulkManageChannelTags.mutateAsync({ ids: selectedChannelIDs, addTags, removeTags });
       resetRowSelection();
       setSelectedChannels([]);
-      setTags([]);
+      setEditedTags(null);
       setOpen(null);
     } catch {
       // Error is already handled by the mutation.
@@ -127,10 +113,7 @@ export function ChannelsBulkManageTagsDialog() {
             <>
               <TagsAutocompleteInput
                 value={tags}
-                onChange={(nextTags) => {
-                  setTags(nextTags);
-                  setIsTagsDirty(true);
-                }}
+                onChange={(nextTags) => setEditedTags({ selectionKey, tags: nextTags })}
                 placeholder={t('channels.dialogs.bulkManageTags.placeholder')}
                 suggestions={allTags}
                 isLoading={isLoadingTags}

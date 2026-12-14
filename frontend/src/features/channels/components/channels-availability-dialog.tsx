@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -126,7 +126,10 @@ export function ChannelsAvailabilityDialog({ open, onOpenChange, currentRow }: P
       !CRON_PRESETS.includes(schedule.reenableCron as (typeof CRON_PRESETS)[number])
   );
 
-  useEffect(() => {
+  // 打开时或渠道快照刷新时，用最新策略重置表单（渲染期比较上一次的 currentRow 和 open）。
+  const [syncedFrom, setSyncedFrom] = useState({ currentRow, open });
+  if (syncedFrom.currentRow !== currentRow || syncedFrom.open !== open) {
+    setSyncedFrom({ currentRow, open });
     if (open) {
       setMode(effectiveAutoDisableMode(currentRow.policies));
       setRules(toApiKeyAutoDisableRuleFormValues(currentRow.policies?.apiKeyAutoDisableRules));
@@ -139,7 +142,7 @@ export function ChannelsAvailabilityDialog({ open, onOpenChange, currentRow }: P
           !CRON_PRESETS.includes(next.reenableCron as (typeof CRON_PRESETS)[number])
       );
     }
-  }, [currentRow, open]);
+  }
 
   const handleRulesChange = useCallback((next: ApiKeyAutoDisableRuleFormValue[]) => {
     setRules((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));

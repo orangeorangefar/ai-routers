@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -39,14 +39,17 @@ export function ChannelsBulkAutoDisableDialog({ open, onOpenChange, selectedChan
     enabled: open,
   });
 
-  useEffect(() => {
+  // 每次打开都从空白规则开始（渲染期比较上一次的 open）。
+  const [prevOpen, setPrevOpen] = useState(open);
+  if (open !== prevOpen) {
+    setPrevOpen(open);
     if (open) {
       setAction('write_rules');
       setRules([]);
       setCopySearchValue('');
       setCopySearchOpen(false);
     }
-  }, [open]);
+  }
 
   const overwriteTargets = useMemo(() => {
     return selectedChannels.filter((channel) => {
