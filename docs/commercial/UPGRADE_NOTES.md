@@ -47,7 +47,7 @@
 - `POST /commercial/auth/register`：邮箱已被占用时由 409 改为 400 `registration_failed`；密码 7 个字符到 72 字节；注册限流器故障时返回 503。
 - `POST /admin/auth/signin`：同一邮箱 15 分钟内失败 5 次或同一 IP 失败 20 次后返回 429（带 `Retry-After`）；只能 OIDC 登录的账号由 500 改为 401；开启两步验证的账号返回 401 `mfa_required` / `mfa_invalid`。
 - 会话吊销：本人改密后其他会话失效，管理员改他人密码或用户找回密码后该用户全部会话失效，被吊销的会话在所有 JWT 接口返回 401。
-- `GET /admin/commercial/ledger`：删除 `upstream_cost_micro`；新流水的 `currency` 一律为 `USD`（旧的 CNY 充值流水不迁移）。新增流水类型 `plan_refund`、`refund`、`rebate_reversal`、`account_closure`。
+- `GET /admin/commercial/ledger`：删除 `upstream_cost_micro`；新流水的 `currency` 一律为 `USD`（旧的 CNY 充值流水不迁移）。会出现以前没有写入过的流水类型 `plan_refund`、`refund`、`rebate_reversal` 和 `account_closure`。
 - 订单：新增状态 `cancelled`、`failed`、`partially_refunded`、`refunded`；新增字段 `refunded_micro`、`subscription_id`、`payment`。过期、取消或失败的订单在渠道确认到账后照样入账（以前过期超过 24 小时会拒绝）；渠道在后台被关闭后，只要验签密钥还在，回调照常入账。`sandbox-pay` 对已过期订单返回 410。
 - 套餐：持有其他有效套餐时购买返回 409 `plan_switch_blocked`（以前直接作废旧套餐）；再买同一套餐为续费；订阅改为购买时的条款快照；Plan 新增 `period_days`、`period_quota_micro`。
 
@@ -127,7 +127,7 @@ Public and user endpoints:
 - `POST /commercial/auth/register`: an email already in use answers 400 `registration_failed` instead of 409; passwords are 7 characters to 72 bytes; a failing sign-up limiter answers 503.
 - `POST /admin/auth/signin`: 5 failures per email or 20 per IP within 15 minutes answer 429 (with `Retry-After`); OIDC-only accounts get 401 instead of 500; accounts with two-factor authentication get 401 `mfa_required` / `mfa_invalid`.
 - Session revocation: changing your own password ends your other sessions, an administrator changing someone's password or a password reset ends all of that user's sessions, and revoked sessions get 401 on every JWT endpoint.
-- `GET /admin/commercial/ledger`: `upstream_cost_micro` is gone; new entries always have `currency` `USD` (older CNY top-up entries are not migrated). New entry types: `plan_refund`, `refund`, `rebate_reversal` and `account_closure`.
+- `GET /admin/commercial/ledger`: `upstream_cost_micro` is gone; new entries always have `currency` `USD` (older CNY top-up entries are not migrated). Entries of types never written before now appear: `plan_refund`, `refund`, `rebate_reversal` and `account_closure`.
 - Orders: new states `cancelled`, `failed`, `partially_refunded` and `refunded`; new fields `refunded_micro`, `subscription_id` and `payment`. Expired, cancelled and failed orders are credited when the provider confirms the money (expired orders older than 24 hours used to be refused), and callbacks are credited even after a provider is switched off in the console, as long as its verification secrets are kept. `sandbox-pay` answers 410 for expired orders.
 - Plans: buying while another plan is active answers 409 `plan_switch_blocked` (the old plan used to be dropped silently); buying the same plan again renews it; subscriptions keep a snapshot of the terms at purchase; plans gain `period_days` and `period_quota_micro`.
 

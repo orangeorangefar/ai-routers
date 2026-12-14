@@ -47,7 +47,7 @@ GOTOOLCHAIN=auto go build -ldflags "-s -w" -tags=nomsgpack -o ai-routers ./cmd/a
 ./ai-routers
 ```
 
-先打开 **http://localhost:8090/initialization** 创建 Owner。这一步需要初始化令牌：在启动日志里找 WARN 级别、带 `init_token` 字段的一行，或启动前设置 `AXONHUB_SERVER_INIT_TOKEN`。之后访问 **http://localhost:8090/portal**（门户）或 **http://localhost:8090/sign-in**（控制台）。
+首次启动要先创建 Owner，这一步需要初始化令牌：在启动日志里找 WARN 级别、带 `init_token` 字段的一行，或启动前设置 `AXONHUB_SERVER_INIT_TOKEN`。初始化页 **http://localhost:8090/initialization** 有令牌输入框时直接填写；没有时提交会返回 403，改按 [部署指南第 3 节](docs/commercial/DEPLOYMENT.md#3-首次启动与-https) 用 curl 初始化。之后访问 **http://localhost:8090/portal**（门户）或 **http://localhost:8090/sign-in**（控制台）。
 
 ### 2. 生产部署（PostgreSQL + Redis + Nginx + HTTPS）
 

@@ -47,7 +47,7 @@ GOTOOLCHAIN=auto go build -ldflags "-s -w" -tags=nomsgpack -o ai-routers ./cmd/a
 ./ai-routers
 ```
 
-First open **http://localhost:8090/initialization** to create the owner. It needs the initialization token: find the WARN line with an `init_token` field in the startup log, or set `AXONHUB_SERVER_INIT_TOKEN` before starting. Then visit **http://localhost:8090/portal** (portal) or **http://localhost:8090/sign-in** (console).
+On first start, create the owner. This needs the initialization token: find the WARN line with an `init_token` field in the startup log, or set `AXONHUB_SERVER_INIT_TOKEN` before starting. If the page at **http://localhost:8090/initialization** has a token field, enter it there; if it has none, submitting answers 403, so initialize with curl as in [section 3 of the deployment guide](docs/commercial/DEPLOYMENT.md#3-first-start-and-https). Then visit **http://localhost:8090/portal** (portal) or **http://localhost:8090/sign-in** (console).
 
 ### 2. Production deployment (PostgreSQL + Redis + Nginx + HTTPS)
 
