@@ -247,11 +247,15 @@ func (s *Service) ResetPassword(ctx context.Context, in ResetPasswordInput) erro
 	if !s.cfg.Enabled {
 		return ErrCommercialDisabled
 	}
-	if err := checkNewPassword(in.NewPassword); err != nil {
-		return err
-	}
 	rs, err := s.GetSettings(ctx)
 	if err != nil {
+		return err
+	}
+	// Password reset is off without SMTP (auth-config says so): answer like the code request, not "invalid code".
+	if !smtpConfigured(rs) {
+		return ErrEmailNotConfigured
+	}
+	if err := checkNewPassword(in.NewPassword); err != nil {
 		return err
 	}
 	if err := s.verifyCaptcha(ctx, rs, in.TurnstileToken); err != nil {

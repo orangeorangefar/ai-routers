@@ -343,6 +343,23 @@ func TestResetPassword(t *testing.T) {
 	require.Empty(t, srv.mail)
 }
 
+// Without SMTP no reset can work: the reset itself answers 503 email_not_configured like the code request, not
+// invalid_email_code.
+func TestResetPassword_WithoutSMTP(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	NewHandlers(NewService(DefaultConfig(), newTestStore(t), nil, nil, nil, nil, nil, "")).RegisterPublicRoutes(router.Group(""))
+	for path, body := range map[string]string{
+		"/commercial/public/email-code":   `{"email":"me@example.com","purpose":"reset_password"}`,
+		"/commercial/auth/reset-password": `{"email":"me@example.com","code":"123456","new_password":"new-password"}`,
+	} {
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest(http.MethodPost, path, strings.NewReader(body)))
+		require.Equal(t, http.StatusServiceUnavailable, w.Code, path)
+		require.Contains(t, w.Body.String(), `"code":"email_not_configured"`, path)
+	}
+}
+
 func TestResetPassword_DisabledAndPasswordRules(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Enabled = false
