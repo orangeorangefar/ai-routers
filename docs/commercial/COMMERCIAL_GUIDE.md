@@ -113,3 +113,21 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 - Multiple replicas: upgrade every replica with `encrypt_channel_credentials: false` first, then switch all of them to `true`, so no old replica reads ciphertext.
 - Changing the key: decrypt back with the old key as above, then set the new key and switch back to `true`. Channels encrypted with a lost key cannot be decrypted; startup logs an error and raises a `channel_credentials` alert, so keep a backup of the key.
 - Not covered: proxy passwords, override headers and other channel settings. The built-in backup export reads plaintext, as before; a raw database dump (such as `pg_dump`) contains ciphertext.
+
+---
+
+## 六、商业层测试 / Commercial Tests
+
+### 在 PostgreSQL 与 MySQL 上运行
+- `go test ./internal/commercial/...` 默认使用内存 SQLite。设置 `AXONHUB_COMMERCIAL_TEST_PG_DSN`（如 `postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable`）或 `AXONHUB_COMMERCIAL_TEST_MYSQL_DSN`（如 `root:root@tcp(127.0.0.1:3306)/?parseTime=true&charset=utf8mb4`）后，同一批测试改在该数据库上运行。两个变量只设一个，都设置时使用 PostgreSQL。
+- 每个测试新建一个以 `ct_` 开头的库，测试结束时删除，因此账号需要建库和删库权限。库名是固定的，开库前会先删除中断运行留下的同名库，所以一台数据库服务器同一时间只能跑一个测试进程。不要把测试指向存有真实数据的实例。
+- 依赖 SQLite 的测试在其他数据库上会跳过，原因写在 `-v` 输出里。
+- MySQL 的 `binlog_format` 不能是 `STATEMENT`（8.0 默认为 `ROW`）：订单入账和退款在 READ COMMITTED 隔离级别下执行，InnoDB 在 STATEMENT 格式下会拒绝这类写入。生产环境同样如此。
+- CI 的「Commercial tests (PostgreSQL, MySQL)」任务在 `postgres:16` 和 `mysql:8.0` 上各跑一遍。MySQL 这一步暂不阻塞合并。
+
+### Running on PostgreSQL and MySQL
+- `go test ./internal/commercial/...` uses in-memory SQLite by default. Set `AXONHUB_COMMERCIAL_TEST_PG_DSN` (for example `postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable`) or `AXONHUB_COMMERCIAL_TEST_MYSQL_DSN` (for example `root:root@tcp(127.0.0.1:3306)/?parseTime=true&charset=utf8mb4`) to run the same tests on that database. Set only one of them; with both set, PostgreSQL is used.
+- Each test creates its own database, named `ct_…`, and drops it when it ends, so the account must be able to create and drop databases. The names are fixed, and a database left behind by an interrupted run is dropped first, so run only one test process against a database server at a time. Never point the tests at a server that holds real data.
+- Tests that depend on SQLite are skipped on the other databases, with the reason in the `-v` output.
+- MySQL's `binlog_format` must not be `STATEMENT` (8.0 defaults to `ROW`): order settlement and refunds run at READ COMMITTED, and InnoDB refuses their writes with a STATEMENT-format binlog. The same holds in production.
+- The CI job "Commercial tests (PostgreSQL, MySQL)" runs them on `postgres:16` and `mysql:8.0`. The MySQL step does not block merges yet.
