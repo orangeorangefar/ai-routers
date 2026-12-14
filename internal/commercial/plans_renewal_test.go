@@ -1,5 +1,6 @@
 // 职责: 测试套餐续费与换套餐规则：同套餐续费顺延一个周期并累加周期额度、日额度不变；持有其他套餐时钱包购买和下单都返回 409，
-//   付款时才发现冲突的订单转入钱包；管理员取消订阅默认不退款，可选按剩余整天数折算退款并记审计。
+//   付款时才发现冲突的订单转入钱包；到期时间会到 2038-01-19 时拒绝购买、已付订单转入钱包；管理员取消订阅默认不退款，
+//   可选按剩余整天数折算退款并记审计。
 // 关联文件:
 //   internal/commercial/store_subscriptions.go
 //   internal/commercial/handlers_plans.go
@@ -191,6 +192,54 @@ func TestPlanOrders_RenewOrGoToTheWalletWhenSwitchingIsBlocked(t *testing.T) {
 	topups := planLedger(t, store, 22, LedgerTypeTopup)
 	require.EqualValues(t, 1_000_000, topups[len(topups)-1].DeltaMicro)
 	require.Contains(t, topups[len(topups)-1].Note, "credited to the wallet: plan p is active until")
+}
+
+func TestPlanPurchase_RefusesAnExpiryMySQLCannotHold(t *testing.T) {
+	ctx := t.Context()
+	store := newTestStore(t)
+	cfg := DefaultConfig()
+	cfg.EnableSandboxPayment = true
+	svc := NewService(cfg, store, NewMemoryReservationStore(), nil, nil, nil, nil, "")
+	updateSettings(t, svc, func(rs *RuntimeSettings) { rs.Payment.SandboxEnabled = true })
+	rs, err := svc.GetSettings(ctx)
+	require.NoError(t, err)
+	p, err := store.CreatePlan(ctx, Plan{Slug: "p", PriceMicro: 1_000_000, DurationDays: 30, Enabled: true})
+	require.NoError(t, err)
+	router := userRouter(svc, 23)
+	fund(t, store, 23, 5_000_000)
+	sub, _, err := svc.SubscribePlanFromWallet(ctx, 23, p.ID)
+	require.NoError(t, err)
+	w := serveJSON(router, http.MethodPost, "/admin/commercial/orders", fmt.Sprintf(`{"order_type":"plan","plan_id":%d,"provider":"sandbox"}`, p.ID))
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	var ord Order
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &ord))
+
+	// Another 30 days would reach 2038-01-19.
+	held := mysqlTimestampLimit.AddDate(0, 0, -10)
+	_, err = store.db.Exec(store.rebind(`UPDATE commercial_user_subscriptions SET expires_at = ? WHERE id = ?`), held, sub.ID)
+	require.NoError(t, err)
+	plans, err := svc.PurchasablePlans(ctx, 23)
+	require.NoError(t, err)
+	require.False(t, plans[0].CanRenew)
+	require.Nil(t, plans[0].RenewExpiresAt)
+
+	w = serveJSON(router, http.MethodPost, fmt.Sprintf("/admin/commercial/plans/%d/subscribe", p.ID), "")
+	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+	require.Contains(t, w.Body.String(), `"code":"plan_expiry_too_late"`)
+	require.EqualValues(t, 4_000_000, walletBalance(t, store, 23), "nothing charged")
+	w = serveJSON(router, http.MethodPost, "/admin/commercial/orders", fmt.Sprintf(`{"order_type":"plan","plan_id":%d,"provider":"sandbox"}`, p.ID))
+	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+	require.Contains(t, w.Body.String(), `"code":"plan_expiry_too_late"`)
+
+	// An order placed before is paid all the same: the payment goes to the wallet.
+	paid, _, err := store.CompleteOrderPaid(ctx, ord.OrderNo, "TX-LATE", rs)
+	require.NoError(t, err)
+	require.Equal(t, OrderStatusPaid, paid.Status)
+	require.Nil(t, paid.SubscriptionID)
+	require.EqualValues(t, 5_000_000, walletBalance(t, store, 23))
+	still, err := store.GetActiveSubscription(ctx, 23, nil)
+	require.NoError(t, err)
+	require.True(t, still.ExpiresAt.Equal(held))
 }
 
 func TestAdminCancelSubscription_OptionalProratedRefundIsAudited(t *testing.T) {

@@ -199,6 +199,7 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 - 购买时记下价格、额度、模型范围和零售倍率的快照，之后修改套餐不影响已购订阅。
 - 续费：再次购买同一套餐时，到期时间加上套餐当前的天数，周期额度累加，日额度和模型范围保持原快照。
 - 换套餐：持有其他有效套餐时购买返回 409 `plan_switch_blocked`，到期后才能买别的套餐。付款后才发现冲突的套餐订单，金额转入钱包余额。
+- 到期上限：开通或续费后的到期时间不能到 2038-01-19（MySQL TIMESTAMP 的上限），否则返回 409 `plan_expiry_too_late`；付款后才发现的套餐订单，金额同样转入钱包余额。
 - 取消：Owner 用 `POST /admin/commercial/manage/wallets/<用户 ID>/subscription/cancel` 立即结束订阅，默认不退款；带 `{"prorated_refund": true}` 时按剩余整天数折算实付金额退到钱包（流水类型 `plan_refund`），不看已用额度。
 - 一笔套餐订单只能退一次：按天退到钱包和通过支付渠道退款二选一（第七节）。
 - 首次启动且套餐表为空时会写入几个示例套餐，默认未启用；定价后再启用。
@@ -223,6 +224,7 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 - A purchase snapshots the price, quotas, model list and sell multiplier, so later plan edits do not touch existing subscriptions.
 - Renewal: buying the same plan again extends the end date by the plan's current number of days and adds its period quota; the daily quota and model list keep the original snapshot.
 - Switching: buying while another plan is active answers 409 `plan_switch_blocked`; another plan can be bought once the current one ends. A plan order whose conflict shows up only after payment is credited to the wallet balance instead.
+- Expiry limit: a purchase or renewal cannot make a plan run until 2038-01-19 or later (the end of a MySQL TIMESTAMP) and answers 409 `plan_expiry_too_late`; a plan order that finds this only once paid is credited to the wallet balance instead.
 - Cancellation: the Owner ends a subscription at once with `POST /admin/commercial/manage/wallets/<user id>/subscription/cancel`, without a refund by default; with `{"prorated_refund": true}` the wallet gets back the paid amount for the whole days left (ledger type `plan_refund`), regardless of the quota used.
 - A plan order is refunded once only: either by days left to the wallet or through the payment provider (section 七).
 - When the plan table is empty at first start, a few example plans are written, disabled; price them before enabling them.

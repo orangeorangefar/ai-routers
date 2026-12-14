@@ -39,8 +39,9 @@ func (s *Service) PurchasablePlans(ctx context.Context, userID int) ([]Purchasab
 		switch {
 		case sub == nil:
 		case sub.PlanID == p.ID:
-			renewed := sub.ExpiresAt.Add(time.Duration(p.days()) * 24 * time.Hour) // as renewSubscriptionTx extends it
-			items[i].CanRenew, items[i].RenewExpiresAt = true, &renewed
+			if renewed, err := planExpiry(sub.ExpiresAt, p.days()); err == nil {
+				items[i].CanRenew, items[i].RenewExpiresAt = true, &renewed
+			}
 		default:
 			items[i].SwitchBlockedUntil = &sub.ExpiresAt
 		}
@@ -48,17 +49,23 @@ func (s *Service) PurchasablePlans(ctx context.Context, userID int) ([]Purchasab
 	return items, nil
 }
 
-// CheckPlanSwitch refuses with *PlanSwitchBlockedError an order for planID while userID holds another active plan:
-// paying for it could not switch plans. Fulfillment checks again; this only stops the order up front.
-func (s *Service) CheckPlanSwitch(ctx context.Context, userID int, planID int64) error {
+// CheckPlanSwitch refuses with *PlanSwitchBlockedError an order for plan while userID holds another active plan:
+// paying for it could not switch plans. It refuses with ErrPlanExpiryTooLate an order that would make the plan run
+// too long. Fulfillment checks again; this only stops the order up front.
+func (s *Service) CheckPlanSwitch(ctx context.Context, userID int, plan *Plan) error {
 	sub, err := s.store.GetActiveSubscription(ctx, userID, nil) // its plan and expiry only
 	if err != nil {
 		return err
 	}
-	if sub != nil && sub.PlanID != planID {
-		return &PlanSwitchBlockedError{Current: sub}
+	from := time.Now().UTC()
+	if sub != nil {
+		if sub.PlanID != plan.ID {
+			return &PlanSwitchBlockedError{Current: sub}
+		}
+		from = sub.ExpiresAt
 	}
-	return nil
+	_, err = planExpiry(from, plan.days())
+	return err
 }
 
 // SubscribePlanFromWallet atomically reserves the plan price against active in-flight API calls

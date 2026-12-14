@@ -5,7 +5,8 @@
 //   internal/commercial/store_subscriptions.go
 //   internal/commercial/handlers.go
 // 注意事项:
-//   持有其他有效套餐时购买返回 409 plan_switch_blocked，不再静默作废旧套餐；下单接口复用同一响应。
+//   持有其他有效套餐时购买返回 409 plan_switch_blocked，不再静默作废旧套餐；到期时间会到 2038-01-19 或更晚时返回 409
+//   plan_expiry_too_late。下单接口复用同样的响应。
 //   取消订阅默认不退款；prorated_refund 只按剩余整天数折算已付金额，不看已用额度。
 
 package commercial
@@ -73,8 +74,13 @@ func validatePlanInput(p *Plan) error {
 }
 
 // writePlanSwitchBlocked answers 409 plan_switch_blocked, with the plan held and when it ends, when err refuses a
-// plan purchase for another active plan; it reports whether it did.
+// plan purchase for another active plan, and 409 plan_expiry_too_late when it would run too long; it reports
+// whether it did.
 func writePlanSwitchBlocked(c *gin.Context, err error) bool {
+	if errors.Is(err, ErrPlanExpiryTooLate) {
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "plan_expiry_too_late"})
+		return true
+	}
 	var blocked *PlanSwitchBlockedError
 	if !errors.As(err, &blocked) {
 		return false

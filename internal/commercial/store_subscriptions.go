@@ -15,6 +15,7 @@
 //   开通、续费、取消与扣费同序加锁：先钱包行，再订阅行。
 //   续费：到期时间加套餐当前 duration_days，周期额度加套餐当前周期额度（任一方不限周期额度则续费后不限），已付累加；
 //   日额度、白名单与倍率保持购买时的快照。持有其他有效套餐时拒绝购买，付款后才发现冲突的订单金额转入钱包。
+//   到期时间不能到 2038-01-19（MySQL TIMESTAMP 的上限）：开通或续费会越过它时拒绝（ErrPlanExpiryTooLate），已付款的订单转入钱包。
 //   按剩余天数退款与网关退款（store_refunds.go）只能用一种：背后订单已有网关退款的订阅不再按天退到钱包，反之亦然。
 
 package commercial
@@ -184,6 +185,19 @@ func mulDiv(a, b, c int64) int64 {
 	return int64(min(q, math.MaxInt64))
 }
 
+// ErrPlanExpiryTooLate refuses a purchase that would make a subscription run until 2038-01-19 or later, which a MySQL
+// TIMESTAMP column cannot hold.
+var ErrPlanExpiryTooLate = errors.New("the plan would run until 2038-01-19 or later, past the latest expiry a subscription can have")
+
+// planExpiry is when a subscription that runs until from ends after days more, as buying a plan extends it.
+func planExpiry(from time.Time, days int) (time.Time, error) {
+	t := from.Add(time.Duration(days) * 24 * time.Hour)
+	if !t.Before(mysqlTimestampLimit) {
+		return t, ErrPlanExpiryTooLate
+	}
+	return t, nil
+}
+
 // PlanSwitchBlockedError refuses buying a plan while the user holds another one that is still active: switching would
 // void what they paid for. Buying the plan they hold renews it.
 type PlanSwitchBlockedError struct {
@@ -218,11 +232,19 @@ func (s *Store) subscribeTx(ctx context.Context, tx *sql.Tx, userID int, plan *P
 		return nil, err
 	}
 	duration := plan.days()
+	from := now
 	if cur != nil {
 		if cur.PlanID != plan.ID {
 			return nil, &PlanSwitchBlockedError{Current: cur}
 		}
-		return cur, s.renewSubscriptionTx(ctx, tx, cur, plan, duration, paid, now)
+		from = cur.ExpiresAt
+	}
+	expires, err := planExpiry(from, duration)
+	if err != nil {
+		return nil, err
+	}
+	if cur != nil {
+		return cur, s.renewSubscriptionTx(ctx, tx, cur, plan, expires, paid, now)
 	}
 
 	// Subscriptions that ran out stay marked active until another starts.
@@ -243,7 +265,7 @@ func (s *Store) subscribeTx(ctx context.Context, tx *sql.Tx, userID int, plan *P
 		AllowedModels:     plan.AllowedModels,
 		Status:            SubStatusActive,
 		StartedAt:         now,
-		ExpiresAt:         now.Add(time.Duration(duration) * 24 * time.Hour),
+		ExpiresAt:         expires,
 		DailyResetAt:      nextQuotaReset(quotaLocation(rs), now),
 		CreatedAt:         now,
 		UpdatedAt:         now,
@@ -276,10 +298,10 @@ func (s *Store) subscribeTx(ctx context.Context, tx *sql.Tx, userID int, plan *P
 	return &sub, nil
 }
 
-// renewSubscriptionTx extends sub by days and the period quota of plan, paid paid. It writes the whole snapshot, so a
-// row an older release left without one keeps the terms it was loaded with.
-func (s *Store) renewSubscriptionTx(ctx context.Context, tx *sql.Tx, sub *UserSubscription, plan *Plan, days int, paid int64, now time.Time) error {
-	sub.ExpiresAt = sub.ExpiresAt.Add(time.Duration(days) * 24 * time.Hour)
+// renewSubscriptionTx extends sub until expires with the period quota of plan, paid paid. It writes the whole
+// snapshot, so a row an older release left without one keeps the terms it was loaded with.
+func (s *Store) renewSubscriptionTx(ctx context.Context, tx *sql.Tx, sub *UserSubscription, plan *Plan, expires time.Time, paid int64, now time.Time) error {
+	sub.ExpiresAt = expires
 	switch {
 	case sub.PeriodQuotaMicro == 0: // no period cap, and stays none
 	case plan.MonthlyQuotaMicro == 0:
@@ -305,13 +327,19 @@ func (s *Store) renewSubscriptionTx(ctx context.Context, tx *sql.Tx, sub *UserSu
 }
 
 // fulfillPlanOrderTx gives a paid plan order its plan: a new subscription or a renewal, which it returns. When the
-// user holds another plan by now the payment goes to the wallet instead and it returns no subscription: the payment
-// is final, and switching would void the other plan. Either way the payer's wallet row ends up locked.
+// user holds another plan by now, or the plan would run too long, the payment goes to the wallet instead and it
+// returns no subscription: the payment is final, and switching would void the other plan. Either way the payer's
+// wallet row ends up locked.
 func (s *Store) fulfillPlanOrderTx(ctx context.Context, tx *sql.Tx, order *Order, plan *Plan, rs *RuntimeSettings, now time.Time) (*UserSubscription, error) {
 	sub, err := s.subscribeTx(ctx, tx, order.UserID, plan, order.AmountMicro, rs, now)
 	var blocked *PlanSwitchBlockedError
 	if errors.As(err, &blocked) {
-		return nil, s.creditBlockedPlanOrderTx(ctx, tx, order, plan, blocked.Current, now)
+		return nil, s.creditBlockedPlanOrderTx(ctx, tx, order, fmt.Sprintf("Paid order %s for plan %s credited to the wallet: plan %s is active until %s",
+			order.OrderNo, plan.Slug, blocked.Current.PlanSlug, blocked.Current.ExpiresAt.Format(time.DateOnly)), now)
+	}
+	if errors.Is(err, ErrPlanExpiryTooLate) {
+		return nil, s.creditBlockedPlanOrderTx(ctx, tx, order, fmt.Sprintf("Paid order %s for plan %s credited to the wallet: %v",
+			order.OrderNo, plan.Slug, err), now)
 	}
 	if err != nil {
 		return nil, err
@@ -344,7 +372,7 @@ func (s *Store) fulfillPlanOrderTx(ctx context.Context, tx *sql.Tx, order *Order
 	})
 }
 
-func (s *Store) creditBlockedPlanOrderTx(ctx context.Context, tx *sql.Tx, order *Order, plan *Plan, current *UserSubscription, now time.Time) error {
+func (s *Store) creditBlockedPlanOrderTx(ctx context.Context, tx *sql.Tx, order *Order, note string, now time.Time) error {
 	if _, err := tx.ExecContext(ctx, s.rebind(`
 		UPDATE commercial_wallets
 		SET balance_micro = balance_micro + ?, total_recharged_micro = total_recharged_micro + ?, updated_at = ?
@@ -363,9 +391,8 @@ func (s *Store) creditBlockedPlanOrderTx(ctx context.Context, tx *sql.Tx, order 
 		BalanceAfterMicro: w.BalanceMicro,
 		Currency:          order.Currency,
 		RefID:             order.OrderNo,
-		Note: fmt.Sprintf("Paid order %s for plan %s credited to the wallet: plan %s is active until %s",
-			order.OrderNo, plan.Slug, current.PlanSlug, current.ExpiresAt.Format(time.DateOnly)),
-		CreatedAt: now,
+		Note:              note,
+		CreatedAt:         now,
 	})
 }
 
