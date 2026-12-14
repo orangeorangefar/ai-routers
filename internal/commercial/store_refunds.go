@@ -1,4 +1,4 @@
-// 职责: 定义 commercial_refunds 表与订单退款列的迁移，以及退款的落账事务：发起时扣钱包、按比例回滚返佣、累计订单已退金额，渠道确认后结束套餐，渠道拒绝时整笔撤销。
+// 职责: 定义 commercial_refunds 表与订单退款列的迁移，以及退款的落账事务：发起时扣钱包、按比例回滚返佣、累计订单已退金额，渠道确认后收回套餐，渠道拒绝时整笔撤销。
 // 关联文件:
 //   internal/commercial/service_refunds.go
 //   internal/commercial/store_orders.go
@@ -8,7 +8,9 @@
 //   .agents/rules/database-indexes.md
 // 注意事项:
 //   退款先落账再调渠道：BeginRefund 在一个事务里扣钱包、回滚返佣、累计 refunded_micro 并插入 pending 退款，余额在钱出去之前就被占住；
-//   渠道明确拒绝时 FailRefund 整笔撤销，结果未知时保持 pending，由查询或回调定夺。套餐要等退款成功（CompleteRefund）才结束。
+//   渠道明确拒绝时 FailRefund 整笔撤销，结果未知时保持 pending，由查询或回调定夺。套餐要等退款成功（CompleteRefund）才收回。
+//   收回只收该订单买的那一段：订阅还有其他付款（续费，包括退款发起后才付的）时，按该订单占订阅已付总额的比例扣减到期时间
+//   和周期额度，扣完已到期才取消；没有其他付款才整个取消。比例按金额算，各次付款单价相同时正好是该订单买的天数。
 //   加锁顺序与 CompleteOrderPaid 一致：订单行 → 付款人钱包 → 订阅 → 邀请人钱包；先用 UPDATE 锁行再读，PostgreSQL/MySQL 用 READ COMMITTED。
 //   只为锁行的 UPDATE 不能用 RowsAffected 判断行是否存在：MySQL 只数值真正变化的行，要读回来判断。
 //   钱包必须先于订阅：开通、续费套餐和用量扣费都先锁钱包再锁订阅，反过来会在 PostgreSQL/MySQL 上死锁。
@@ -68,7 +70,8 @@ type Refund struct {
 	WalletDeductedMicro  int64  `json:"wallet_deducted_micro"`
 	RebateReversedMicro  int64  `json:"rebate_reversed_micro"`
 	RebateShortfallMicro int64  `json:"rebate_shortfall_micro"` // rebate the inviter had already spent
-	// CancelSubscriptionID is the plan subscription a full refund of a plan order ends once it succeeds.
+	// CancelSubscriptionID is the plan subscription a full refund of a plan order takes back what it bought of once
+	// it succeeds: all of it, unless other payments renewed it.
 	CancelSubscriptionID *int64    `json:"cancel_subscription_id,omitempty"`
 	CreatedBy            int       `json:"created_by"`
 	CreatedAt            time.Time `json:"created_at"`
@@ -453,14 +456,41 @@ func (s *Store) reverseRebateTx(ctx context.Context, tx *sql.Tx, inviterID int, 
 	})
 }
 
-// endRefundedPlanTx cancels the plan subscription a succeeded full refund ends, if it is still active.
+// endRefundedPlanTx takes back what the order of a succeeded full refund bought of its plan subscription, if that is
+// still active. Renewed by other payments, the subscription loses the order's share of all it was paid of its days
+// and period quota, and ends only when that leaves no time; paid by the order alone, it ends.
 func (s *Store) endRefundedPlanTx(ctx context.Context, tx *sql.Tx, r *Refund, now time.Time) error {
 	if r.CancelSubscriptionID == nil {
 		return nil
 	}
-	_, err := tx.ExecContext(ctx, s.rebind(`
-		UPDATE commercial_user_subscriptions SET status = ?, updated_at = ? WHERE id = ? AND status = ?
-	`), SubStatusCancelled, now, *r.CancelSubscriptionID, SubStatusActive)
+	var paid int64
+	if err := tx.QueryRowContext(ctx, s.rebind(`SELECT amount_micro FROM commercial_orders WHERE order_no = ?`), r.OrderNo).Scan(&paid); err != nil {
+		return err
+	}
+	q := `SELECT ` + subscriptionColumns + ` FROM commercial_user_subscriptions s WHERE s.id = ? AND s.status = ?`
+	if s.dialect != "sqlite3" {
+		q += ` FOR UPDATE`
+	}
+	sub, _, err := scanSubscription(tx.QueryRowContext(ctx, s.rebind(q), *r.CancelSubscriptionID, SubStatusActive))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if sub.PaidMicro > paid {
+		bought := int64(sub.ExpiresAt.Sub(sub.StartedAt))
+		if expires := sub.ExpiresAt.Add(-time.Duration(mulDiv(bought, paid, sub.PaidMicro))); expires.After(now) {
+			// A capped period quota keeps a cap: what is left of it is at least 1, as paid < sub.PaidMicro.
+			quota := sub.PeriodQuotaMicro - mulDiv(sub.PeriodQuotaMicro, paid, sub.PaidMicro)
+			_, err := tx.ExecContext(ctx, s.rebind(`
+				UPDATE commercial_user_subscriptions SET expires_at = ?, period_quota_micro = ?, paid_micro = ?, updated_at = ? WHERE id = ?
+			`), expires, quota, sub.PaidMicro-paid, now, sub.ID)
+			return err
+		}
+	}
+	_, err = tx.ExecContext(ctx, s.rebind(`UPDATE commercial_user_subscriptions SET status = ?, updated_at = ? WHERE id = ?`),
+		SubStatusCancelled, now, sub.ID)
 	return err
 }
 
@@ -484,8 +514,8 @@ func (s *Store) insertRefundTx(ctx context.Context, tx *sql.Tx, r *Refund, nextP
 	return err
 }
 
-// CompleteRefund marks a pending refund succeeded, keeping providerRefundID when set, and ends the plan a
-// full refund of a plan order cancels. It reports false, changing nothing, when the refund was not pending.
+// CompleteRefund marks a pending refund succeeded, keeping providerRefundID when set, and takes back the plan a
+// full refund of a plan order bought (see endRefundedPlanTx). It reports false, changing nothing, when the refund was not pending.
 func (s *Store) CompleteRefund(ctx context.Context, refundNo, providerRefundID string) (*Refund, bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

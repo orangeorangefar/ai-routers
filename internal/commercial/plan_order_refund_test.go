@@ -1,5 +1,5 @@
 // 职责: 测试套餐订单核销与退款的衔接：开通和续费都把订阅记进订单，付款后才发现换套餐冲突的订单转入钱包且不记订阅；
-//   全额退款时前者结束订阅，后者从钱包扣回且不动现有套餐；按剩余天数退款与网关退款不叠加。
+//   全额退款时前者只收回该订单买的那一段（没有其他付款才结束订阅），后者从钱包扣回且不动现有套餐；按剩余天数退款与网关退款不叠加。
 // 关联文件:
 //   internal/commercial/store_orders.go
 //   internal/commercial/store_subscriptions.go
@@ -10,6 +10,7 @@ package commercial
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -96,8 +97,58 @@ func TestPlanOrderRefund_FollowsWhatSettlementGave(t *testing.T) {
 	require.Equal(t, SubStatusActive, subStatus(sub.ID), "and leaves the active plan alone")
 
 	refundAll(renewal.OrderNo)
-	require.Equal(t, SubStatusCancelled, subStatus(sub.ID), "a full refund ends the plan, as an Owner cancellation does")
+	kept, err := store.GetActiveSubscription(ctx, user, nil)
+	require.NoError(t, err)
+	require.NotNil(t, kept, "refunding the renewal leaves what the first order bought")
+	require.WithinDuration(t, sub.ExpiresAt, kept.ExpiresAt, time.Second)
+	require.Equal(t, sub.PaidMicro, kept.PaidMicro)
+
+	refundAll(first.OrderNo)
+	require.Equal(t, SubStatusCancelled, subStatus(sub.ID), "refunding the last payment ends the plan, as an Owner cancellation does")
 	gone, err := store.GetActiveSubscription(ctx, user, nil)
+	require.NoError(t, err)
+	require.Nil(t, gone)
+}
+
+func TestPlanOrderRefund_TakesBackOnlyWhatTheOrderBought(t *testing.T) {
+	ctx := context.Background()
+	store := newTestStore(t)
+	plan, err := store.CreatePlan(ctx, Plan{Slug: "mg-r", NameZh: "R", NameEn: "R", PriceMicro: 10_000_000, DurationDays: 30, MonthlyQuotaMicro: 6_000_000, Enabled: true})
+	require.NoError(t, err)
+	buy := func(user int, no string) *Order {
+		return paidTestOrder(t, store, nil, Order{
+			OrderNo: no, UserID: user, OrderType: OrderTypePlan, PlanID: &plan.ID, Provider: "sandbox",
+			AmountMicro: plan.PriceMicro, PayAmountCNYCent: 7200, Currency: "CNY",
+		})
+	}
+
+	// The refund of the first order is still with the gateway when the user renews.
+	first := buy(51, "ORD-MG-R1")
+	bought, err := store.GetActiveSubscription(ctx, 51, nil)
+	require.NoError(t, err)
+	_, _, err = store.BeginRefund(ctx, refundStart{OrderNo: first.OrderNo, RefundNo: "RF-R1", Reason: "test"})
+	require.NoError(t, err)
+	buy(51, "ORD-MG-R2")
+	_, done, err := store.CompleteRefund(ctx, "RF-R1", "")
+	require.NoError(t, err)
+	require.True(t, done)
+	sub, err := store.GetActiveSubscription(ctx, 51, nil)
+	require.NoError(t, err)
+	require.NotNil(t, sub, "the renewal keeps the days it paid for")
+	require.WithinDuration(t, bought.ExpiresAt, sub.ExpiresAt, time.Second, "the refunded order's days are gone")
+	require.EqualValues(t, 6_000_000, sub.PeriodQuotaMicro, "and so is its period quota")
+	require.EqualValues(t, 10_000_000, sub.PaidMicro)
+
+	// Most of what both orders bought is used up: taking back one order's days leaves none.
+	first = buy(52, "ORD-MG-R3")
+	buy(52, "ORD-MG-R4")
+	_, err = store.db.ExecContext(ctx, store.rebind(`
+		UPDATE commercial_user_subscriptions SET started_at = ?, expires_at = ? WHERE id = ?`),
+		time.Now().UTC().AddDate(0, 0, -50), time.Now().UTC().AddDate(0, 0, 10), *first.SubscriptionID)
+	require.NoError(t, err)
+	_, _, err = store.BeginRefund(ctx, refundStart{OrderNo: first.OrderNo, RefundNo: "RF-R3", Reason: "test", Offline: true})
+	require.NoError(t, err)
+	gone, err := store.GetActiveSubscription(ctx, 52, nil)
 	require.NoError(t, err)
 	require.Nil(t, gone)
 }

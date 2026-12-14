@@ -10,7 +10,7 @@
 //   已退款和部分退款的订单也算已付（支付宝部分退款后还会再发 TRADE_SUCCESS 通知），不能再次入账。
 //   过期和取消只表示不再发起新支付：渠道确认已付的过期或已取消订单照常入账；套餐已被删除时改为把实付金额充进钱包。
 //   核销事务内查询套餐必须用 getPlanQuery(ctx, tx, …)，不能走 s.db，否则 SQLite 单连接会死锁。
-//   套餐订单经 fulfillPlanOrderTx 开通或续费，订阅 id 写进 subscription_id，全额退款据此结束订阅；
+//   套餐订单经 fulfillPlanOrderTx 开通或续费，订阅 id 写进 subscription_id，全额退款据此收回该订单买的那一段（store_refunds.go）；
 //   付款后才发现持有其他套餐时金额转入钱包（topup 账变），不写 subscription_id，退款时从钱包扣回。
 //   返佣在两条入账路径都锁住付款人钱包行之后发放；PostgreSQL/MySQL 上事务用 READ COMMITTED，返佣上限才能看到并发核销。
 
@@ -281,8 +281,8 @@ func (s *Store) CompleteOrderPaid(ctx context.Context, orderNo, providerTradeNo 
 		if err != nil {
 			return nil, false, err
 		}
-		// A full refund of the order ends the subscription it started or renewed. A payment that went to the
-		// wallet instead (another plan is active) records none, so its refund takes the credits back.
+		// A full refund of the order takes back what it bought of the subscription it started or renewed. A payment
+		// that went to the wallet instead (another plan is active) records none, so its refund takes the credits back.
 		if sub != nil {
 			if _, err := tx.ExecContext(ctx, s.rebind(`UPDATE commercial_orders SET subscription_id = ? WHERE order_no = ?`), sub.ID, orderNo); err != nil {
 				return nil, false, err
