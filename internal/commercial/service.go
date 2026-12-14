@@ -1,14 +1,18 @@
-// 职责: 定义商业化 Service 的依赖、构造函数与通用错误；各领域业务分布在 service_*.go。
+// 职责: 定义商业化 Service 的依赖、构造函数与通用错误，以及停机时等后台任务（订单任务、估算扣费定时器）跑完再关库；各领域业务分布在 service_*.go。
 // 关联文件:
 //   internal/commercial/store.go
 //   internal/commercial/reservation.go
 //   internal/commercial/ratelimit.go
 //   internal/commercial/secretbox.go
 //   internal/commercial/fx_module.go
+// 注意事项:
+//   商业库在 provideCommercialStore 里注册 OnStop 关闭；background.stop 由之后的 fx.Invoke 注册，按 fx 逆序先执行，
+//   所以后台任务不会碰到已关闭的库。停机时没到期的估算留给下次启动的对账任务补扣。
 
 package commercial
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"sync"
@@ -45,6 +49,45 @@ type Service struct {
 
 	pricing pricingState  // billing: route prices and the system currency (pricing.go)
 	acct    accountsState // accounts work stream: background mail, session revocation cache
+
+	background drain // order jobs and estimate timers, which must end before the database closes
+}
+
+// drain lets background work start until stop, then waits, within stop's context, for the work running to end.
+type drain struct {
+	mu      sync.Mutex
+	stopped bool
+	running sync.WaitGroup
+}
+
+// enter reports whether work may start; when it may, leave must follow once it ends.
+func (d *drain) enter() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.stopped {
+		return false
+	}
+	d.running.Add(1)
+	return true
+}
+
+func (d *drain) leave() { d.running.Done() }
+
+// stop is an fx OnStop hook.
+func (d *drain) stop(ctx context.Context) error {
+	d.mu.Lock()
+	d.stopped = true
+	d.mu.Unlock()
+	done := make(chan struct{})
+	go func() {
+		d.running.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
+	return nil
 }
 
 func NewService(

@@ -50,6 +50,10 @@ func registerOrderJobs(lc fx.Lifecycle, sched *scheduler.Scheduler, svc *Service
 				return // the previous pass is still running
 			}
 			defer running.Unlock()
+			if !svc.background.enter() {
+				return // shutting down: the scheduler stops after the database closes
+			}
+			defer svc.background.leave()
 			svc.runOrderJobs(ctx)
 		})
 	}})

@@ -66,7 +66,12 @@ func (s *Service) estimateUnsettled(c *gin.Context, state *inflightBillingState)
 		return
 	}
 	if inserted {
-		time.AfterFunc(grace, func() { s.chargeDueEstimate(context.Background(), id) })
+		time.AfterFunc(grace, func() {
+			if s.background.enter() { // after shutdown began, the reconcile job charges it on the next start
+				defer s.background.leave()
+				s.chargeDueEstimate(context.Background(), id)
+			}
+		})
 	}
 }
 

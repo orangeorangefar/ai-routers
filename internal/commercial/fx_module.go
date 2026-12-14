@@ -140,6 +140,7 @@ var Module = fx.Module("commercial",
 	fx.Invoke(func(lc fx.Lifecycle, svc *Service) {
 		r := newReconciler(svc)
 		lc.Append(fx.Hook{OnStart: r.start, OnStop: r.stop})
+		lc.Append(fx.Hook{OnStop: svc.background.stop}) // after the store's, so it runs before the database closes
 	}),
 
 	// payments

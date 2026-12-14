@@ -1,5 +1,6 @@
 // 职责: 测试估算结算：成功结束却没有用量的请求记待扣估算并在宽限期后扣费，等待期间估算额计入准入占用；
-//   宽限期内到达的 usage 作废估算，之后到达的按差额多退少补且只调一次，套餐支付的部分退回套餐。
+//   宽限期内到达的 usage 作废估算，之后到达的按差额多退少补且只调一次，套餐支付的部分退回套餐；停机开始后定时器不再扣费、
+//   留给对账，停机等后台任务跑完。
 // 关联文件:
 //   internal/commercial/billing_estimate.go
 //   internal/commercial/store_charges.go
@@ -246,4 +247,43 @@ func TestEstimate_TimerChargesAfterGrace(t *testing.T) {
 	require.Equal(t, http.StatusOK, serveChat(svc, 78, 708, http.StatusOK, 400, nil))
 	require.Eventually(t, func() bool { return walletBalance(t, store, 78) == 100_000-estimateRetail }, 5*time.Second, 10*time.Millisecond)
 	require.Equal(t, chargeStatusCharged, chargeByKey(t, store, "req:708").Status)
+}
+
+func TestEstimate_TimerLeavesTheChargeToReconcileOnceShutdownBegins(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	svc, store := newEstimateService(t, 50*time.Millisecond)
+	fund(t, store, 79, 100_000)
+	require.Equal(t, http.StatusOK, serveChat(svc, 79, 709, http.StatusOK, 400, nil))
+	require.NoError(t, svc.background.stop(context.Background()))
+	time.Sleep(150 * time.Millisecond) // past the grace
+	require.EqualValues(t, 100_000, walletBalance(t, store, 79), "no charge once the database may be closing")
+	require.Equal(t, chargeStatusPending, chargeByKey(t, store, "req:709").Status, "pending for the reconcile job")
+}
+
+func TestDrain_WaitsForRunningWorkThenStartsNone(t *testing.T) {
+	var d drain
+	require.True(t, d.enter())
+	stopped := make(chan struct{})
+	go func() {
+		_ = d.stop(context.Background())
+		close(stopped)
+	}()
+	select {
+	case <-stopped:
+		t.Fatal("stopped while work was running")
+	case <-time.After(20 * time.Millisecond):
+	}
+	d.leave()
+	select {
+	case <-stopped:
+	case <-time.After(5 * time.Second):
+		t.Fatal("stop kept waiting after the work ended")
+	}
+	require.False(t, d.enter())
+
+	var busy drain
+	require.True(t, busy.enter())
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer cancel()
+	require.NoError(t, busy.stop(ctx), "gives up waiting when the stop timeout ends")
 }
