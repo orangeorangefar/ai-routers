@@ -8,11 +8,13 @@
 // 遵循的 Rules:
 //   .agents/rules/database-indexes.md
 // 注意事项:
-//   收入只算现金：钱包实付的用量（结算与仍有效的按次/估算扣费）加套餐销售；套餐额度支付的用量不再按零售价计入收入。
+//   收入 = 钱包实付的用量（结算与仍有效的按次/估算扣费）加套餐销售；套餐额度支付的用量不再按零售价计入收入。
+//   钱包不区分充值和赠送的额度，所以发放的赠送额度（欢迎金、兑换码、邀请返佣减冲回、管理员加款）在发放当天记为费用 bonus，从毛利里扣除；
+//   兑换码一律按赠送计，线下售卖兑换码的收入不在看板里。按模型的毛利不分摊赠送。
 //   套餐销售 = 购买与续费的实付（记在购买当天）减退款：按比例退回钱包的和开通了套餐的订单经渠道退的（wallet_deducted_micro = 0），都记在退款当天。
 //   退回钱包额度的订单退款（充值，以及付款时转入钱包的套餐订单）不是收入，单列 topup_refunds；注销放弃的余额单列 forfeited，也不是收入。
 //   失败的退款已经撤销，不计；已付订单数和金额按付款时间计，之后退款的订单仍算。
-//   毛利 = 收入 - 已知上游成本；兜底价、无用量的按次扣费与估算的上游成本未知，单独计数。
+//   毛利 = 收入 - 已知上游成本 - 赠送；兜底价、无用量的按次扣费与估算的上游成本未知，单独计数。
 //   按日分桶在 Go 里算出各天零点的 UTC 时刻，SQL 只做时刻比较（二分 CASE），不用方言日期函数，也不依赖数据库会话时区。
 
 package commercial
@@ -110,6 +112,10 @@ var standingCharge = fmt.Sprintf(`c.status = %s AND (c.kind = %s OR c.usage_log_
 var chargeCostUnknown = fmt.Sprintf(`(c.kind = %s OR c.request_id = 0 OR NOT EXISTS (
 	SELECT 1 FROM commercial_usage_settlements s WHERE s.request_id = c.request_id))`, lit(chargeKindEstimate))
 
+// bonusLedgerTypes lists the ledger entries that grant free credit, for SQL; of admin adjustments only credits count.
+var bonusLedgerTypes = strings.Join([]string{lit(LedgerTypeWelcomeBonus), lit(LedgerTypeRedeem), lit(LedgerTypeInviteRebate),
+	lit(LedgerTypeRebateReversal), lit(LedgerTypeAdminAdjust)}, ", ")
+
 // GetProfitOverview reports the days of r.
 func (s *Store) GetProfitOverview(ctx context.Context, r reportRange) (*ProfitOverview, error) {
 	ov := &ProfitOverview{
@@ -164,11 +170,16 @@ func (s *Store) GetProfitOverview(ctx context.Context, r reportRange) (*ProfitOv
 				f.EstimatedRetailMicro += v[6]
 			}},
 		{"commercial_ledger_entries", "created_at",
-			fmt.Sprintf(`entry_type IN (%s, %s, %s)`, lit(LedgerTypePlanPurchase), lit(LedgerTypePlanRefund), lit(LedgerTypeAccountClosure)),
+			fmt.Sprintf(`entry_type IN (%s, %s, %s, %s)`, lit(LedgerTypePlanPurchase), lit(LedgerTypePlanRefund), lit(LedgerTypeAccountClosure), bonusLedgerTypes),
 			fmt.Sprintf(`COALESCE(SUM(CASE WHEN entry_type = %s THEN retail_charge_micro WHEN entry_type = %s THEN -delta_micro ELSE 0 END), 0),
-				COALESCE(SUM(CASE WHEN entry_type = %s THEN -delta_micro ELSE 0 END), 0)`,
-				lit(LedgerTypePlanPurchase), lit(LedgerTypePlanRefund), lit(LedgerTypeAccountClosure)),
-			func(f *ReportFigures, v []int64) { f.PlanSalesMicro += v[0]; f.ForfeitedMicro += v[1] }},
+				COALESCE(SUM(CASE WHEN entry_type = %s THEN -delta_micro ELSE 0 END), 0),
+				COALESCE(SUM(CASE WHEN entry_type IN (%s) AND (entry_type <> %s OR delta_micro > 0) THEN delta_micro ELSE 0 END), 0)`,
+				lit(LedgerTypePlanPurchase), lit(LedgerTypePlanRefund), lit(LedgerTypeAccountClosure), bonusLedgerTypes, lit(LedgerTypeAdminAdjust)),
+			func(f *ReportFigures, v []int64) {
+				f.PlanSalesMicro += v[0]
+				f.ForfeitedMicro += v[1]
+				f.BonusMicro += v[2]
+			}},
 		// A refund of an order that started a plan deducted no wallet: it takes back plan sales. The rest gave back
 		// credits bought, which were never revenue.
 		{"commercial_refunds", "created_at", fmt.Sprintf(`status <> %s`, lit(RefundStatusFailed)),

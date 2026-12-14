@@ -191,8 +191,8 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 ### 收入与毛利
 - 后台看板 `GET /admin/commercial/manage/overview?from=YYYY-MM-DD&to=YYYY-MM-DD` 按 `quota_timezone` 划分日期。收入 = 钱包余额支付的用量（含按次和估算扣费）+ 套餐销售额（购买和续费的实付记在购买当天；按天退到钱包的金额和开通了套餐的订单经渠道退的款记在退款当天，所以单日套餐销售额可能为负）。用套餐额度支付的用量不再计入收入；充值到账时不计收入，花掉时才计。
 - 充值订单（以及付款时转入钱包的套餐订单）的退款和注销时放弃的余额都不是收入，看板分别列为 `topup_refunds_micro` 和 `forfeited_micro`；失败的退款不计。已付订单数和金额（`paid_orders`、`topup_micro`）按付款时间统计，之后退款的订单仍计入。
-- 毛利 = 收入 − 已知上游成本。按兜底价收费、没有用量的按次扣费和估算扣费的上游成本未知，单独计数。
-- 明细导出：`GET /admin/commercial/manage/reports/export?from=...&to=...`（CSV），逐笔列出用量、套餐销售、订单退款和注销放弃的余额，末尾两列是 `topup_refund_usd` 和 `forfeited_usd`；各列求和与看板一致。
+- 毛利 = 收入 − 已知上游成本 − 赠送（`bonus_micro`）。钱包不区分充值和赠送的额度，花掉的赠送额度也算进收入，所以发放的赠送额度（欢迎金、兑换码、邀请返佣减冲回、管理员加款）在发放当天记为费用；兑换码一律按赠送计，线下售卖兑换码的收入不在看板里。按模型的毛利不分摊赠送。按兜底价收费、没有用量的按次扣费和估算扣费的上游成本未知，单独计数。
+- 明细导出：`GET /admin/commercial/manage/reports/export?from=...&to=...`（CSV），逐笔列出用量、套餐销售、订单退款、注销放弃的余额和发放的赠送额度，末尾三列是 `topup_refund_usd`、`forfeited_usd` 和 `bonus_usd`；各列求和与看板一致。
 
 ### 套餐
 - 套餐按天计期：有效期 `period_days` 天（旧字段名 `duration_days`），周期额度 `period_quota_micro`（旧字段名 `monthly_quota_micro`），日额度 `daily_quota_micro` 在 `quota_timezone` 的零点重置，可用 `allowed_models` 限定模型。
@@ -215,8 +215,8 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 ### Revenue and gross profit
 - The console overview `GET /admin/commercial/manage/overview?from=YYYY-MM-DD&to=YYYY-MM-DD` counts days in `quota_timezone`. Revenue = usage paid from wallet balances (per-call and estimated charges included) + plan sales (what purchases and renewals paid, on the purchase day, less refunds on the day refunded: days left refunded to the wallet, and provider refunds of orders that started a plan; a day's plan sales can be negative). Usage paid from plan quota no longer counts as revenue, and a top-up counts only when it is spent.
 - Refunds of top-up orders (and of plan orders that were paid into the wallet) and balances forfeited on account deletion are not revenue; the overview lists them as `topup_refunds_micro` and `forfeited_micro`. Failed refunds count for nothing. Paid orders (`paid_orders`, `topup_micro`) count by payment time, orders refunded since included.
-- Gross profit = revenue − known upstream cost. Charges at the fallback rate, per-call charges without usage and estimated charges have unknown upstream cost and are counted separately.
-- Detail export: `GET /admin/commercial/manage/reports/export?from=...&to=...` (CSV), one row per usage charge, plan sale, order refund and forfeited balance, with `topup_refund_usd` and `forfeited_usd` as the last two columns; its column totals match the overview.
+- Gross profit = revenue − known upstream cost − free credit (`bonus_micro`). A wallet does not tell paid credit from free credit, and spending free credit counts as revenue, so the free credit granted (welcome bonus, redeem codes, invite rebates less reversals, admin credits) is an expense of the day granted; redeem codes all count as free, and money taken for codes sold elsewhere is not in the overview. Per-model profit does not share out free credit. Charges at the fallback rate, per-call charges without usage and estimated charges have unknown upstream cost and are counted separately.
+- Detail export: `GET /admin/commercial/manage/reports/export?from=...&to=...` (CSV), one row per usage charge, plan sale, order refund, forfeited balance and free credit granted, with `topup_refund_usd`, `forfeited_usd` and `bonus_usd` as the last three columns; its column totals match the overview.
 
 ### Plans
 - Plans run for a number of days: `period_days` (formerly `duration_days`), with a period quota `period_quota_micro` (formerly `monthly_quota_micro`), a daily quota `daily_quota_micro` reset at midnight in `quota_timezone`, and optionally `allowed_models`.

@@ -1,4 +1,4 @@
-// 职责: 测试毛利报表：收入只算钱包实付与套餐销售，已知与未知上游成本分列，按 quota_timezone 分日，
+// 职责: 测试毛利报表：收入只算钱包实付与套餐销售，发放的赠送额度从毛利扣除，已知与未知上游成本分列，按 quota_timezone 分日，
 //   套餐订单退款在退款当天冲减套餐销售、充值退款与注销放弃的余额单列不计收入，以及逐笔明细 CSV 流式导出。
 // 关联文件:
 //   internal/commercial/store_reports.go
@@ -108,6 +108,32 @@ func TestProfitOverview_RevenueIsWhatWalletsPaidPlusPlansSold(t *testing.T) {
 		ModelID: "m", Requests: 3, UpstreamCostMicro: 900_000, WalletRevenueMicro: 490_000, ProfitMicro: 490_000 - 900_000,
 		UsageRetailMicro: 1_290_000, PlanQuotaUsedMicro: 800_000, UnknownCostRequests: 1, RetailChargeMicro: 490_000,
 	}, m)
+}
+
+func TestProfitOverview_FreeCreditIsAnExpense(t *testing.T) {
+	ctx := t.Context()
+	store := newTestStore(t)
+	credit := func(entryType string, micro int64) {
+		_, err := store.AdjustWallet(ctx, 1, micro, entryType, "bonus", "test", false, micro > 0)
+		require.NoError(t, err)
+	}
+	credit(LedgerTypeWelcomeBonus, 1_000_000)
+	credit(LedgerTypeRedeem, 300_000)
+	credit(LedgerTypeInviteRebate, 200_000)
+	credit(LedgerTypeRebateReversal, -50_000)
+	credit(LedgerTypeAdminAdjust, 500_000)
+	credit(LedgerTypeAdminAdjust, -200_000) // a debit takes no free credit back
+	fund(t, store, 1, 2_000_000)            // paid credit
+	settle(t, store, 1, 1, "m", 300_000, 400_000, 0)
+
+	ov, err := store.GetProfitOverview(ctx, lastDays(t, 1))
+	require.NoError(t, err)
+	got := ov.Totals
+	require.Equal(t, int64(400_000), got.RevenueMicro, "the wallet paid, whatever credit it held")
+	require.Equal(t, int64(1_000_000+300_000+200_000-50_000+500_000), got.BonusMicro)
+	require.Equal(t, got.RevenueMicro-got.UpstreamCostMicro-got.BonusMicro, got.ProfitMicro)
+	require.Equal(t, got, ov.DailySeries[0].ReportFigures)
+	require.Equal(t, got.ProfitMicro, ov.GrossProfitMicro)
 }
 
 func TestProfitOverview_SplitsDaysAtQuotaTimezoneMidnight(t *testing.T) {
@@ -308,6 +334,8 @@ func TestAdminReportExport_StreamsEveryMoneyEventOfTheRange(t *testing.T) {
 	chargeUnsettled(t, store, settled+2, settled+3)
 	_, _, _, err = store.CancelSubscription(ctx, 1, true)
 	require.NoError(t, err)
+	_, err = store.AdjustWallet(ctx, 2, 700_000, LedgerTypeWelcomeBonus, "welcome", "", false, true)
+	require.NoError(t, err)
 
 	w := serveJSON(ownerRouter(NewService(DefaultConfig(), store, nil, nil, nil, nil, nil, "")), http.MethodGet,
 		"/admin/commercial/manage/reports/export", "")
@@ -322,7 +350,7 @@ func TestAdminReportExport_StreamsEveryMoneyEventOfTheRange(t *testing.T) {
 
 	types := map[string]int{}
 	byRef := map[string][]string{}
-	var revenue, upstream int64
+	var revenue, upstream, bonus int64
 	for _, row := range records[1:] {
 		types[row[2]]++
 		byRef[row[12]] = row
@@ -330,8 +358,9 @@ func TestAdminReportExport_StreamsEveryMoneyEventOfTheRange(t *testing.T) {
 		if row[11] != "" {
 			upstream += micro(t, row[11])
 		}
+		bonus += micro(t, row[15])
 	}
-	require.Equal(t, map[string]int{"usage": settled, "per_call": 1, "estimate": 1, "plan_purchase": 1, "plan_refund": 1}, types)
+	require.Equal(t, map[string]int{"usage": settled, "per_call": 1, "estimate": 1, "plan_purchase": 1, "plan_refund": 1, "welcome_bonus": 1}, types)
 	require.NotContains(t, byRef, "usage:1", "rows before the range stay out")
 
 	// The rows add up to the report.
@@ -339,6 +368,8 @@ func TestAdminReportExport_StreamsEveryMoneyEventOfTheRange(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, ov.Totals.RevenueMicro, revenue)
 	require.Equal(t, ov.Totals.UpstreamCostMicro, upstream)
+	require.Equal(t, ov.Totals.BonusMicro, bonus)
+	require.Equal(t, int64(700_000), bonus)
 
 	fallback := byRef[fmt.Sprintf("usage:%d", settled+1)]
 	require.Equal(t, `'=HYPERLINK("http://x")`, fallback[4], "a formula stays text")

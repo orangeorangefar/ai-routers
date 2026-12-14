@@ -1,10 +1,10 @@
-// 职责: 按日期范围分批读出毛利报表的逐笔明细（用量结算、仍有效的按次与估算扣费、套餐销售与退款、订单退款、注销放弃的余额），供 CSV 流式导出。
+// 职责: 按日期范围分批读出毛利报表的逐笔明细（用量结算、仍有效的按次与估算扣费、套餐销售与退款、订单退款、注销放弃的余额、发放的赠送额度），供 CSV 流式导出。
 // 关联文件:
 //   internal/commercial/store_reports.go
 //   internal/commercial/handlers_reports.go
 // 注意事项:
 //   每批按 id 键集分页，读完一批、关闭结果集后才交给调用方写响应：SQLite 只有一个连接，边读边写会在慢客户端上一直占着它。
-//   各行的收入、上游成本、充值退款与放弃余额列求和与看板 totals 一致；上游成本未知时导出为空，不是 0。
+//   各行的收入、上游成本、充值退款、放弃余额与赠送列求和与看板 totals 一致；上游成本未知时导出为空，不是 0。
 //   新列只加在末尾，已有列的位置不变。
 
 package commercial
@@ -22,16 +22,16 @@ const exportBatch = 500
 
 // exportHeader names the columns of exportRow.csv; amounts are USD.
 var exportHeader = []string{"time", "day", "type", "user_id", "model", "request_id", "usage_retail_usd", "plan_paid_usd",
-	"wallet_paid_usd", "plan_sales_usd", "revenue_usd", "upstream_cost_usd", "ref", "topup_refund_usd", "forfeited_usd"}
+	"wallet_paid_usd", "plan_sales_usd", "revenue_usd", "upstream_cost_usd", "ref", "topup_refund_usd", "forfeited_usd", "bonus_usd"}
 
-// exportRow is one money event of a report: usage settled or charged, a plan sold or refunded, an order refunded, or
-// a balance forfeited.
+// exportRow is one money event of a report: usage settled or charged, a plan sold or refunded, an order refunded, a
+// balance forfeited, or free credit granted.
 type exportRow struct {
 	at                                           time.Time
 	kind, model, ref                             string
 	userID, requestID                            int64
 	usageRetail, planPaid, walletPaid, planSales int64
-	topupRefund, forfeited                       int64
+	topupRefund, forfeited, bonus                int64
 	upstream                                     sql.NullInt64 // not valid when unknown
 }
 
@@ -46,7 +46,7 @@ func (e exportRow) csv(zone *time.Location) []string {
 	}
 	return []string{at.Format(time.RFC3339), at.Format(time.DateOnly), e.kind, strconv.FormatInt(e.userID, 10),
 		csvText(e.model), requestID, usd(e.usageRetail), usd(e.planPaid), usd(e.walletPaid), usd(e.planSales),
-		usd(e.walletPaid + e.planSales), upstream, csvText(e.ref), usd(e.topupRefund), usd(e.forfeited)}
+		usd(e.walletPaid + e.planSales), upstream, csvText(e.ref), usd(e.topupRefund), usd(e.forfeited), usd(e.bonus)}
 }
 
 // usd formats micro-USD as an exact decimal number of dollars.
@@ -90,8 +90,8 @@ var exportSources = []exportSource{
 			e.upstream.Valid = unknown == 0
 			return e, err
 		}},
-	{"commercial_ledger_entries t", fmt.Sprintf(`t.entry_type IN (%s, %s, %s) AND `,
-		lit(LedgerTypePlanPurchase), lit(LedgerTypePlanRefund), lit(LedgerTypeAccountClosure)),
+	{"commercial_ledger_entries t", fmt.Sprintf(`t.entry_type IN (%s, %s, %s, %s) AND (t.entry_type <> %s OR t.delta_micro > 0) AND `,
+		lit(LedgerTypePlanPurchase), lit(LedgerTypePlanRefund), lit(LedgerTypeAccountClosure), bonusLedgerTypes, lit(LedgerTypeAdminAdjust)),
 		`t.created_at, t.user_id, t.entry_type, t.retail_charge_micro, t.delta_micro, t.ref_id`,
 		func(rows *sql.Rows, id *int64) (exportRow, error) {
 			e := exportRow{upstream: sql.NullInt64{Valid: true}}
@@ -104,6 +104,8 @@ var exportSources = []exportSource{
 				e.planSales = -delta
 			case LedgerTypeAccountClosure:
 				e.forfeited = -delta
+			default:
+				e.bonus = delta
 			}
 			return e, err
 		}},

@@ -374,16 +374,18 @@ type PublicModelPricing struct {
 	ModalitiesOutput []string `json:"modalities_output"`
 }
 
-// ReportFigures are the summable figures of a profit report, for one day or a whole range. Revenue is cash: usage
-// paid from wallets, and plans when sold; usage a plan's quota covers is not revenue again. Refunds of credits and
-// balances forfeited on account deletion are no revenue either way: they are listed on their own.
+// ReportFigures are the summable figures of a profit report, for one day or a whole range. Revenue is usage paid
+// from wallets, and plans when sold; usage a plan's quota covers is not revenue again. A wallet does not tell paid
+// credit from free credit, so the free credit granted (welcome bonus, redeem codes, invite rebates, admin credits)
+// is an expense of the day granted. Refunds of credits and balances forfeited on account deletion are no revenue
+// either way: they are listed on their own.
 type ReportFigures struct {
 	Requests               int64 `json:"requests"`
 	WalletRevenueMicro     int64 `json:"wallet_revenue_micro"`      // usage paid from wallets
 	PlanSalesMicro         int64 `json:"plan_sales_micro"`          // plan purchases and renewals, less plan refunds on the day refunded
 	RevenueMicro           int64 `json:"revenue_micro"`             // wallet revenue + plan sales
 	UpstreamCostMicro      int64 `json:"upstream_cost_micro"`       // upstream cost known
-	ProfitMicro            int64 `json:"profit_micro"`              // revenue - upstream cost known
+	ProfitMicro            int64 `json:"profit_micro"`              // revenue - upstream cost known - bonus credit granted
 	UsageRetailMicro       int64 `json:"usage_retail_micro"`        // all usage at retail prices, whoever paid: not revenue
 	PlanQuotaUsedMicro     int64 `json:"plan_quota_used_micro"`     // usage plans paid for
 	UnknownCostRequests    int64 `json:"unknown_cost_requests"`     // charged without a known upstream cost: fallback rate, per call without usage, estimates
@@ -395,6 +397,7 @@ type ReportFigures struct {
 	TopupRefundsMicro      int64 `json:"topup_refunds_micro"` // credits refunded (top-ups, plan orders paid into the wallet), unless the refund failed
 	ForfeitedMicro         int64 `json:"forfeited_micro"`     // balances given up when accounts were deleted
 	RebatesMicro           int64 `json:"rebates_micro"`
+	BonusMicro             int64 `json:"bonus_micro"` // free credit granted: welcome bonus, redeem codes, invite rebates less reversals, admin credits
 }
 
 func (f *ReportFigures) add(o ReportFigures) {
@@ -413,12 +416,13 @@ func (f *ReportFigures) add(o ReportFigures) {
 	f.TopupRefundsMicro += o.TopupRefundsMicro
 	f.ForfeitedMicro += o.ForfeitedMicro
 	f.RebatesMicro += o.RebatesMicro
+	f.BonusMicro += o.BonusMicro
 	f.derive()
 }
 
 func (f *ReportFigures) derive() {
 	f.RevenueMicro = f.WalletRevenueMicro + f.PlanSalesMicro
-	f.ProfitMicro = f.RevenueMicro - f.UpstreamCostMicro
+	f.ProfitMicro = f.RevenueMicro - f.UpstreamCostMicro - f.BonusMicro
 }
 
 // DailyProfitPoint is one quota-time-zone day in the commercial admin profit chart.
