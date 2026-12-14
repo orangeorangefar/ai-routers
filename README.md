@@ -69,7 +69,7 @@ docker compose -f docker-compose.prod.yml up -d
 
 ```bash
 GOTOOLCHAIN=auto go test -v -race ./internal/commercial/... ./internal/server/static/... ./conf/...
-cd frontend && node --test src/config/nav-items.test.mjs && pnpm exec tsc --noEmit -p tsconfig.app.json --ignoreDeprecations 6.0 && pnpm exec tsc --noEmit -p tsconfig.node.json && pnpm lint && pnpm vite build
+cd frontend && node --test src/config/nav-items.test.mjs && pnpm exec tsc --noEmit -p tsconfig.app.json && pnpm exec tsc --noEmit -p tsconfig.node.json && pnpm lint && pnpm vite build
 ```
 
 ---

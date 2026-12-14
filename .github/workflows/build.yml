@@ -126,12 +126,10 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       # tsconfig.json only references the two projects, so check each one.
-      # tsconfig.app.json still sets baseUrl, which TypeScript 6 rejects as
-      # deprecated before checking anything; drop --ignoreDeprecations with it.
       - name: Type-check
         working-directory: frontend
         run: |
-          pnpm exec tsc --noEmit -p tsconfig.app.json --ignoreDeprecations 6.0
+          pnpm exec tsc --noEmit -p tsconfig.app.json
           pnpm exec tsc --noEmit -p tsconfig.node.json
 
       - name: Lint
