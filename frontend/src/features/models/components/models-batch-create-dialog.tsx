@@ -16,7 +16,7 @@ import { useDevelopersData } from '../data/providers';
 import { isSuggestedModel, withMiniMaxFlash } from '../data/model-suggestions';
 import { type Provider, type ProviderModel, resolveVision } from '../data/providers.schema';
 import { deriveReasoningEfforts } from '../data/reasoning-efforts';
-import { CreateModelInput, ModelCard, ModelType, modelTypeSchema } from '../data/schema';
+import { CreateModelRawInput, ModelCard, ModelType, modelTypeSchema } from '../data/schema';
 
 interface ModelRow {
   id: string;
@@ -78,17 +78,12 @@ export function ModelsBatchCreateDialog() {
   }, []);
 
   const iconOptions = useMemo(() => {
-    return (
-      Object.entries(toc)
-        // @ts-ignore
-        .filter(([_, value]) => value.group == 'provider' || value.group == 'model')
-        .map(([_, value]) => ({
-          // @ts-ignore
-          value: value.id,
-          // @ts-ignore
-          label: value.id,
-        }))
-    );
+    return Object.entries(toc)
+      .filter(([_, value]) => value.group == 'provider' || value.group == 'model')
+      .map(([_, value]) => ({
+        value: value.id,
+        label: value.id,
+      }));
   }, []);
 
   useEffect(() => {
@@ -271,7 +266,7 @@ export function ModelsBatchCreateDialog() {
       return;
     }
 
-    const inputs: CreateModelInput[] = validRows.map((row) => ({
+    const inputs: CreateModelRawInput[] = validRows.map((row) => ({
       developer: row.developer,
       modelID: row.modelId,
       type: row.type,

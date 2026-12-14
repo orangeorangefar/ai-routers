@@ -131,7 +131,7 @@ export const modelAssociationSchema = z.object({
 });
 export type ModelAssociation = z.infer<typeof modelAssociationSchema>;
 
-export function normalizeModelRoutingPolicyValue(value?: string | null): string {
+export function normalizeModelRoutingPolicyValue<T extends string>(value?: T | null): T | 'default' {
   if (!value || value === 'system_default') {
     return 'default';
   }
@@ -182,6 +182,8 @@ export const createModelInputSchema = z.object({
   remark: z.string().optional(),
 });
 export type CreateModelInput = z.infer<typeof createModelInputSchema>;
+// Bulk create sends its rows without parsing them, so they only need the shape the schema accepts.
+export type CreateModelRawInput = z.input<typeof createModelInputSchema>;
 
 export const updateModelInputSchema = z.object({
   developer: z.string().min(1, 'Developer is required').optional(),

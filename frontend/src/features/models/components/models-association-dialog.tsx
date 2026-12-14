@@ -860,7 +860,7 @@ export function ModelsAssociationDialog() {
         } else {
           setConnections([]);
         }
-      } catch (error) {
+      } catch {
         if (!cancelled) {
           toast.error(t('common.errors.loadFailed'));
           setConnections([]);

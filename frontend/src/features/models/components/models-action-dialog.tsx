@@ -99,17 +99,12 @@ export function ModelsActionDialog() {
   }, [selectedProviderModels]);
 
   const iconOptions = useMemo(() => {
-    return (
-      Object.entries(toc)
-        // @ts-ignore
-        .filter(([_, value]) => value.group == 'provider' || value.group == 'model')
-        .map(([_, value]) => ({
-          // @ts-ignore
-          value: value.id,
-          // @ts-ignore
-          label: value.id,
-        }))
-    );
+    return Object.entries(toc)
+      .filter(([_, value]) => value.group == 'provider' || value.group == 'model')
+      .map(([_, value]) => ({
+        value: value.id,
+        label: value.id,
+      }));
   }, []);
 
   const form = useForm<CreateModelInput>({
@@ -313,7 +308,7 @@ export function ModelsActionDialog() {
                   <FormField
                     control={form.control}
                     name='developer'
-                    render={({ field }) => (
+                    render={() => (
                       <FormItem>
                         <FormLabel>{t('models.fields.developer')}</FormLabel>
                         <FormControl>
@@ -336,7 +331,7 @@ export function ModelsActionDialog() {
                   <FormField
                     control={form.control}
                     name='modelID'
-                    render={({ field }) => (
+                    render={() => (
                       <FormItem>
                         <FormLabel>{t('models.fields.modelId')}</FormLabel>
                         <FormControl>
@@ -760,7 +755,6 @@ export function ModelsActionDialog() {
                                     field.value ? new Date(field.value.length === 7 ? `${field.value}-01` : field.value) : undefined
                                   }
                                   onSelect={(date) => field.onChange(date ? format(date, 'yyyy-MM-dd') : undefined)}
-                                  initialFocus
                                 />
                               </PopoverContent>
                             </Popover>
@@ -791,7 +785,6 @@ export function ModelsActionDialog() {
                                   mode='single'
                                   selected={field.value ? new Date(field.value) : undefined}
                                   onSelect={(date) => field.onChange(date ? format(date, 'yyyy-MM-dd') : undefined)}
-                                  initialFocus
                                 />
                               </PopoverContent>
                             </Popover>
@@ -822,7 +815,6 @@ export function ModelsActionDialog() {
                                   mode='single'
                                   selected={field.value ? new Date(field.value) : undefined}
                                   onSelect={(date) => field.onChange(date ? format(date, 'yyyy-MM-dd') : undefined)}
-                                  initialFocus
                                 />
                               </PopoverContent>
                             </Popover>

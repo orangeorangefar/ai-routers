@@ -40,8 +40,7 @@ async function loadProvidersCatalog(filtered: boolean): Promise<ProvidersCatalog
       fetchedAt: result.providersCatalog.fetchedAt,
       filtered: result.providersCatalog.filtered,
     };
-  } catch (error) {
-    console.error('Failed to load providers catalog, falling back to bundled data:', error);
+  } catch {
     return {
       data: fallbackProvidersData,
       source: 'fallback',
