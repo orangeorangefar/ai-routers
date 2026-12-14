@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { getMaxSequentialAnimatedItems, planAnimatedListUpdate } from './animated-list';
+import { getMaxSequentialAnimatedItems, planAnimatedListUpdate, type AnimatedListUpdatePlan } from './animated-list';
 import useInterval from './useInterval';
 
 const MAX_ITEMS = 50;
@@ -44,29 +44,24 @@ export function useAnimatedList<T extends { id: string; createdAt: Date | string
       return;
     }
 
-    if (!animateUpdates) {
-      setDisplayedData(data);
-      queueRef.current = [];
-      prevDataSignatureRef.current = dataSignature;
-      prevDataIdsRef.current = data.map((item) => item.id);
-      return;
-    }
-
     const incomingIds = data.map((item) => item.id);
-    const newDataMap = new Map(data.map((item) => [item.id, item]));
-    const updatePlan = planAnimatedListUpdate(
-      prevDataIdsRef.current,
-      incomingIds,
-      queueRef.current.map((item) => item.id),
-      pageSize,
-      MAX_ANIMATED_ITEMS
-    );
+    // Without animation every update replaces the snapshot.
+    const updatePlan: AnimatedListUpdatePlan = animateUpdates
+      ? planAnimatedListUpdate(
+          prevDataIdsRef.current,
+          incomingIds,
+          queueRef.current.map((item) => item.id),
+          pageSize,
+          MAX_ANIMATED_ITEMS
+        )
+      : { shouldReplace: true, queuedIds: [] };
 
     prevDataIdsRef.current = incomingIds;
     if (updatePlan.shouldReplace) {
       queueRef.current = [];
       setDisplayedData(data);
     } else {
+      const newDataMap = new Map(data.map((item) => [item.id, item]));
       queueRef.current = updatePlan.queuedIds.flatMap((id) => {
         const item = newDataMap.get(id);
         return item ? [item] : [];

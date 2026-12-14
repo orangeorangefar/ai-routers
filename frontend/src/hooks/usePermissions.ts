@@ -16,22 +16,23 @@ export function usePermissions() {
   // Use data from me query if available, otherwise fall back to auth store
   const user = meData || authUser;
   const isOwner = user?.isOwner || false;
+  const projects = user?.projects;
 
   // Get project-level scopes for the selected project
   const projectScopes = useMemo(() => {
-    if (!selectedProjectId || !user?.projects) {
+    if (!selectedProjectId || !projects) {
       return [];
     }
-    const project = user.projects.find((p) => p.projectID === selectedProjectId);
+    const project = projects.find((p) => p.projectID === selectedProjectId);
     return project?.effectiveScopes || project?.scopes || [];
-  }, [selectedProjectId, user?.projects]);
+  }, [selectedProjectId, projects]);
 
   const isProjectOwner = useMemo(() => {
     if (isOwner) return true;
-    if (!selectedProjectId || !user?.projects) return false;
-    const project = user.projects.find((p) => p.projectID === selectedProjectId);
+    if (!selectedProjectId || !projects) return false;
+    const project = projects.find((p) => p.projectID === selectedProjectId);
     return project?.isOwner || false;
-  }, [isOwner, selectedProjectId, user?.projects]);
+  }, [isOwner, selectedProjectId, projects]);
 
   // Check if user has a specific scope at system level only
   const hasSystemScope = useCallback(
