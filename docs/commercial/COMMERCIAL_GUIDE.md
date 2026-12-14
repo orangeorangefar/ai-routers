@@ -16,8 +16,8 @@ The Owner endpoints named here live under `/admin/commercial/manage` and need a 
    - 公开门户 `/portal`：模型价格和接入示例，无需登录。价格与结算同一口径：取渠道里的模型价（没有时用模型库价），换算成美元后乘零售倍率；同一模型有多个渠道时展示最高价。
    - 品牌名、标语、LOGO、客服信息和对外 Base URL 在商业运营后台（`/commercial`）修改，各副本最多 10 秒后生效。
 2. **计费**
-   - 金额一律用整数微美元（`int64`，1 USD = 1,000,000）记账，每次余额变动都在同一事务里写一条流水（`commercial_ledger_entries`）。
-   - 转发上游之前，按价格估算这次请求最多花多少钱并预扣（Redis 原子操作，各副本共享），同时限制每个用户的在途请求数。Redis、运行时设置或系统货币不可用时拒绝请求（503），不放行。
+   - 金额一律用整数微美元（`int64`，1 USD = 1,000,000）记账，每次余额变动都在同一事务里写入流水（`commercial_ledger_entries`）。
+   - 转发上游之前，按价格估算这次请求最多花多少钱并原子预扣（配置了 Redis 时在 Redis 中执行，各副本共享；否则在进程内存中），同时限制每个用户的在途请求数。Redis、运行时设置或系统货币不可用时拒绝请求（503），不放行。
    - 预扣只是估算：单个请求的实际费用仍可能超过预扣，余额会变成负数（告警 `wallet_negative`），之后该用户的请求被拒绝，直到充值。
    - 用量优先扣有效套餐的日额度和周期额度，不够的部分扣钱包余额。图片、音频、视频、审核、搜索等端点按 Owner 配置的按次价格收费。
 3. **支付**
@@ -25,11 +25,12 @@ The Owner endpoints named here live under `/admin/commercial/manage` and need a 
    - 回调验签并核对金额、币种和渠道，同一笔付款只入账一次；回调丢失时后台主动查单补入账。
    - 全额、部分和线下登记的退款，退款结果通知与查询，Stripe 争议告警。
 4. **增长**
-   - 自助注册自动创建用户、个人项目、钱包和邀请码，注册赠金默认 0。注册模式分开放、仅邀请和关闭，可要求邮箱验证码和 Cloudflare Turnstile。
+   - 自助注册自动创建用户、个人项目、钱包和邀请码，注册赠金默认 0。注册模式分开放、仅邀请和关闭，可要求邮箱验证码和 Cloudflare Turnstile（注册页还没有接入这两项，见第八节）。
    - 兑换码批量生成；邀请返佣默认只返被邀请人的第一笔已付订单。
 5. **账户与合规**
    - TOTP 两步验证、会话吊销、找回密码、个人数据导出与注销。
-   - 后台可编辑、按版本保存的服务条款、隐私政策、退款政策和可接受使用政策（中英文），站内公告，ICP 与公安备案信息，关键词审核。
+   - Owner 通过接口编辑、按版本保存的服务条款、隐私政策、退款政策和可接受使用政策（中英文），站内公告，ICP 与公安备案信息，关键词审核。
+   - 以上账户与合规功能，以及退款、按次价格、每日消费上限和 SMTP 设置，目前只提供 HTTP 接口：控制台没有对应页面，登录、注册和「忘记密码」页面也还没有接入两步验证、邮箱验证码和 Turnstile。用法见第五至八节。
 
 English:
 
@@ -37,8 +38,8 @@ English:
    - Public portal `/portal` with model prices and integration examples, no sign-in needed. Prices follow the same rules as billing: the channel's model price (else the model library price), converted to US dollars and multiplied by the sell multiplier; a model served by several channels shows the highest price.
    - Brand names, taglines, logo, support details and public base URLs are edited in the Commercial Admin console (`/commercial`); every replica picks them up within 10 seconds.
 2. **Billing**
-   - Money is kept in integer micro-USD (`int64`, 1 USD = 1,000,000), and every balance change writes a ledger entry (`commercial_ledger_entries`) in the same transaction.
-   - Before a request goes upstream, the highest cost it can reach is estimated from prices and reserved (atomically in Redis, shared by all replicas), and each user's in-flight requests are capped. If Redis, the runtime settings or the system currency are unavailable, requests are refused (503) rather than let through.
+   - Money is kept in integer micro-USD (`int64`, 1 USD = 1,000,000), and every balance change writes ledger entries (`commercial_ledger_entries`) in the same transaction.
+   - Before a request goes upstream, the highest cost it can reach is estimated from prices and reserved atomically (in Redis, shared by all replicas, when Redis is configured; in process memory otherwise), and each user's in-flight requests are capped. If Redis, the runtime settings or the system currency are unavailable, requests are refused (503) rather than let through.
    - A reservation is an estimate: one request can still cost more than it reserved and push the balance below zero (alert `wallet_negative`); the user's later requests are then refused until they top up.
    - Usage is paid from the active plan's daily and period quotas first, then from the wallet. Endpoints such as images, audio, video, moderation and search are charged the per-call prices the Owner sets.
 3. **Payments**
@@ -46,11 +47,12 @@ English:
    - Callbacks are verified and checked against the order's amount, currency and provider, and a payment is credited once; when a callback is lost, the gateway queries the provider and credits the order.
    - Full, partial and offline-recorded refunds, refund notifications and queries, and alerts for Stripe disputes.
 4. **Growth**
-   - Self sign-up creates the user, a personal project, a wallet and an invite code; the sign-up credit is 0 by default. Registration can be open, invite-only or closed, and can require an email code and Cloudflare Turnstile.
+   - Self sign-up creates the user, a personal project, a wallet and an invite code; the sign-up credit is 0 by default. Registration can be open, invite-only or closed, and can require an email code and Cloudflare Turnstile (the sign-up page does not support either yet; see section 8).
    - Redeem codes in batches; invite rebates are paid only for the invitee's first paid order by default.
 5. **Accounts and compliance**
    - TOTP two-factor authentication, session revocation, password reset, personal data export and account deletion.
-   - Terms of service, privacy policy, refund policy and acceptable use policy in Chinese and English, edited in the console and kept by version; site announcements; ICP and public security filing details; keyword moderation.
+   - Terms of service, privacy policy, refund policy and acceptable use policy in Chinese and English, edited by the Owner through the API and kept by version; site announcements; ICP and public security filing details; keyword moderation.
+   - These account and compliance features, and refunds, per-call prices, daily spend caps and SMTP settings, have HTTP endpoints only for now: the console has no pages for them, and the sign-in, sign-up and "forgot password" pages do not support two-factor codes, email codes or Turnstile yet. See sections 5 to 8.
 
 ---
 
@@ -142,8 +144,9 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 ## 五、两步验证与渠道密钥加密 / Two-Factor Authentication and Channel Credential Encryption
 
 ### 两步验证（TOTP）
-- 登录用户可在 `/admin/commercial/mfa` 下开通 TOTP 两步验证（Google Authenticator、1Password 等均可）：开通时需输入当前密码，扫码后提交一次验证码才生效，并一次性返回 10 个恢复码。仅限 SSO 登录的账号不能开通。
+- 登录用户可调用 `/admin/commercial/mfa` 下的接口开通 TOTP 两步验证（Google Authenticator、1Password 等均可）：开通时需输入当前密码，扫码后提交一次验证码才生效，并一次性返回 10 个恢复码。仅限 SSO 登录的账号不能开通。
 - 开通后，密码登录 `POST /admin/auth/signin` 还需提交 `totp_code` 或 `recovery_code`。验证码错误与密码错误一样计入登录失败次数。OIDC 登录和 API Key 不受影响。
+- 控制台登录页目前不能填写两步验证码：开通两步验证的账号在网页登录时会一直收到 401 `mfa_required`，只能通过上面的接口登录。登录页支持之前，不要为需要使用控制台的账号开通，尤其是唯一的 Owner。
 - 用户丢失验证器和恢复码时，由系统 Owner 调用 `DELETE /admin/commercial/manage/mfa/:userId` 为其重置，操作写入审计日志。
 - 唯一的 Owner 自己丢失验证器时：临时设置 `commercial.enabled: false` 并重启（此时登录不校验两步验证），用密码登录后调用上面的重置接口，再改回 `true` 重启。也可以直接删除 `commercial_user_mfa` 表中该用户的行。
 - 关闭商业模块时，登录不校验两步验证，两步验证接口返回 404。
@@ -157,8 +160,9 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 - 不在加密范围内的：渠道设置中的代理密码、覆盖请求头等。系统的备份导出读到的是明文，与之前相同；直接导出数据库（如 `pg_dump`）得到的是密文。
 
 ### Two-factor authentication (TOTP)
-- Signed-in users enroll in TOTP two-factor authentication under `/admin/commercial/mfa` (Google Authenticator, 1Password and similar apps work). Setup asks for the current password, MFA turns on only after one code from the app checks out, and the response returns 10 recovery codes once. Accounts that sign in with SSO only cannot enroll.
+- Signed-in users enroll in TOTP two-factor authentication through the endpoints under `/admin/commercial/mfa` (Google Authenticator, 1Password and similar apps work). Setup asks for the current password, MFA turns on only after one code from the app checks out, and the response returns 10 recovery codes once. Accounts that sign in with SSO only cannot enroll.
 - With MFA on, password sign-in at `POST /admin/auth/signin` also needs `totp_code` or `recovery_code`. A wrong code counts as a failed sign-in, the same as a wrong password. OIDC sign-in and API keys are not affected.
+- The console sign-in page cannot take a two-factor code yet: accounts with MFA on get 401 `mfa_required` there and can sign in through the endpoint above only. Until the page supports it, do not turn MFA on for accounts that use the console, least of all the only Owner.
 - When a user loses both the authenticator and the recovery codes, the System Owner resets their MFA with `DELETE /admin/commercial/manage/mfa/:userId`; the reset is audited.
 - If the only Owner loses their authenticator: set `commercial.enabled: false` and restart (sign-in then skips the second factor), sign in with the password, call the reset endpoint above, and set it back to `true`. Deleting the user's row from the `commercial_user_mfa` table also works.
 - With the commercial module off, sign-in does not check the second factor and the MFA endpoints answer 404.
@@ -289,10 +293,12 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 - 发信要先配置 SMTP：`smtp_host`、`smtp_port`、`smtp_username`、`smtp_password`、`smtp_from`、`smtp_tls_mode`（`starttls`、`tls` 或 `none`），只支持 AUTH PLAIN；用 `POST /admin/commercial/manage/smtp/test` 测试。
 - 打开 `email_verification_required` 后，注册前要先用 `POST /commercial/public/email-code`（`purpose` 为 `register`）获取验证码。
 - 找回密码：用 `purpose` 为 `reset_password` 获取验证码，再调用 `POST /commercial/auth/reset-password`；成功后该用户所有会话失效。
+- 注册页目前不提交验证码，控制台的「忘记密码」页也不会发出请求：打开 `email_verification_required` 后网页注册会返回 400，找回密码只能通过接口完成。
 - 验证码 10 分钟有效，最多试 5 次；同一邮箱 60 秒 1 次、每小时 5 次，同一 IP 每小时 20 次。接口对存在和不存在的邮箱回答相同；已注册的邮箱申请注册验证码时会收到「你已有账号」提醒。
 
 ### 人机验证
 - 同时填写 `turnstile_site_key` 和 `turnstile_secret_key` 后，注册、发送验证码和找回密码都要通过 Cloudflare Turnstile。校验服务不可达或密钥无效时拒绝请求（503 `captcha_unavailable`）并告警。
+- 注册页目前不显示 Turnstile 组件，也不提交 `turnstileToken`：两个密钥都填写后，网页注册会返回 400 `captcha_failed`。
 
 ### 会话
 - 改密码、找回密码、用户自己「退出所有设备」（`POST /admin/commercial/sessions/logout-all`）、Owner 强制下线（`POST /admin/commercial/manage/users/<用户 ID>/sessions/revoke`，全站用 `POST /admin/commercial/manage/sessions/revoke-all`）都会吊销会话。本进程立即生效，其他副本最多晚 30 秒。
@@ -305,11 +311,13 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 ### 法律文档
 - 服务条款 `terms`、隐私政策 `privacy`、退款政策 `refund`、可接受使用政策 `acceptable_use` 各有中英文。Owner 用 `PUT /admin/commercial/manage/legal-docs/<slug>/<zh|en>`（`{"title":"...","body_markdown":"..."}`）编辑，每次保存生成新版本，旧版本保留。公开读取：`GET /commercial/public/legal/<slug>?locale=zh|en`。
 - 初始内容是占位文本（带「请由律师审阅后替换」提示），上线前必须替换。正文中的 `{{brand}}` 和 `{{email}}` 会换成品牌名和客服联系方式。
+- 前端的 `/terms` 和 `/privacy` 页面目前显示前端内置的文本，不读取这里保存的文档。上线前两处都要换成正式文本，前端文本需要修改源码后重新构建。
 - 注册时记录用户同意的服务条款和隐私政策版本；用户注册期间文档改了版本时返回 409 `legal_outdated`，需要重新确认。
 
 ### 公告与站点信息
 - Owner 在 `/admin/commercial/manage/announcements` 增删改公告：中英文标题和正文、`level`（`info`、`warning` 或 `critical`）、起止时间和启用开关。生效的公告由 `GET /commercial/public/site` 返回，最多 20 条，缓存 10 秒。
-- 页脚的客服与备案信息：`support_email`（默认空，为空时不对外返回）、`support_url`、`icp_number`、`police_record_number`、`police_record_url`。面向中国大陆的站点须展示 ICP 备案号和公安备案信息。
+- 客服与备案信息：`support_email`（默认空，为空时不对外返回）、`support_url`、`icp_number`、`police_record_number`、`police_record_url`，同样由 `GET /commercial/public/site` 返回。
+- 前端页面目前不展示公告和这些字段。面向中国大陆的站点须展示 ICP 备案号和公安备案信息，前端接入之前要另外在页面上加上。
 
 ### 关键词审核
 - 设置 `moderation_enabled`、`moderation_keywords`（每行一条：普通行按不区分大小写的子串匹配，`re:` 开头的行是 Go 正则）和 `moderation_action`（`block` 或 `log`，默认 `block`）。
@@ -329,10 +337,12 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 - Email needs SMTP: `smtp_host`, `smtp_port`, `smtp_username`, `smtp_password`, `smtp_from` and `smtp_tls_mode` (`starttls`, `tls` or `none`); only AUTH PLAIN is supported. Test it with `POST /admin/commercial/manage/smtp/test`.
 - With `email_verification_required` on, sign-up first needs a code from `POST /commercial/public/email-code` (`purpose` `register`).
 - Password reset: request a code with `purpose` `reset_password`, then call `POST /commercial/auth/reset-password`; on success every session of that user ends.
+- The sign-up page does not send a code yet, and the console's "forgot password" page sends no request: with `email_verification_required` on, web sign-up answers 400, and passwords can be reset through the endpoints only.
 - Codes are valid for 10 minutes and allow 5 attempts; an address can request one every 60 seconds and 5 per hour, an IP 20 per hour. The endpoint answers the same for known and unknown addresses; a registered address that asks for a sign-up code gets an "you already have an account" email instead.
 
 ### Bot protection
 - With both `turnstile_site_key` and `turnstile_secret_key` set, sign-up, email-code requests and password reset require Cloudflare Turnstile. When its verification API is unreachable or the secret is invalid, requests are refused (503 `captcha_unavailable`) and an alert goes out.
+- The sign-up page does not show the Turnstile widget or send `turnstileToken` yet: with both keys set, web sign-up answers 400 `captcha_failed`.
 
 ### Sessions
 - Password changes, password resets, a user's own "sign out everywhere" (`POST /admin/commercial/sessions/logout-all`) and Owner sign-outs (`POST /admin/commercial/manage/users/<user id>/sessions/revoke`, or `POST /admin/commercial/manage/sessions/revoke-all` for everyone) revoke sessions. This takes effect at once in the same process and within 30 seconds on other replicas.
@@ -345,11 +355,13 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 ### Legal documents
 - Terms of service `terms`, privacy policy `privacy`, refund policy `refund` and acceptable use policy `acceptable_use` each exist in Chinese and English. The Owner edits them with `PUT /admin/commercial/manage/legal-docs/<slug>/<zh|en>` (`{"title":"...","body_markdown":"..."}`); every save creates a new version and older ones are kept. Public reads: `GET /commercial/public/legal/<slug>?locale=zh|en`.
 - The initial text is a placeholder (with a note to have a lawyer replace it) and must be replaced before going live. `{{brand}}` and `{{email}}` in the text are replaced with the brand name and the support contact.
+- The frontend's `/terms` and `/privacy` pages show text built into the frontend and do not read the documents stored here yet. Replace both before going live; the frontend text needs a source change and a rebuild.
 - Sign-up records the versions of the terms and privacy policy the user accepted; if a document changes while someone signs up, the answer is 409 `legal_outdated` and they confirm again.
 
 ### Announcements and site details
 - The Owner manages announcements at `/admin/commercial/manage/announcements`: titles and bodies in Chinese and English, `level` (`info`, `warning` or `critical`), start and end times and an enabled switch. Active announcements are returned by `GET /commercial/public/site`, at most 20, cached for 10 seconds.
-- Footer support and filing details: `support_email` (empty by default, and left out of public responses while empty), `support_url`, `icp_number`, `police_record_number` and `police_record_url`. Sites serving mainland China must show their ICP number and public security filing.
+- Support and filing details: `support_email` (empty by default, and left out of public responses while empty), `support_url`, `icp_number`, `police_record_number` and `police_record_url`, also returned by `GET /commercial/public/site`.
+- The frontend does not show announcements or these fields yet. Sites serving mainland China must show their ICP number and public security filing, so add them to the pages until the frontend does.
 
 ### Keyword moderation
 - Settings: `moderation_enabled`, `moderation_keywords` (one rule per line: plain lines match as case-insensitive substrings, lines starting with `re:` are Go regular expressions) and `moderation_action` (`block` or `log`, default `block`).

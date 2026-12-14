@@ -14,6 +14,7 @@
 4. 多副本滚动升级：先设 `commercial.encrypt_channel_credentials: false`，所有副本升级完之前不要在后台保存设置（DEPLOYMENT.md 第 8 节）。
 5. 上线前为所有对外模型定价，并为开放的按次端点配置按次价格，否则请求返回 403 `model_not_priced`（DEPLOYMENT.md 第 11 节）。
 6. 系统货币必须是 USD 或 CNY，否则计费请求全部返回 503。
+7. 新增的两步验证、注册邮箱验证码和 Turnstile 目前只有接口，控制台登录页和注册页还没有接入：前端支持之前不要开启，否则网页登录或注册会失败（[COMMERCIAL_GUIDE.md](COMMERCIAL_GUIDE.md) 第五、八节）。
 
 ### 2. 默认值变化
 
@@ -71,7 +72,7 @@ GraphQL：
 - compose：上面三项变量必填；`AXONHUB_DB_DSN` 改为 keyword/value 形式；去掉 `COMMERCIAL_CONFIG_FILE` 覆盖和 `gateway_logs` 卷；Redis 设置 `maxmemory 384mb`（`noeviction`），写满后计费返回 503，需要监控（DEPLOYMENT.md 第 9 节）。
 - nginx：`/health` 只对本机和私网开放；`X-Forwarded-For` 只传 nginx 看到的客户端地址（前面有 CDN 时改用 `set_real_ip_from`）；新增验证码、找回密码、订单和支付回调的限流；CSP 放行 Cloudflare Turnstile。`nginx.conf` 是单文件挂载，更新后用 `--force-recreate` 重建容器。
 - 示例配置：缓存键改为 `cache.memory.expiration` / `cache.memory.cleanup_interval`（旧示例里的 `cache.default_expiration` 不生效）；指标默认关闭（旧示例开启指标却没有配置 exporter，网关会启动失败）。
-- 镜像和发布包新增 `llm/COPYING`（GPLv3 全文）。
+- 镜像和发布包新增 `llm/COPYING`（GPLv3 全文）和修改过的上游文件清单 `docs/MODIFIED_UPSTREAM_FILES.md`。
 
 ### 5. 数据库迁移
 
@@ -93,6 +94,7 @@ These notes list the default changes, breaking changes and deployment changes of
 4. Rolling upgrades of several replicas: set `commercial.encrypt_channel_credentials: false` first, and do not save settings in the console until every replica is upgraded (section 8 of DEPLOYMENT.md).
 5. Before going live, price every public model and give the per-call endpoints you offer per-call prices, or requests get 403 `model_not_priced` (section 11 of DEPLOYMENT.md).
 6. The system currency must be USD or CNY, or every metered request gets 503.
+7. The new two-factor authentication, sign-up email codes and Turnstile have endpoints only; the console sign-in and sign-up pages do not support them yet. Leave them off until the frontend does, or web sign-in or sign-up fails (sections 5 and 8 of [COMMERCIAL_GUIDE.md](COMMERCIAL_GUIDE.md)).
 
 ### 2. Default changes
 
@@ -150,7 +152,7 @@ GraphQL:
 - Compose: the three variables above are required; `AXONHUB_DB_DSN` uses the keyword/value form; the `COMMERCIAL_CONFIG_FILE` override and the `gateway_logs` volume are gone; Redis runs with `maxmemory 384mb` (`noeviction`), so a full Redis makes billing answer 503 and needs monitoring (section 9 of DEPLOYMENT.md).
 - nginx: `/health` answers only the host and private networks; `X-Forwarded-For` carries only the client address nginx saw (use `set_real_ip_from` behind a CDN); new rate limits for email codes, password reset, orders and payment callbacks; the CSP allows Cloudflare Turnstile. `nginx.conf` is a single-file mount, so recreate the container with `--force-recreate` after updating it.
 - Example config: the cache keys are `cache.memory.expiration` / `cache.memory.cleanup_interval` (the old example's `cache.default_expiration` had no effect); metrics are off by default (the old example enabled them without an exporter, which stopped the gateway at startup).
-- Images and release archives now include `llm/COPYING` (the GPLv3 text).
+- Images and release archives now include `llm/COPYING` (the GPLv3 text) and the list of modified upstream files, `docs/MODIFIED_UPSTREAM_FILES.md`.
 
 ### 5. Database migrations
 

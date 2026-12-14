@@ -254,7 +254,16 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_commercial_rebates_invitee ON commer
 
 #### 运行时设置
 
-以下字段在商业运营后台保存，或由 Owner 调用 `PUT /admin/commercial/manage/settings`（整体替换，要带回所有字段）。每个副本最多 10 秒后读到新值。
+以下字段由 Owner 调用 `PUT /admin/commercial/manage/settings` 修改：它整体替换运行时设置，要带回所有字段，密钥字段原样带回读出的 `***` 即保留原值。控制台目前只有 `min_reserve_micro_usd` 和 `enforce_for_owners` 的输入框，其余字段先读出、改好后整体写回（`$OWNER_TOKEN` 的获取方法见下文「上线前为所有模型定价」）：
+
+```bash
+curl -sS https://api.example.com/admin/commercial/manage/settings -H "Authorization: Bearer $OWNER_TOKEN" \
+  | jq '.max_inflight_per_user = 4' \
+  | curl -sS -X PUT https://api.example.com/admin/commercial/manage/settings \
+      -H "Authorization: Bearer $OWNER_TOKEN" -H 'Content-Type: application/json' --data-binary @-
+```
+
+每个副本最多 10 秒后读到新值。
 
 | 字段 | 默认 | 说明 |
 | --- | --- | --- |
@@ -364,8 +373,9 @@ Stripe：
 - 每个支付渠道：商户产品已开通，回调地址已配置（Stripe 订阅了 6 个事件），渠道测试接口返回 `"ok": true`，用一笔小额真实订单走通付款、回调和退款。
 - `public_web_base_url`、`public_api_base_url` 是公网 HTTPS 地址，`server.trusted_proxies` 与实际代理一致。
 - Redis 是 `noeviction` 策略并有内存监控；告警 webhook 能收到消息。
-- SMTP 已配置并测试通过；按需打开邮箱验证和 Turnstile。
-- 服务条款、隐私政策、退款政策、可接受使用政策（中英文各一份）已替换占位文本；填写了 `support_email` 或 `support_url`；中国大陆站点填写了 ICP 备案号和公安备案信息。
+- SMTP 已配置并测试通过。注册页支持之前不要打开邮箱验证和 Turnstile，否则网页注册会失败；控制台登录页支持之前，不要为使用控制台的账号开通两步验证（见运营指南第五、八节）。
+- 服务条款、隐私政策、退款政策、可接受使用政策（中英文各一份）已替换占位文本，前端 `/terms`、`/privacy` 页面的内置文本也已替换；填写了 `support_email` 或 `support_url`；中国大陆站点的页面上展示了 ICP 备案号和公安备案信息（前端目前不展示这些字段）。
+- 请求与响应正文的存储方式已确定：在系统设置的存储策略里关闭保存正文或开启定期清理，或改存到对象存储（见运营指南第三节）。
 - HSTS 按第 4 节逐步调高；备份已同步到异地，并做过一次恢复演练。
 
 ## English
@@ -620,7 +630,16 @@ Values of 0 or less mean the default; with `commercial.enabled: false` the recon
 
 #### Runtime settings
 
-These fields are saved in the Commercial Admin console, or by the Owner through `PUT /admin/commercial/manage/settings` (which replaces the whole object, so send every field back). Each replica picks up a change within 10 seconds.
+The Owner changes these fields through `PUT /admin/commercial/manage/settings`, which replaces the runtime settings as a whole: send every field back, and send secret fields back as the `***` they read as to keep their stored values. The console only has inputs for `min_reserve_micro_usd` and `enforce_for_owners`; for the other fields, read the settings, change them and write the whole object back (how to get `$OWNER_TOKEN` is under "Price every model before going live" below):
+
+```bash
+curl -sS https://api.example.com/admin/commercial/manage/settings -H "Authorization: Bearer $OWNER_TOKEN" \
+  | jq '.max_inflight_per_user = 4' \
+  | curl -sS -X PUT https://api.example.com/admin/commercial/manage/settings \
+      -H "Authorization: Bearer $OWNER_TOKEN" -H 'Content-Type: application/json' --data-binary @-
+```
+
+Each replica picks up a change within 10 seconds.
 
 | Field | Default | Notes |
 | --- | --- | --- |
@@ -730,6 +749,7 @@ Every alert is logged by the gateway at WARN (message `commercial alert`, with `
 - For every payment provider: the merchant products are enabled, the callback URL is registered (with the 6 events for Stripe), the provider test endpoint returns `"ok": true`, and a small real order went through payment, callback and refund.
 - `public_web_base_url` and `public_api_base_url` are public HTTPS addresses, and `server.trusted_proxies` matches the actual proxies.
 - Redis runs with `noeviction` and its memory is monitored; the alert webhook receives messages.
-- SMTP is configured and the test mail arrived; email verification and Turnstile are on if you want them.
-- The terms of service, privacy policy, refund policy and acceptable use policy (in Chinese and English) replace the placeholder text; `support_email` or `support_url` is set; sites in mainland China show their ICP and public security filing details.
+- SMTP is configured and the test mail arrived. Leave email verification and Turnstile off until the sign-up page supports them, or web sign-up fails; do not turn on two-factor authentication for accounts that use the console until its sign-in page supports it (sections 5 and 8 of the operations guide).
+- The terms of service, privacy policy, refund policy and acceptable use policy (in Chinese and English) replace the placeholder text, and so does the text built into the frontend's `/terms` and `/privacy` pages; `support_email` or `support_url` is set; sites in mainland China show their ICP and public security filing details on their pages (the frontend does not show these fields yet).
+- Request and response body storage is settled: turn body storage off or enable cleanup in the storage policy of the system settings, or move bodies to object storage (section 3 of the operations guide).
 - HSTS is raised step by step as in section 4; backups are copied off the server, and a restore has been rehearsed.

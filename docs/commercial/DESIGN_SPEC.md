@@ -6,7 +6,7 @@ This repository builds a white-label, bilingual (**zh-CN / en**) commercial AI A
 
 Core design objectives:
 1. **Upgrade-safe upstream isolation**: commercial code lives in its own backend package (`internal/commercial/`), frontend feature folder (`frontend/src/features/commercial/`) and i18n namespaces (`frontend/src/locales/{en,zh-CN}/commercial.json`). AxonHub core is touched only at the hook seams listed in section 2; [MODIFIED_UPSTREAM_FILES.md](../MODIFIED_UPSTREAM_FILES.md) lists every changed upstream file.
-2. **Keep the AxonHub routing core**: composite load balancing (error-aware, latency-aware with first-token latency and output throughput for streams and end-to-end latency otherwise, rate-limit-aware, weights, per-model circuit breaking), failover across channels, protocol conversion (OpenAI Chat/Responses, Anthropic Messages, Gemini, Realtime) and data storages for request bodies. Metering adds work before each billed request: cached settings and price lookups, a wallet and plan read from the database, and a Redis reservation. Settlement writes to the database once usage is reported.
+2. **Keep the AxonHub routing core**: composite load balancing (error-aware, latency-aware with first-token latency and output throughput for streams and end-to-end latency otherwise, rate-limit-aware, weights, per-model circuit breaking), failover across channels, protocol conversion (OpenAI Chat/Responses, Anthropic Messages, Gemini, Realtime) and data storages for request bodies. Metering adds work before each billed request: cached settings and price lookups, a wallet and plan read from the database, and a reservation (in Redis, or in memory without Redis). Settlement writes to the database once usage is reported.
 3. **Fail-closed billing that bounds overdraw**:
    - Integer micro-USD accounting (`1 USD = 1,000,000 microUSD`), no floating-point money.
    - A wallet ledger (`commercial_ledger_entries`): every balance change writes one entry with its delta and the balance after it, in the same transaction. It is a per-wallet journal, not double-entry bookkeeping.
@@ -100,10 +100,11 @@ There are no Ent schema changes: commercial tables are created by the commercial
   - `portal/` — public landing page, retail model prices and integration docs (`/portal`).
   - `billing/` — wallet, top-up checkout (Alipay / WeChat Pay / EasyPay / Stripe / Sandbox), ledger, subscriptions, redeem codes, invites and rebates (`/billing`).
   - `admin/` — revenue and gross profit dashboard, orders, payment and brand settings, plans, redeem codes, wallets (`/commercial`). Owner endpoints without a console page are documented in [COMMERCIAL_GUIDE.md](COMMERCIAL_GUIDE.md).
-  - `legal/` — public legal pages.
+  - `legal/` — public `/terms` and `/privacy` pages with text built into the frontend; they do not read the versioned legal documents from `GET /commercial/public/legal/:slug` yet.
 - Auth integration:
   - `/sign-up` supports commercial self sign-up (with an optional `?ref=` invite code) and upstream `?invite=` project invitations.
   - `/sign-in` links to `/sign-up` and `/portal` and has a zh/en language switch.
+  - Not wired in yet: two-factor codes at sign-in, email codes and Turnstile at sign-up, password reset (the upstream "forgot password" page sends no request), and announcements and filing details from `GET /commercial/public/site`.
 
 ---
 

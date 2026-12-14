@@ -13,17 +13,17 @@ AI Routers is built on the open-source AxonHub project (Go + React 19 + TypeScri
 - **Adaptive routing** (from AxonHub): channels are scored on error rate, latency (first-token latency and output throughput for streaming requests, total time otherwise), rate-limit state and weight, with per-model circuit breaking and failover to other channels.
 - **Multi-protocol compatibility**: the OpenAI SDK, Anthropic SDK, Claude Code, Codex CLI, Cursor, Gemini CLI and Realtime WebSocket clients connect without code changes.
 - **Reservation-based billing**:
-  - Money is kept in integer micro-USD (`int64`, 1 USD = 1,000,000 microUSD), and every balance change writes a ledger entry in the same transaction.
-  - Before a request goes upstream, the highest cost it can reach is estimated from prices and reserved atomically (Redis Lua, shared by all replicas), and each user's in-flight requests are capped. If Redis, the runtime settings or the system currency are unavailable, requests are refused rather than let through.
+  - Money is kept in integer micro-USD (`int64`, 1 USD = 1,000,000 microUSD), and every balance change writes ledger entries in the same transaction.
+  - Before a request goes upstream, the highest cost it can reach is estimated from prices and reserved atomically (with Redis Lua, shared by all replicas, when Redis is configured; in process memory otherwise), and each user's in-flight requests are capped. If Redis, the runtime settings or the system currency are unavailable, requests are refused rather than let through.
   - A reservation is an estimate: one request can still cost more than it reserved and take the balance below zero; the user's later requests are then refused and an alert goes out.
   - It covers every route that calls upstream (`/v1/*`, `/anthropic/*`, `/gemini/*`, `/v1beta/*`, `/v1/realtime*`, `/codex/*`, `/admin/playground/chat`); image, audio, video, moderation and search endpoints are charged per call.
   - Day-based plans with daily and period quotas, an optional `allowed_models` list (prefix globs such as `deepseek-*` work), and the wallet paying whatever the plan quota does not cover.
-- **Chinese and international payments**: EasyPay (MD5), Alipay (RSA2, desktop and mobile website payment), WeChat Pay APIv3 (Native and H5, signature verification with a ±5-minute replay window), Stripe Checkout (HMAC-SHA256), and an authenticated sandbox for development only. Callbacks are checked for signature, merchant or app ID, currency and the exact amount due, and credited idempotently; full, partial and offline-recorded refunds are supported.
+- **Chinese and international payments**: EasyPay (MD5), Alipay (RSA2, desktop and mobile website payment), WeChat Pay APIv3 (Native and H5, signature verification with a ±5-minute replay window), Stripe Checkout (HMAC-SHA256), and an authenticated sandbox for development only. Callbacks are checked for signature, merchant or app ID, currency and the exact amount due, and credited idempotently; when a callback is lost, the gateway queries the provider and credits the order; full, partial and offline-recorded refunds are supported.
 - **Growth and operations**:
   - Bilingual portal `/portal` with live model prices, a cost calculator, a routing simulator and five-minute quickstarts.
-  - Self sign-up `/sign-up` with per-IP rate limits and optional email codes, Cloudflare Turnstile or invite codes; it creates a personal project and wallet, and the sign-up credit is off by default. Redeem codes come in batches, and invite rebates cover the first paid order by default.
+  - Self sign-up `/sign-up` with per-IP rate limits and open, invite-only or closed registration; it creates a personal project and wallet, and the sign-up credit is off by default. Redeem codes come in batches, and invite rebates cover the first paid order by default.
   - Commercial Admin console `/commercial`, for the System Owner only: gross profit by `quota_timezone` day (revenue from wallet-paid usage and plan sales against known upstream cost, with unknown-cost and estimated charges listed apart) with CSV export, plus wallets, plans, orders, redeem codes, and brand and payment settings.
-  - Account security and compliance: TOTP two-factor authentication, session revocation, legal documents edited in the console, site announcements, keyword moderation, personal data export and account deletion.
+  - Available through HTTP endpoints only, with no console pages and no support in the sign-in and sign-up pages yet: sign-up email codes and Cloudflare Turnstile, TOTP two-factor authentication, session revocation, password reset, versioned legal documents, site announcements and filing details, keyword moderation, personal data export and account deletion, refunds, per-call prices and daily spend caps. See the [operations guide](docs/commercial/COMMERCIAL_GUIDE.md).
 
 ---
 
@@ -83,7 +83,7 @@ AI Routers is a modified version of AxonHub (`looplj/axonhub`) and keeps its lic
 
 The gateway binary and Docker image link `llm/` statically. Whoever distributes them (for example, hands a binary or image to a customer) must, under the LGPL:
 
-1. accompany them with the LGPL v3 and GNU GPL v3 texts and the notices above (release archives and images ship LICENSE, NOTICE, llm/LICENSE, llm/COPYING and the MIT notices);
+1. accompany them with the LGPL v3 and GNU GPL v3 texts and the notices above (release archives and images ship LICENSE, NOTICE, the list of modified upstream files, llm/LICENSE, llm/COPYING and the MIT notices);
 2. provide the complete corresponding source of `llm/`, including any changes to it, under the LGPL;
 3. let recipients replace `llm/` with a modified version: because Go links statically, also provide the rest of the program's source or object files plus build instructions, so they can relink. Publishing the matching tag of this repository, built with `go build ./cmd/axonhub`, covers points 2 and 3.
 
