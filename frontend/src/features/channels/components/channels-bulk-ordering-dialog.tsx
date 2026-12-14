@@ -16,7 +16,6 @@ import { OPENAI_REALTIME_HOST } from '../data/channel-realtime';
 import { ChannelSummary } from '../data/schema';
 import { parseOrderingWeightInput } from '../utils/ordering-weight';
 
-const WEIGHT_PRECISION = 0;
 const MIN_WEIGHT = 0;
 const MAX_WEIGHT = 100;
 

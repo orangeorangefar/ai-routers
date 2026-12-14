@@ -1024,7 +1024,8 @@ export function ChannelsActionDialog({
 
   const formSchema = isEdit ? updateChannelInputSchema : createChannelInputSchema;
 
-  const form = useForm<z.infer<typeof formSchema>>({
+  // The schemas fill defaults and coerce values, so the form holds their input type and submits their output type.
+  const form = useForm<z.input<typeof formSchema>, unknown, z.output<typeof formSchema>>({
     resolver: zodResolver(formSchema),
     defaultValues:
       isEdit && currentRow
@@ -1960,7 +1961,7 @@ export function ChannelsActionDialog({
         });
 
         const createInput = {
-          ...(dataWithModels as z.infer<typeof createChannelInputSchema>),
+          ...(dataWithModels as z.input<typeof createChannelInputSchema>),
           settings: nextSettings,
         } as z.infer<typeof createChannelInputSchema>;
         if (currentRealtime && !matchingRealtime && createInput.settings) createInput.settings.modelProtocols = withoutRealtimeModelProtocols(createInput.settings.modelProtocols);
@@ -2072,7 +2073,8 @@ export function ChannelsActionDialog({
     const oauthApiKey = form.getValues('credentials.apiKey');
     const vertexApiKeys = channelType === 'gemini_vertex' ? form.getValues('credentials.vertexApiKeys') : undefined;
     const selectedVertexCredential = vertexApiKeys?.find(
-      (credential) => credential.apiKey.trim().length > 0 && credential.projectID.trim().length > 0 && credential.region.trim().length > 0
+      (credential) =>
+        credential.apiKey.trim().length > 0 && credential.projectID.trim().length > 0 && (credential.region ?? '').trim().length > 0
     );
 
     if (!channelType || !baseURL) {
@@ -2106,7 +2108,7 @@ export function ChannelsActionDialog({
           ? { type: proxyType, ...proxyConfig, disableConnectionReuse: currentRow?.settings?.proxy?.disableConnectionReuse ?? undefined }
           : undefined,
         projectID: selectedVertexCredential?.projectID.trim() || undefined,
-        region: selectedVertexCredential?.region.trim() || undefined,
+        region: selectedVertexCredential?.region?.trim() || undefined,
         channelID: includeChannelID ? currentRow?.id : undefined,
       });
 
