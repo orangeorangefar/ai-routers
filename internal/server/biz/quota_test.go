@@ -483,5 +483,5 @@ func TestQuotaService_CalendarDay_CostExceeded(t *testing.T) {
 	res, err := svc.CheckAPIKeyQuota(ctx, apiKeyID, quota)
 	require.NoError(t, err)
 	require.False(t, res.Allowed)
-	require.Contains(t, res.Message, "cost quota exceeded")
+	require.Equal(t, "cost quota exceeded", res.Message, "the message must not carry upstream cost amounts")
 }
