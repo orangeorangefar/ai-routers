@@ -8,7 +8,7 @@ This repository is a modified version of AxonHub (`looplj/axonhub`, Apache-2.0).
 
 - 上游 / Upstream: `upstream/unstable`
 - 合并基点 / Merge base: `11aae6c4f5f493e22e8fc6d21750215d483ee5da`
-- 文件数 / Files: 124
+- 文件数 / Files: 134
 
 - `.dockerignore`
 - `.github/ISSUE_TEMPLATE/bug_report.yml`
@@ -85,12 +85,15 @@ This repository is a modified version of AxonHub (`looplj/axonhub`, Apache-2.0).
 - `internal/ent/channelprobe_query.go`
 - `internal/ent/client.go`
 - `internal/ent/internal/schema.go`
+- `internal/ent/providerquotastatus/providerquotastatus.go`
+- `internal/ent/providerquotastatus_query.go`
 - `internal/ent/requestexecution/requestexecution.go`
 - `internal/ent/requestexecution_create.go`
 - `internal/ent/requestexecution_query.go`
 - `internal/ent/requestexecution_update.go`
 - `internal/ent/runtime/runtime.go`
 - `internal/ent/schema/channel_probe.go`
+- `internal/ent/schema/provider_quota_status.go`
 - `internal/ent/schema/request_execution.go`
 - `internal/objects/response.go`
 - `internal/scopes/plugin.go`
@@ -98,6 +101,8 @@ This repository is a modified version of AxonHub (`looplj/axonhub`, Apache-2.0).
 - `internal/scopes/rule_user_project_scope_requests.go`
 - `internal/scopes/scopes.go`
 - `internal/server/api/auth.go`
+- `internal/server/api/openai.go`
+- `internal/server/api/openai_retrieve_test.go`
 - `internal/server/api/stream_lifecycle_test.go`
 - `internal/server/api/system.go`
 - `internal/server/biz/api_key.go`
@@ -105,10 +110,12 @@ This repository is a modified version of AxonHub (`looplj/axonhub`, Apache-2.0).
 - `internal/server/biz/auth.go`
 - `internal/server/biz/fx_module.go`
 - `internal/server/biz/prompt_protection_preview.go`
+- `internal/server/biz/provider_quota.go`
 - `internal/server/biz/quota.go`
 - `internal/server/biz/quota_test.go`
 - `internal/server/biz/realtime_billing.go`
 - `internal/server/biz/system.go`
+- `internal/server/biz/system_test.go`
 - `internal/server/biz/usage_log.go`
 - `internal/server/biz/user.go`
 - `internal/server/biz/user_test.go`
@@ -126,6 +133,9 @@ This repository is a modified version of AxonHub (`looplj/axonhub`, Apache-2.0).
 - `internal/server/gql/plugin_task_graphql.go`
 - `internal/server/gql/system.resolvers.go`
 - `internal/server/middleware/auth.go`
+- `internal/server/orchestrator/request.go`
+- `internal/server/orchestrator/request_cost_test.go`
+- `internal/server/orchestrator/request_settings.go`
 - `internal/server/plugin/manager_test.go`
 - `internal/server/routes.go`
 - `internal/server/server.go`
