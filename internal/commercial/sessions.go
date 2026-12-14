@@ -9,6 +9,8 @@
 //   按秒判定：auth_time 早于 revoked_before（向下取整到秒）的会话失效，与吊销同一秒登录的会话保留。
 //   本进程吊销立即生效，其他副本最多晚一个缓存周期（30 秒）。
 //   只在 commercial.enabled 时安装钩子；关闭时 JWT 校验和改密流程与上游完全一致。
+//   快照在锁内重载，所有 JWT 请求都等它：重载不用触发请求自己的 ctx（客户端断开不能让重载失败），限时 2 秒；
+//   首次加载失败后 1 秒内的请求直接拒绝，不再逐个查库。
 
 package commercial
 
@@ -24,7 +26,11 @@ import (
 	"github.com/looplj/axonhub/internal/server/biz"
 )
 
-const sessionRevocationTTL = 30 * time.Second
+const (
+	sessionRevocationTTL         = 30 * time.Second
+	sessionRevocationLoadTimeout = 2 * time.Second
+	sessionRevocationRetry       = time.Second // before the first snapshot loads, between attempts
+)
 
 // ErrSessionRevoked wraps biz.ErrInvalidJWT so the auth middleware answers 401.
 var ErrSessionRevoked = fmt.Errorf("%w: session revoked", biz.ErrInvalidJWT)
@@ -43,6 +49,8 @@ func (r sessionRevocation) revokes(authTime time.Time) bool {
 type revocationCache struct {
 	mu       sync.Mutex
 	loadedAt time.Time
+	retryAt  time.Time // with no snapshot yet: when a failed load may be tried again
+	loadErr  error     // why the last load failed, with no snapshot yet
 	global   sessionRevocation
 	users    map[int]sessionRevocation // nil until the first successful load
 }
@@ -63,15 +71,22 @@ func (s *Service) ValidateSession(ctx context.Context, userID int, authTime time
 	c := &s.acct.revocations
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if time.Since(c.loadedAt) >= sessionRevocationTTL {
-		if err := c.reload(ctx, s.store); err != nil {
-			if c.users == nil {
-				return fmt.Errorf("load session revocations: %w", err)
-			}
+	if now := time.Now(); now.Sub(c.loadedAt) >= sessionRevocationTTL && !now.Before(c.retryAt) {
+		loadCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sessionRevocationLoadTimeout)
+		err := c.reload(loadCtx, s.store)
+		cancel()
+		switch {
+		case err == nil:
+		case c.users == nil:
+			c.retryAt, c.loadErr = time.Now().Add(sessionRevocationRetry), err
+		default:
 			c.loadedAt = time.Now()
 			log.Error(ctx, "using stale session revocations", log.Cause(err))
 			s.Alerter().Notify(ctx, "session_revocations_stale", "reload", map[string]any{"error": err.Error()})
 		}
+	}
+	if c.users == nil {
+		return fmt.Errorf("load session revocations: %w", c.loadErr)
 	}
 	if c.global.revokes(authTime) || c.users[userID].revokes(authTime) {
 		return ErrSessionRevoked

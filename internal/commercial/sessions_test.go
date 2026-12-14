@@ -181,6 +181,13 @@ func TestValidateSession_CacheAndFailures(t *testing.T) {
 	require.NoError(t, svc.revokeSessions(ctx, 2, time.Time{}))
 	require.ErrorIs(t, svc.ValidateSession(ctx, 2, hourAgo), biz.ErrInvalidJWT, "a local revocation applies at once")
 
+	// A client that went away does not fail the reload the others wait on.
+	gone, cancel := context.WithCancel(ctx)
+	cancel()
+	require.NoError(t, store.RevokeSessions(ctx, 4, time.Now(), 0), "as another replica would")
+	svc.acct.revocations.loadedAt = time.Time{}
+	require.ErrorIs(t, svc.ValidateSession(gone, 4, hourAgo), ErrSessionRevoked)
+
 	require.NoError(t, store.RevokeSessions(ctx, 0, time.Now(), 0))
 	svc.acct.revocations.loadedAt = time.Time{}
 	require.ErrorIs(t, svc.ValidateSession(ctx, 3, hourAgo), ErrSessionRevoked, "user 0 is everyone")
@@ -191,9 +198,18 @@ func TestValidateSession_CacheAndFailures(t *testing.T) {
 	require.ErrorIs(t, svc.ValidateSession(ctx, 3, hourAgo), ErrSessionRevoked, "a failed reload keeps the last snapshot")
 	require.NoError(t, svc.ValidateSession(ctx, 3, time.Now()))
 
-	err = NewService(DefaultConfig(), store, nil, nil, nil, nil, nil, "").ValidateSession(ctx, 3, hourAgo)
+	fresh := NewService(DefaultConfig(), store, nil, nil, nil, nil, nil, "")
+	err = fresh.ValidateSession(ctx, 3, hourAgo)
 	require.Error(t, err, "with no snapshot at all it fails closed")
 	require.NotErrorIs(t, err, biz.ErrInvalidJWT, "as a server error, not a bad token")
+
+	tx, err := store.db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	require.NoError(t, migrateSessionRevocations(ctx, tx, store.dialect))
+	require.NoError(t, tx.Commit())
+	require.Error(t, fresh.ValidateSession(ctx, 3, time.Now()), "right after a failed first load, requests fail without loading again")
+	fresh.acct.revocations.retryAt = time.Now()
+	require.NoError(t, fresh.ValidateSession(ctx, 3, time.Now()), "then it loads again")
 }
 
 func TestSessionRevocation_DisabledLeavesUpstreamAuthAlone(t *testing.T) {
