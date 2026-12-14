@@ -100,12 +100,6 @@ function PluginFrameAttempt({
   const lastThemeRef = useRef<{ theme: 'light' | 'dark'; colorScheme: string } | null>(null);
 
   const resolvedTheme = resolvePluginTheme(theme, prefersDark);
-  themeRef.current = { theme: resolvedTheme, colorScheme };
-  localeRef.current = i18n.language;
-  projectRef.current = selectedProjectId;
-  sessionDataRef.current = sessionQuery.data ?? null;
-  routerRef.current = router;
-  pageKeyRef.current = pageKey;
 
   useEffect(() => {
     const media = window.matchMedia('(prefers-color-scheme: dark)');
@@ -397,7 +391,17 @@ function PluginFrameAttempt({
   }
 
   const handlersRef = useRef({ acceptHello, failPage, handleCall });
-  handlersRef.current = { acceptHello, failPage, handleCall };
+
+  // The bridge reads the latest committed values and handlers through these refs.
+  useLayoutEffect(() => {
+    themeRef.current = { theme: resolvedTheme, colorScheme };
+    localeRef.current = i18n.language;
+    projectRef.current = selectedProjectId;
+    sessionDataRef.current = sessionQuery.data ?? null;
+    routerRef.current = router;
+    pageKeyRef.current = pageKey;
+    handlersRef.current = { acceptHello, failPage, handleCall };
+  });
 
   useLayoutEffect(() => {
     function onMessage(event: MessageEvent) {
