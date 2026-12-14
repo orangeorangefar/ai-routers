@@ -72,7 +72,7 @@ func (h *Handlers) AdminBatchCreateRedeemCodes(c *gin.Context) {
 		Prefix        string  `json:"prefix"`
 		ValueUSD      float64 `json:"value_usd" binding:"required,gt=0"`
 		MaxUses       int     `json:"max_uses"`
-		ExpiresInDays int     `json:"expires_in_days"`
+		ExpiresInDays int     `json:"expires_in_days" binding:"max=3650"` // MySQL TIMESTAMP ends in 2038
 		BatchLabel    string  `json:"batch_label"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
