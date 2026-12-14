@@ -51,6 +51,8 @@ type OpenAIHandlersParams struct {
 	PluginManager               *plugin.Manager
 	Client                      *ent.Client
 	SSEKeepAliveConfig          SSEKeepAliveConfig
+	// HideUpstreamCost is set while the commercial layer bills with model prices; see hideModelPricing.
+	HideUpstreamCost func(context.Context) bool `name:"hide_upstream_cost" optional:"true"`
 }
 
 type OpenAIHandlers struct {
@@ -76,6 +78,9 @@ type OpenAIHandlers struct {
 	TranslationHandlers        *ChatCompletionHandlers
 	SpeechInboundTransformer   *openai.AudioInboundTransformer
 	EntClient                  *ent.Client
+	// hideModelPricing drops model prices from /v1/models: the commercial layer charges them as upstream
+	// cost, and an API key's scopes cannot tell a system viewer from a tenant.
+	hideModelPricing bool
 }
 
 type speechRouteRequestBody struct {
@@ -295,6 +300,7 @@ func NewOpenAIHandlers(params OpenAIHandlersParams) *OpenAIHandlers {
 		VideoInboundTransformer: videoInbound,
 		VideoService:            params.VideoService,
 		EntClient:               params.Client,
+		hideModelPricing:        params.HideUpstreamCost != nil,
 		ChannelService:          params.ChannelService,
 		ModelService:            params.ModelService,
 		SystemService:           params.SystemService,
@@ -847,7 +853,16 @@ func (handlers *OpenAIHandlers) RetrieveModel(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, convertModelToOpenAIExtended(configuredModel, include))
+	c.JSON(http.StatusOK, handlers.extendedModel(configuredModel, include))
+}
+
+// extendedModel is convertModelToOpenAIExtended without the prices hideModelPricing keeps private.
+func (handlers *OpenAIHandlers) extendedModel(m *ent.Model, include map[string]bool) OpenAIModel {
+	out := convertModelToOpenAIExtended(m, include)
+	if handlers.hideModelPricing {
+		out.Pricing = nil
+	}
+	return out
 }
 
 // ListModels returns all available models.
@@ -908,7 +923,7 @@ func (handlers *OpenAIHandlers) ListModels(c *gin.Context) {
 
 		openaiModels = lo.Map(visibleModels, func(m biz.ModelFacade, _ int) OpenAIModel {
 			if dbModel, ok := dbModelMap[m.ID]; ok {
-				return convertModelToOpenAIExtended(dbModel, include)
+				return handlers.extendedModel(dbModel, include)
 			}
 
 			return convertModelFacadeToOpenAIModel(m)

@@ -333,6 +333,7 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 ### 租户可见范围
 - 只有项目角色的用户不再获得系统级权限：看不到上游成本（GraphQL 中成本字段返回 null 或 0）、全站看板和渠道详情。持有系统级 `read_channels` 或 `read_dashboard` 的用户不受影响。
 - 这类用户也不能给 API Key 或 Key 配置模板设置成本配额（返回 403）；成本配额超限的报错不带金额。请求的执行记录按所属请求的读取权限过滤；执行记录里发往上游的请求头、请求体、URL、模型名和上游原始响应，以及请求的响应头，对这类用户返回 null（`requestBody` 返回 `{}`），也不能按上游 URL 或模型名过滤执行记录。渠道探测数据和上游账户额度（`providerQuotaStatus`）需要 `read_channels`；`allChannelSummarys` 对这类用户不返回上游地址、自定义端点、实时接口地址和自动禁用策略。
+- 商业模块开启时，`/v1/models` 不返回 `pricing`（模型库价就是计费用的上游成本）；对外价格以 `/commercial/public/pricing` 为准。
 
 ### Sign-up
 - `registration_mode` is `open` (the default), `invite_only` (a valid invite code is required) or `closed`. With `allow_self_registration: false` or the commercial module off, sign-up is closed whatever the mode says.
