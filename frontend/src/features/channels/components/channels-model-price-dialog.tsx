@@ -1355,7 +1355,7 @@ export function ChannelsModelPriceDialog() {
                           toast.warning(t('price.apply.bulkMissed', { missed }));
                         }
                       }}
-                      disabled={supportedModels.length === 0}
+                      disabled={supportedModels.length === 0 || !currentPrices}
                       title={t('price.apply.bulk')}
                     >
                       {t('price.apply.bulk')}
@@ -1407,7 +1407,15 @@ export function ChannelsModelPriceDialog() {
 
             <DialogFooter pinned align='between' className='mt-6'>
               <div className='flex flex-wrap items-center gap-2'>
-                <Button type='button' variant='outline' data-testid='price-add-button' onClick={addPrice}>
+                {/* The saved prices reset the form when they arrive, which would drop cards added before that. */}
+                <Button
+                  type='button'
+                  variant='outline'
+                  data-testid='price-add-button'
+                  onClick={addPrice}
+                  disabled={!currentPrices}
+                  title={!currentPrices ? t('price.import.disabledLoading') : undefined}
+                >
                   <IconPlus className='mr-2 h-4 w-4' />
                   {t('price.addPrice')}
                 </Button>
