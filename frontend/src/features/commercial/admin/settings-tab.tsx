@@ -9,7 +9,7 @@
 // 注意事项:
 //   PUT 整体替换：表单之外的字段从 GET 结果原样带回（formToSettings），locked_by_server 里的字段只读。
 //   查询数据换新时用渲染期比对重设表单；TanStack Query 的结构共享保证内容不变时引用不变，不会冲掉未保存的修改。
-import { useState, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -48,10 +48,9 @@ const ALERT_GROUPS: Record<string, string[]> = {
     'payment_refund_unmatched',
     'payment_dispute',
     'payment_for_closed_account',
-    'channel_credentials',
   ],
   accounts: ['account_cleanup_failed', 'captcha_unavailable', 'email_delivery_failed', 'legal_acceptance_failed', 'session_revoke_failed', 'session_revocations_stale'],
-  system: ['settings_decrypt_failed', 'moderation_hit'],
+  system: ['settings_decrypt_failed', 'channel_credentials', 'moderation_hit'],
 };
 
 function Section({ title, description, children }: { title: string; description?: ReactNode; children: ReactNode }) {
@@ -209,7 +208,8 @@ export function SettingsTab() {
           <Section title={t('commercialAdmin.settings.sections.billing')}>
             <SwitchSetting k='enforce_billing' />
             <SwitchSetting k='enforce_for_owners' />
-            <SwitchSetting k='allow_unpriced_models' className='sm:col-span-2' />
+            <SwitchSetting k='allow_unpriced_models' />
+            <SelectSetting k='default_currency' options={['CNY', 'USD']} fallback='CNY' />
             <TextSetting k='sell_price_multiplier' numeric />
             <TextSetting k='cny_per_usd' numeric />
             <TextSetting k='fallback_per_1k_micro_usd' numeric />
@@ -236,15 +236,20 @@ export function SettingsTab() {
           <Section title={t('commercialAdmin.settings.sections.alerts')} description={t('commercialAdmin.settings.sectionDesc.alerts')}>
             <SecretSetting k='alert_webhook_url' />
             <SecretSetting k='alert_webhook_secret' />
-            <div className='space-y-2 text-xs sm:col-span-2'>
+            <div className='space-y-3 text-xs sm:col-span-2'>
               {Object.entries(ALERT_GROUPS).map(([group, kinds]) => (
-                <div key={group} className='space-y-1'>
+                <div key={group} className='space-y-1.5'>
                   <div className='font-medium'>{t(`commercialAdmin.settings.alertGroups.${group}`)}</div>
-                  <div className='text-muted-foreground flex flex-wrap gap-x-3 gap-y-1 font-mono'>
+                  <dl className='grid gap-x-4 gap-y-1 sm:grid-cols-[minmax(0,14rem)_1fr]'>
                     {kinds.map((k) => (
-                      <span key={k}>{k}</span>
+                      <Fragment key={k}>
+                        <dt className='truncate font-mono' title={k}>
+                          {k}
+                        </dt>
+                        <dd className='text-muted-foreground mb-1 sm:mb-0'>{t(`commercialAdmin.settings.alertKinds.${k}`)}</dd>
+                      </Fragment>
                     ))}
-                  </div>
+                  </dl>
                 </div>
               ))}
             </div>

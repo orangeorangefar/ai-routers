@@ -493,6 +493,33 @@
         "accounts": "Accounts & security",
         "system": "System"
       },
+      "alertKinds": {
+        "wallet_negative": "A wallet went below zero after settlement: one request used far more than it reserved.",
+        "model_not_priced": "A request for a model with no price was refused (403 model_not_priced).",
+        "unpriced_usage": "Usage of an unpriced model got past admission (e.g. a multipart request) and was settled.",
+        "billing_currency_unsupported": "The system currency cannot be converted, so billing is paused.",
+        "billing_unavailable": "The reservation store is unavailable, so metered requests are refused.",
+        "settlement_failed": "Settling usage, a per-call charge, an estimate or a reconcile run failed.",
+        "rate_limiter_unavailable": "The rate limiter store (RPM or sign-up limits) is unavailable.",
+        "payment_settle_failed": "A successful payment from a callback or query could not be booked.",
+        "payment_query_failed": "Polling the gateway about a pending order failed.",
+        "payment_callback_rejected": "A payment callback failed verification (logged at a capped rate).",
+        "payment_callback_missed": "An order was found paid only by querying: the callback never arrived or was refused.",
+        "payment_refund_failed": "A gateway refund failed or came back abnormal.",
+        "payment_refund_conflict": "The gateway's answer about a refund contradicts the status already booked; an Owner must resolve it.",
+        "payment_refund_unmatched": "The gateway reported a refund that is not booked here, or more than was booked.",
+        "payment_dispute": "A payer disputed a payment; answer it in the gateway dashboard.",
+        "payment_for_closed_account": "A payment arrived for a closed account and needs a refund.",
+        "account_cleanup_failed": "Removing a closed account's two-factor data failed.",
+        "captcha_unavailable": "The Turnstile verification service is unavailable.",
+        "email_delivery_failed": "Sending a verification code email (sign-up or password reset) failed.",
+        "legal_acceptance_failed": "Recording the terms accepted at sign-up failed.",
+        "session_revoke_failed": "Revoking sessions after a password change or account deletion failed.",
+        "session_revocations_stale": "Reloading session revocations failed; a stale list is in use.",
+        "settings_decrypt_failed": "Secrets in the runtime settings could not be decrypted.",
+        "channel_credentials": "Converting upstream channel credentials failed, or some do not decrypt.",
+        "moderation_hit": "A request matched a moderation rule."
+      },
       "options": {
         "open": "Open",
         "invite_only": "Invite only",
@@ -503,7 +530,9 @@
         "percent": "Percentage",
         "fixed": "Fixed amount",
         "block": "Block the request",
-        "log": "Log only"
+        "log": "Log only",
+        "CNY": "Chinese yuan (CNY)",
+        "USD": "US dollar (USD)"
       },
       "payment": {
         "desc": "Secrets show as ***: leave them to keep them, clear and save to remove them. “Test” uses the saved config and only proves the query credentials; the Alipay public key, WeChat APIv3 key and platform key, and the Stripe webhook secret are only format-checked on save.",
@@ -633,6 +662,10 @@
         "allow_unpriced_models": {
           "label": "Allow unpriced models",
           "hint": "Billed at the fallback rate; per-call endpoints still need a call price"
+        },
+        "default_currency": {
+          "label": "Default display currency",
+          "hint": "The currency hint the pricing and wallet APIs return; display only, accounts are always kept in USD"
         },
         "sell_price_multiplier": {
           "label": "Sell price multiplier",

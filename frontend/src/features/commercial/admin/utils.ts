@@ -88,6 +88,7 @@ export const SETTING_FIELDS: Record<string, SettingKind> = {
   enforce_billing: 'bool',
   enforce_for_owners: 'bool',
   allow_unpriced_models: 'bool',
+  default_currency: 'text',
   sell_price_multiplier: 'float',
   cny_per_usd: 'float',
   fallback_per_1k_micro_usd: 'usd',

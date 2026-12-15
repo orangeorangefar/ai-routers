@@ -493,6 +493,33 @@
         "accounts": "账号与安全",
         "system": "系统"
       },
+      "alertKinds": {
+        "wallet_negative": "结算后钱包余额变为负数：单次实际用量远超预留。",
+        "model_not_priced": "请求了没有售价的模型，网关已拒绝（403 model_not_priced）。",
+        "unpriced_usage": "未定价模型的用量绕过了准入检查（如 multipart 请求）并已结算。",
+        "billing_currency_unsupported": "系统币种无法换算，计费暂停。",
+        "billing_unavailable": "预扣存储不可用，计费请求一律拒绝。",
+        "settlement_failed": "用量结算、按次扣费、预估扣费或对账失败。",
+        "rate_limiter_unavailable": "限流存储不可用（RPM 或注册限流）。",
+        "payment_settle_failed": "支付成功的通知或查询结果入账失败。",
+        "payment_query_failed": "轮询待支付订单时网关查询失败。",
+        "payment_callback_rejected": "收到验签失败的支付回调（每分钟限量记录）。",
+        "payment_callback_missed": "订单靠主动查询才发现已支付，回调没有到达或被拒。",
+        "payment_refund_failed": "网关退款失败或结果异常。",
+        "payment_refund_conflict": "网关对退款的回答与本地已结的状态相反，需要人工处理。",
+        "payment_refund_unmatched": "网关报告的退款在本地找不到或金额超出记录。",
+        "payment_dispute": "付款人发起了争议（拒付），请到网关后台处理。",
+        "payment_for_closed_account": "款项到达了已注销的账号，需要退款。",
+        "account_cleanup_failed": "注销账号时清理两步验证数据失败。",
+        "captcha_unavailable": "Turnstile 校验服务不可用。",
+        "email_delivery_failed": "发送验证码邮件失败（注册或找回密码）。",
+        "legal_acceptance_failed": "注册时记录条款同意失败。",
+        "session_revoke_failed": "改密码或注销账号后吊销会话失败。",
+        "session_revocations_stale": "会话吊销列表刷新失败，正在使用旧列表。",
+        "settings_decrypt_failed": "运行时设置中的密钥无法解密。",
+        "channel_credentials": "上游渠道凭证加密转换失败，或有凭证无法解密。",
+        "moderation_hit": "请求命中了内容审核规则。"
+      },
       "options": {
         "open": "开放注册",
         "invite_only": "仅邀请",
@@ -503,7 +530,9 @@
         "percent": "按比例",
         "fixed": "固定金额",
         "block": "拦截请求",
-        "log": "仅记录"
+        "log": "仅记录",
+        "CNY": "人民币 (CNY)",
+        "USD": "美元 (USD)"
       },
       "payment": {
         "desc": "密钥以 *** 显示：不改动则保留，清空后保存即删除。“测试连通性”使用已保存的配置，只验证查单凭据；支付宝公钥、微信 APIv3 密钥与平台公钥、Stripe Webhook 密钥只在保存时校验格式。",
@@ -633,6 +662,10 @@
         "allow_unpriced_models": {
           "label": "允许调用未定价模型",
           "hint": "按兜底费率计费；按次计费接口仍需要按次价格"
+        },
+        "default_currency": {
+          "label": "默认展示币种",
+          "hint": "定价和钱包接口返回的展示币种提示；只影响展示，账户始终按美元记账"
         },
         "sell_price_multiplier": {
           "label": "售价倍率",
