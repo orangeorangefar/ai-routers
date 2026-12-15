@@ -7,8 +7,9 @@
 //   frontend/src/locales/en/commercialAdmin.json
 //   frontend/src/locales/zh-CN/commercialAdmin.json
 // 注意事项:
-//   refund_no 是幂等键：结果未知（断网、500、202 refund_unknown）时必须用同一个单号重试，否则可能退两次；
-//   网关明确失败、不支持原路退款或单号冲突后才换新单号。202 会被 apiRequest 当成功返回，按 code 区分。
+//   refund_no 是幂等键：没收到答复（断网、5xx）时必须用同一个单号重试，否则可能退两次。这个单号按订单记在模块级 Map 里，
+//   关掉对话框再打开也沿用，直到收到答复或订单的退款记录里已经有它；网关明确失败、不支持原路退款或单号冲突后才换新单号。
+//   202 refund_unknown 表示后端已受理、只是网关结果未知：退款记录里能看到它，不再沿用。202 会被 apiRequest 当成功返回，按 code 区分。
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { nanoid } from 'nanoid';
@@ -23,7 +24,7 @@ import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Switch } from '@/components/ui/switch';
 import { formatUSD } from '../api';
-import { adminApi, type AdminOrder, type RefundInput } from './admin-api';
+import { adminApi, type AdminOrder, type Refund, type RefundInput } from './admin-api';
 import { useAdminErrors, useRefreshAdmin } from './hooks';
 import { FormField } from './shared';
 import { errorInfo, refundNoReusable, refundableMicro, usdToMicro } from './utils';
@@ -31,20 +32,30 @@ import { errorInfo, refundNoReusable, refundableMicro, usdToMicro } from './util
 // nanoid, not crypto.randomUUID: the console also runs over plain HTTP on a LAN.
 const newRefundNo = () => `rf-${nanoid(20)}`;
 
+// Refund numbers sent without an answer, by order number. They outlive the dialog so that reopening it sends the
+// same number again: a refund the server booked is then replayed instead of booked a second time.
+const unanswered = new Map<string, string>();
+
 interface Props {
   order: AdminOrder;
+  /** The order's refunds as last listed; a number found there was booked and is not sent again. */
+  refunds?: Refund[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onDone: (order?: AdminOrder) => void;
 }
 
-export function RefundDialog({ order, open, onOpenChange, onDone }: Props) {
+export function RefundDialog({ order, refunds, open, onOpenChange, onDone }: Props) {
   const { t } = useTranslation();
   const { describe } = useAdminErrors();
   const refresh = useRefreshAdmin();
   const remaining = refundableMicro(order);
 
-  const [refundNo, setRefundNo] = useState(newRefundNo);
+  const [carried] = useState(() => {
+    const no = unanswered.get(order.order_no);
+    return no && !refunds?.some((r) => r.refund_no === no) ? no : null;
+  });
+  const [refundNo, setRefundNo] = useState(() => carried ?? newRefundNo());
   const [mode, setMode] = useState<'full' | 'partial'>('full');
   const [amountUsd, setAmountUsd] = useState('');
   const [reason, setReason] = useState('');
@@ -71,6 +82,7 @@ export function RefundDialog({ order, open, onOpenChange, onDone }: Props) {
       return adminApi.createRefund(order.order_no, input);
     },
     onSuccess: (out) => {
+      unanswered.delete(order.order_no);
       refresh();
       if (out.code === 'refund_unknown') {
         // 202: booked, gateway answer unknown. Keep the number in case the Owner sends it again.
@@ -91,6 +103,8 @@ export function RefundDialog({ order, open, onOpenChange, onDone }: Props) {
     onError: (e) => {
       refresh();
       const info = errorInfo(e);
+      if (refundNoReusable(info) && (info.status === 0 || info.status >= 500)) unanswered.set(order.order_no, refundNo);
+      else unanswered.delete(order.order_no);
       if (!refundNoReusable(info)) setRefundNo(newRefundNo());
       let hint: string | undefined;
       if (info.code === 'refund_not_supported') {
@@ -116,6 +130,12 @@ export function RefundDialog({ order, open, onOpenChange, onDone }: Props) {
         </DialogHeader>
 
         <div className='space-y-4'>
+          {carried && (
+            <Alert>
+              <AlertTitle>{t('commercialAdmin.refund.carriedTitle')}</AlertTitle>
+              <AlertDescription>{t('commercialAdmin.refund.carried', { refundNo: carried })}</AlertDescription>
+            </Alert>
+          )}
           <RadioGroup value={mode} onValueChange={(v) => setMode(v === 'partial' ? 'partial' : 'full')} className='flex flex-wrap gap-4'>
             <div className='flex items-center gap-2'>
               <RadioGroupItem id='refund-full' value='full' />

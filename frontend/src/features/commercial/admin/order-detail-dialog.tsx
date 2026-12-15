@@ -76,6 +76,13 @@ function OrderDetail({ initial, onClose }: { initial: AdminOrder; onClose: () =>
     enabled: HAS_REFUNDS.includes(order.status),
   });
 
+  // The refund list comes with the order as it stands: a refund booked while its answer was lost shows up here.
+  const [listedRefunds, setListedRefunds] = useState(refunds.data);
+  if (refunds.data !== listedRefunds) {
+    setListedRefunds(refunds.data);
+    if (refunds.data?.order) setOrder(refunds.data.order);
+  }
+
   const settled = (out: OrderActionResult | { order?: AdminOrder }) => {
     if (out.order) setOrder(out.order);
     refresh();
@@ -310,6 +317,7 @@ function OrderDetail({ initial, onClose }: { initial: AdminOrder; onClose: () =>
         {refundOpen && (
           <RefundDialog
             order={order}
+            refunds={refunds.data?.items}
             open={refundOpen}
             onOpenChange={setRefundOpen}
             onDone={(next) => {

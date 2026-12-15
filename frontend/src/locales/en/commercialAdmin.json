@@ -227,6 +227,8 @@
       "pending": "Refund of {{amount}} sent; waiting for the gateway",
       "unknown": "Refund sent; the gateway's answer is unknown. Sync it from the refund list later.",
       "replayed": "This refund number was sent before; showing that result",
+      "carriedTitle": "The last refund got no answer",
+      "carried": "Refund {{refundNo}} was sent but no answer came back, so it may have gone through. Submitting again reuses this number with the same amount: if the server booked it, you get the earlier result and nothing is refunded twice. Changing the amount fails with a conflict if it was booked.",
       "retryHint": "The outcome is unknown: retrying reuses the same refund number, so it cannot refund twice.",
       "notSupportedHint": "Refund through the payment platform or offline first, then register it here (switched to offline with a new refund number).",
       "insufficientHint": "To take it back anyway, tick “Deduct even past zero” and retry.",
