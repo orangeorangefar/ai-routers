@@ -38,7 +38,9 @@ class ApiError extends Error {
   constructor(
     message: string,
     public status: number,
-    public response?: unknown
+    public response?: unknown,
+    /** Seconds from a Retry-After header, for rate-limit copy. */
+    public retryAfter?: number
   ) {
     super(message);
     this.name = 'ApiError';
@@ -92,7 +94,8 @@ export async function apiRequest<T>(endpoint: string, options: ApiRequestOptions
         // If response is not JSON, use status text
       }
 
-      throw new ApiError(errorMessage, response.status, errorData);
+      const retryAfter = Number(response.headers.get('Retry-After'));
+      throw new ApiError(errorMessage, response.status, errorData, retryAfter > 0 ? retryAfter : undefined);
     }
 
     // Handle empty responses
@@ -135,6 +138,9 @@ export const authApi = {
   signIn: (data: {
     email: string;
     password: string;
+    totp_code?: string;
+    recovery_code?: string;
+    turnstile_token?: string;
   }): Promise<{
     user: AuthUser;
     token: string;

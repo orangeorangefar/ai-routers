@@ -1,31 +1,18 @@
-// 职责: 封装商业化模块所有公开、用户计费与管理员商业运营 REST API 客户端及类型定义。
+// 职责: 封装商业化模块所有公开、用户计费、账户安全与管理员商业运营 REST API 客户端及类型定义。
 // 关联文件:
 //   frontend/src/lib/api-client.ts
 //   frontend/src/config/brand.ts
-//   frontend/src/features/commercial/portal/index.tsx
+//   frontend/src/features/commercial/money.ts
 //   frontend/src/features/commercial/billing/index.tsx
-//   frontend/src/features/commercial/admin/index.tsx
+//   frontend/src/features/commercial/account/index.tsx
+// 注意事项:
+//   字段名照后端 JSON（internal/commercial/models.go 等）；注册接口是 camelCase，其余是 snake_case。
+//   commercialAdminApi 与管理端类型由商业运营后台使用，改动前先确认 features/commercial/admin。
 
 import { apiRequest } from '@/lib/api-client';
 import type { AuthUser } from '@/stores/authStore';
 
-export const MICRO_USD_PER_USD = 1_000_000;
-
-export function microToUSD(micro: number | undefined | null): number {
-  return (micro ?? 0) / MICRO_USD_PER_USD;
-}
-
-export function formatUSD(micro: number | undefined | null, digits = 4): string {
-  const v = microToUSD(micro);
-  if (Math.abs(v) >= 1) {
-    return `$${v.toFixed(Math.min(digits, 2))}`;
-  }
-  return `$${v.toFixed(digits)}`;
-}
-
-export function formatCNY(cnyCents: number | undefined | null): string {
-  return `¥${((cnyCents ?? 0) / 100).toFixed(2)}`;
-}
+export { formatCNY, formatUSD, MICRO_USD_PER_USD, microToUSD } from './money';
 
 export interface PublicBrandInfo {
   brand_name: string;
@@ -60,6 +47,13 @@ export interface PublicModelPricing {
   tool_call: boolean;
   modalities_input: string[];
   modalities_output: string[];
+  /** Price of one call, for models billed per request (images, video, audio). */
+  per_request_usd: number;
+  /** False when some route has no price or no channel serves the model: calls are refused. */
+  priced: boolean;
+  price_source: 'channel' | 'model_library' | '';
+  /** Several channels serve the model and each price shown is the highest of them. */
+  highest_of_channels: boolean;
 }
 
 export interface CommercialPlan {
@@ -76,6 +70,19 @@ export interface CommercialPlan {
   allowed_models: string[];
   sort_order: number;
   enabled: boolean;
+  /** Days one purchase lasts (duration_days restated); a plan is not a calendar month. */
+  period_days: number;
+  /** Quota for the whole period (monthly_quota_micro restated). */
+  period_quota_micro: number;
+}
+
+/** A plan as the current user may buy it now. */
+export interface PurchasablePlan extends CommercialPlan {
+  /** The user holds this plan: buying extends it to renew_expires_at. */
+  can_renew: boolean;
+  renew_expires_at: string | null;
+  /** Another plan is active until then; buying this one is refused with 409 plan_switch_blocked. */
+  switch_blocked_until: string | null;
 }
 
 export interface CommercialWallet {
@@ -102,12 +109,19 @@ export interface UserSubscription {
   plan_name_en?: string;
   daily_quota_micro?: number;
   monthly_quota_micro?: number;
+  allowed_models?: string[];
   status: string;
   started_at: string;
   expires_at: string;
   daily_used_micro: number;
   daily_reset_at: string;
   period_used_micro: number;
+  price_micro: number;
+  paid_micro: number;
+  period_days: number;
+  period_quota_micro: number;
+  /** Set on the purchase that renewed this subscription. */
+  renewed?: boolean;
 }
 
 export interface WalletDashboard {
@@ -125,7 +139,6 @@ export interface LedgerEntry {
   entry_type: string;
   delta_micro: number;
   balance_after_micro: number;
-  upstream_cost_micro: number;
   retail_charge_micro: number;
   currency: string;
   ref_id: string;
@@ -135,6 +148,14 @@ export interface LedgerEntry {
   note?: string;
   created_at: string;
 }
+
+export type OrderStatus = 'pending' | 'paid' | 'expired' | 'cancelled' | 'failed' | 'refunded' | 'partially_refunded';
+
+/** How to take the payer to the gateway; only pending non-sandbox orders carry one. */
+export type PaymentInstruction =
+  | { type: 'redirect'; url: string }
+  | { type: 'qrcode'; qr_code: string }
+  | { type: 'form'; method: 'POST'; action: string; fields: Record<string, string> };
 
 export interface CommercialOrder {
   id: number;
@@ -148,13 +169,40 @@ export interface CommercialOrder {
   amount_micro: number;
   pay_amount_cny_cents: number;
   currency: string;
-  status: string;
+  status: OrderStatus;
   provider_trade_no?: string;
   pay_url?: string;
   qr_code?: string;
   paid_at?: string;
   expires_at: string;
   created_at: string;
+  updated_at?: string;
+  /** Credits refunded so far, pending refunds included. */
+  refunded_micro: number;
+  subscription_id?: number;
+  payment: PaymentInstruction | null;
+}
+
+export interface UserCharge {
+  /** usage: settled from reported usage; per_call: a fixed price per call; estimate: charged without usage. */
+  type: 'usage' | 'per_call' | 'estimate';
+  id: number;
+  created_at: string;
+  model: string;
+  request_id: number;
+  retail_charge_micro: number;
+  plan_paid_micro: number;
+  wallet_paid_micro: number;
+  paid_from: 'plan' | 'wallet' | 'plan+wallet' | 'none';
+  estimated: boolean;
+}
+
+export interface ChargePage {
+  items: UserCharge[];
+  total: number;
+  from: string;
+  to: string;
+  quota_timezone: string;
 }
 
 export interface PaymentChannelInfo {
@@ -287,6 +335,65 @@ export interface ProfitOverview {
   top_models: ModelProfitSummary[];
 }
 
+export type RegistrationMode = 'open' | 'invite_only' | 'closed';
+
+export interface AuthConfig {
+  registration_mode: RegistrationMode;
+  email_verification_required: boolean;
+  password_reset_enabled: boolean;
+  turnstile_enabled: boolean;
+  turnstile_site_key: string;
+}
+
+export interface Announcement {
+  id: number;
+  title_zh: string;
+  title_en: string;
+  /** Plain text or Markdown, never HTML. */
+  body_zh: string;
+  body_en: string;
+  level: 'info' | 'warning' | 'critical';
+  starts_at: string | null;
+  ends_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Operator contact and filing details; each field is left out until the operator sets it. */
+export interface PublicSiteInfo {
+  support_url?: string;
+  support_email?: string;
+  icp_number?: string;
+  police_record_number?: string;
+  police_record_url?: string;
+  announcements: Announcement[];
+}
+
+export const LEGAL_SLUGS = ['terms', 'privacy', 'refund', 'acceptable_use'] as const;
+export type LegalSlug = (typeof LEGAL_SLUGS)[number];
+
+export interface LegalDoc {
+  slug: LegalSlug;
+  locale: 'zh' | 'en';
+  version: number;
+  title: string;
+  body_markdown: string;
+  updated_at: string;
+}
+
+export interface RegisterPayload {
+  email: string;
+  password: string;
+  firstName: string;
+  lastName?: string;
+  preferLanguage?: string;
+  inviteCode?: string;
+  emailCode?: string;
+  turnstileToken?: string;
+  /** Versions of the terms and privacy policy the form showed; older ones fail with 409 legal_outdated. */
+  legalVersions?: Partial<Record<'terms' | 'privacy', number>>;
+}
+
 export const commercialPublicApi = {
   getBrand: () => apiRequest<PublicBrandInfo>('/commercial/public/brand'),
   getPricing: () =>
@@ -295,16 +402,19 @@ export const commercialPublicApi = {
       plans: CommercialPlan[];
       currency: string;
       cny_per_usd: number;
-      sell_price_multiplier: number;
     }>('/commercial/public/pricing'),
-  register: (payload: {
-    email: string;
-    password: string;
-    firstName: string;
-    lastName?: string;
-    preferLanguage?: string;
-    inviteCode?: string;
-  }) =>
+  getAuthConfig: () => apiRequest<AuthConfig>('/commercial/public/auth-config'),
+  getSite: () => apiRequest<PublicSiteInfo>('/commercial/public/site'),
+  getLegalDoc: (slug: LegalSlug, locale: 'zh' | 'en') =>
+    apiRequest<LegalDoc>(`/commercial/public/legal/${slug}?locale=${locale}`),
+  requestEmailCode: (payload: { email: string; purpose: 'register' | 'reset_password'; language?: string; turnstile_token?: string }) =>
+    apiRequest<{ ok: boolean; expires_in_seconds: number; resend_after_seconds: number }>('/commercial/public/email-code', {
+      method: 'POST',
+      body: payload,
+    }),
+  resetPassword: (payload: { email: string; code: string; new_password: string; turnstile_token?: string }) =>
+    apiRequest<{ ok: boolean }>('/commercial/auth/reset-password', { method: 'POST', body: payload }),
+  register: (payload: RegisterPayload) =>
     apiRequest<{ user: AuthUser; token: string; wallet: CommercialWallet }>('/commercial/auth/register', {
       method: 'POST',
       body: payload,
@@ -318,7 +428,7 @@ export const commercialUserApi = {
       `/admin/commercial/ledger?limit=${limit}&offset=${offset}${entryType ? `&entry_type=${encodeURIComponent(entryType)}` : ''}`,
       { requireAuth: true }
     ),
-  listPlans: () => apiRequest<{ items: CommercialPlan[] }>('/admin/commercial/plans', { requireAuth: true }),
+  listPlans: () => apiRequest<{ items: PurchasablePlan[] }>('/admin/commercial/plans', { requireAuth: true }),
   subscribePlan: (planId: number) =>
     apiRequest<{ subscription: UserSubscription; wallet: CommercialWallet }>(`/admin/commercial/plans/${planId}/subscribe`, {
       method: 'POST',
@@ -332,6 +442,7 @@ export const commercialUserApi = {
     plan_id?: number;
     provider: string;
     pay_channel?: string;
+    client?: 'pc' | 'mobile';
   }) =>
     apiRequest<CommercialOrder>('/admin/commercial/orders', {
       method: 'POST',
@@ -342,6 +453,16 @@ export const commercialUserApi = {
     apiRequest<{ items: CommercialOrder[]; total: number }>(`/admin/commercial/orders?limit=${limit}&offset=${offset}`, {
       requireAuth: true,
     }),
+  getOrder: (orderNo: string) =>
+    apiRequest<CommercialOrder>(`/admin/commercial/orders/${encodeURIComponent(orderNo)}`, { requireAuth: true }),
+  /** result: cancelled, or credited / already_paid when the gateway had the payment after all. */
+  cancelOrder: (orderNo: string) =>
+    apiRequest<{ order: CommercialOrder; result: 'cancelled' | 'credited' | 'already_paid' }>(
+      `/admin/commercial/orders/${encodeURIComponent(orderNo)}/cancel`,
+      { method: 'POST', requireAuth: true }
+    ),
+  listCharges: (days: number, limit: number, offset: number) =>
+    apiRequest<ChargePage>(`/admin/commercial/charges?days=${days}&limit=${limit}&offset=${offset}`, { requireAuth: true }),
   sandboxPayOrder: (orderNo: string) =>
     apiRequest<{ order: CommercialOrder; already_paid: boolean }>(`/admin/commercial/orders/${encodeURIComponent(orderNo)}/sandbox-pay`, {
       method: 'POST',
@@ -354,6 +475,46 @@ export const commercialUserApi = {
       requireAuth: true,
     }),
   getInvites: () => apiRequest<InviteOverview>('/admin/commercial/invites', { requireAuth: true }),
+};
+
+export interface MfaStatus {
+  enabled: boolean;
+  /** A setup was started and awaits its first code. */
+  pending: boolean;
+  enabled_at?: string | null;
+  recovery_codes_remaining: number;
+}
+
+export const commercialAccountApi = {
+  getMfaStatus: () => apiRequest<MfaStatus>('/admin/commercial/mfa', { requireAuth: true }),
+  setupMfa: (password: string) =>
+    apiRequest<{ secret: string; otpauth_uri: string }>('/admin/commercial/mfa/setup', {
+      method: 'POST',
+      body: { password },
+      requireAuth: true,
+    }),
+  enableMfa: (totpCode: string) =>
+    apiRequest<{ enabled: boolean; recovery_codes: string[] }>('/admin/commercial/mfa/enable', {
+      method: 'POST',
+      body: { totp_code: totpCode },
+      requireAuth: true,
+    }),
+  disableMfa: (payload: { password: string; totp_code?: string; recovery_code?: string }) =>
+    apiRequest<{ enabled: boolean }>('/admin/commercial/mfa/disable', { method: 'POST', body: payload, requireAuth: true }),
+  regenerateRecoveryCodes: (totpCode: string) =>
+    apiRequest<{ recovery_codes: string[] }>('/admin/commercial/mfa/regenerate-recovery-codes', {
+      method: 'POST',
+      body: { totp_code: totpCode },
+      requireAuth: true,
+    }),
+  logoutAllSessions: () => apiRequest<{ ok: boolean }>('/admin/commercial/sessions/logout-all', { method: 'POST', requireAuth: true }),
+  exportData: () => apiRequest<Record<string, unknown>>('/admin/commercial/account/export', { requireAuth: true }),
+  deleteAccount: (payload: { password: string; confirm_forfeit: boolean }) =>
+    apiRequest<{ ok: boolean; forfeited_micro: number }>('/admin/commercial/account/delete', {
+      method: 'POST',
+      body: payload,
+      requireAuth: true,
+    }),
 };
 
 export const commercialAdminApi = {
