@@ -93,11 +93,6 @@ export const dailyRequestStatsSchema = z.object({
   cost: z.number(),
 });
 
-export const hourlyRequestStatsSchema = z.object({
-  hour: z.number(),
-  count: z.number(),
-});
-
 export const topProjectsSchema = z.object({
   projectId: z.string(),
   projectName: z.string(),
@@ -145,7 +140,6 @@ export type CostByChannel = z.infer<typeof costByChannelSchema>;
 export type CostByModel = z.infer<typeof costByModelSchema>;
 export type CostByAPIKey = z.infer<typeof costByAPIKeySchema>;
 export type DailyRequestStats = z.infer<typeof dailyRequestStatsSchema>;
-export type HourlyRequestStats = z.infer<typeof hourlyRequestStatsSchema>;
 export type TopProjects = z.infer<typeof topProjectsSchema>;
 export type ChannelSuccessRate = z.infer<typeof channelSuccessRateSchema>;
 export type ModelPerformanceStat = z.infer<typeof modelPerformanceStatSchema>;
@@ -290,15 +284,6 @@ const DAILY_REQUEST_STATS_QUERY = `
       count
       tokens
       cost
-    }
-  }
-`;
-
-const HOURLY_REQUEST_STATS_QUERY = `
-  query GetHourlyRequestStats($date: String) {
-    hourlyRequestStats(date: $date) {
-      hour
-      count
     }
   }
 `;
@@ -563,19 +548,6 @@ export function useDailyRequestStats() {
     queryFn: async () => {
       const data = await graphqlRequest<{ dailyRequestStats: DailyRequestStats[] }>(DAILY_REQUEST_STATS_QUERY);
       return data.dailyRequestStats.map((item) => dailyRequestStatsSchema.parse(item));
-    },
-    refetchInterval: DASHBOARD_SLOW_REFETCH_MS,
-    staleTime: DASHBOARD_SLOW_REFETCH_MS,
-    refetchOnWindowFocus: false,
-  });
-}
-
-export function useHourlyRequestStats(date?: string) {
-  return useQuery({
-    queryKey: ['hourlyRequestStats', date],
-    queryFn: async () => {
-      const data = await graphqlRequest<{ hourlyRequestStats: HourlyRequestStats[] }>(HOURLY_REQUEST_STATS_QUERY, { date });
-      return data.hourlyRequestStats.map((item) => hourlyRequestStatsSchema.parse(item));
     },
     refetchInterval: DASHBOARD_SLOW_REFETCH_MS,
     staleTime: DASHBOARD_SLOW_REFETCH_MS,
