@@ -113,6 +113,10 @@ export AXONHUB_E2E_DB_DSN="${AXONHUB_E2E_DB_DSN:-}"
 export AXONHUB_E2E_DB_DIALECT="${AXONHUB_E2E_DB_DIALECT:-}"
 export AXONHUB_E2E_USE_EXISTING_DB="${AXONHUB_E2E_USE_EXISTING_DB:-false}"
 export AXONHUB_E2E_KEEP_DB="$KEEP_DB"
+# The backend and the specs share these: setup.spec.ts fills in the init token, and specs that rely on
+# upstream-only behaviour skip themselves while the commercial module is on.
+export AXONHUB_SERVER_INIT_TOKEN="${AXONHUB_SERVER_INIT_TOKEN:-$(openssl rand -hex 24)}"
+export AXONHUB_COMMERCIAL_ENABLED="${AXONHUB_COMMERCIAL_ENABLED:-true}"
 
 # Start backend with specified database type
 ./scripts/e2e/e2e-backend.sh start

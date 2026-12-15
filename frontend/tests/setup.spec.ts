@@ -60,6 +60,12 @@ test.describe('System Setup', () => {
       await page.getByRole('textbox', { name: /Owner Email/i }).fill(ownerEmail)
       await page.getByLabel(/Owner Password/i).fill(ownerPassword)
       await page.getByRole('textbox', { name: /Brand Name/i }).fill('AxonHub')
+      // scripts/e2e/e2e-test.sh generates the token and hands it to the backend and to Playwright.
+      const initToken = process.env.AXONHUB_SERVER_INIT_TOKEN
+      if (!initToken) {
+        throw new Error('AXONHUB_SERVER_INIT_TOKEN is not set: run scripts/e2e/e2e-test.sh, or export the token e2e-backend.sh printed')
+      }
+      await page.getByTestId('init-token').fill(initToken)
 
       // Submit initialization form
       const submitButton = page.getByRole('button', { name: /Initialize System|初始化系统/i })

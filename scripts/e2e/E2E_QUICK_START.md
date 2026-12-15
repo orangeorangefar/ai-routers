@@ -11,7 +11,7 @@ pnpm test:e2e
 **That's it!** The script will automatically:
 1. Remove old E2E database
 2. Start backend server (port 8099)
-3. Start frontend server (port 5173)
+3. Start frontend server (port 9527)
 4. Run initialization tests
 5. Run all tests in parallel
 6. Automatically stop backend server after tests
@@ -20,7 +20,7 @@ pnpm test:e2e
 
 1. ✅ **Remove old database** - Delete `axonhub-e2e.db`
 2. ✅ **Start backend server** - Start on port 8099 with `axonhub-e2e.db`
-3. ✅ **Start frontend server** - Start on port 5173
+3. ✅ **Start frontend server** - Start on port 9527
 4. ✅ **Initialize system** - Run `setup.spec.ts`, create random owner account
 5. ✅ **Parallel tests** - All other tests run in parallel
 6. ✅ **Auto cleanup** - Stop backend server after tests
@@ -193,6 +193,15 @@ AXONHUB_ADMIN_PASSWORD=pwd123456  # Owner password
 AXONHUB_API_URL=http://localhost:8099  # Backend API URL
 ```
 
+## Commercial module
+
+`e2e-test.sh` starts the backend with the commercial module on (`AXONHUB_COMMERCIAL_ENABLED=true`), as in production, and with sandbox payment allowed (`AXONHUB_COMMERCIAL_ENABLE_SANDBOX_PAYMENT=true`), so the commercial specs can pay orders without a payment provider.
+
+- `AXONHUB_SERVER_INIT_TOKEN`: `POST /admin/system/initialize` requires it, and `setup.spec.ts` types it into the initialization form. When it is unset, `e2e-test.sh` generates a random token and passes it to the backend and to Playwright. `e2e-backend.sh start` run on its own prints the token it generated; export it before you run Playwright by hand.
+- `AXONHUB_COMMERCIAL_ENABLED=false pnpm test:e2e` runs the suite against upstream behaviour. The `commercial-*.spec.ts` specs skip themselves then.
+- With the module on, some upstream behaviour changes on purpose (see `docs/commercial/UPGRADE_NOTES.md`). For example, a visitor at `/` lands on the `/portal` storefront instead of `/sign-in`, so `gotoAndEnsureAuth` opens `/sign-in` itself.
+- The commercial specs run `scripts/smoke/mock_upstream.py` on a free local port as the upstream provider. The backend accepts 5 self-registrations per IP per hour and counts them in memory. Reruns against a backend that is already running can hit 429; `e2e-backend.sh restart` resets the count along with the database.
+
 ## Configuration
 
 **Backend configuration:**
@@ -201,7 +210,7 @@ AXONHUB_API_URL=http://localhost:8099  # Backend API URL
 - Logs: `e2e-backend.log`
 
 **Frontend configuration:**
-- Port: 5173
+- Port: 9527
 - API URL: `http://localhost:8099`
 
 **Test configuration:**
@@ -336,7 +345,7 @@ pnpm test:e2e
 **就这么简单！** 脚本会自动：
 1. 删除旧的 E2E 数据库
 2. 启动后端服务（端口 8099）
-3. 启动前端服务（端口 5173）
+3. 启动前端服务（端口 9527）
 4. 运行初始化测试
 5. 并行运行所有测试
 6. 测试结束后自动停止后端服务
@@ -345,7 +354,7 @@ pnpm test:e2e
 
 1. ✅ **删除旧数据库** - 删除 `axonhub-e2e.db`
 2. ✅ **启动后端服务** - 在端口 8099 上启动，使用 `axonhub-e2e.db`
-3. ✅ **启动前端服务** - 在端口 5173 上启动
+3. ✅ **启动前端服务** - 在端口 9527 上启动
 4. ✅ **初始化系统** - 运行 `setup.spec.ts`，创建随机 owner 账户
 5. ✅ **并行测试** - 所有其他测试并行运行
 6. ✅ **自动清理** - 测试结束后停止后端服务
@@ -518,6 +527,15 @@ AXONHUB_ADMIN_PASSWORD=pwd123456  # Owner 密码
 AXONHUB_API_URL=http://localhost:8099  # 后端 API 地址
 ```
 
+## 商业模块
+
+`e2e-test.sh` 启动后端时打开商业模块（`AXONHUB_COMMERCIAL_ENABLED=true`），与生产环境一致，并允许沙箱支付（`AXONHUB_COMMERCIAL_ENABLE_SANDBOX_PAYMENT=true`），商业用例不需要真实支付渠道就能付款。
+
+- `AXONHUB_SERVER_INIT_TOKEN`：`POST /admin/system/initialize` 必须带这个令牌，`setup.spec.ts` 会把它填进初始化表单。没有设置时，`e2e-test.sh` 生成一个随机令牌，同时交给后端和 Playwright。单独运行 `e2e-backend.sh start` 会打印它生成的令牌，手动跑 Playwright 前先 export。
+- `AXONHUB_COMMERCIAL_ENABLED=false pnpm test:e2e` 按上游行为运行，此时 `commercial-*.spec.ts` 自动跳过。
+- 商业模块打开后，部分上游行为有意改变（见 `docs/commercial/UPGRADE_NOTES.md`）。例如访客打开 `/` 会进入 `/portal` 官网而不是 `/sign-in`，所以 `gotoAndEnsureAuth` 会自己打开 `/sign-in`。
+- 商业用例在本机空闲端口启动 `scripts/smoke/mock_upstream.py` 作为上游。后端每个 IP 每小时只允许自助注册 5 次，计数保存在内存里。对同一个运行中的后端重复跑用例可能遇到 429，`e2e-backend.sh restart` 会连同数据库一起重置计数。
+
 ## 配置说明
 
 **后端配置:**
@@ -526,7 +544,7 @@ AXONHUB_API_URL=http://localhost:8099  # 后端 API 地址
 - 日志: `e2e-backend.log`
 
 **前端配置:**
-- 端口: 5173
+- 端口: 9527
 - API 地址: `http://localhost:8099`
 
 **测试配置:**
