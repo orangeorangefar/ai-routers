@@ -223,8 +223,15 @@ test.describe('Channel override template manager layout', () => {
     await row.getByTestId('row-actions').click()
     await page.getByRole('menu').getByRole('menuitem', { name: /Overrides|覆盖设置/i }).click()
     const overrideDialog = page.getByRole('dialog').filter({ has: page.getByTestId('override-dialog-title') })
-    await overrideDialog.getByRole('combobox').first().click()
-    await page.getByTestId(/^template-edit-/).first().click()
+    const picker = overrideDialog.getByRole('combobox').first()
+    const editTemplate = page.getByTestId(/^template-edit-/).first()
+    // Under load a click that lands while the dialog is still opening can leave the picker closed, so open it
+    // until the list shows.
+    await expect(async () => {
+      if ((await picker.getAttribute('aria-expanded')) !== 'true') await picker.click()
+      await expect(editTemplate).toBeVisible({ timeout: 2000 })
+    }).toPass({ timeout: 15000 })
+    await editTemplate.click()
 
     // Stacked name, description and tabs must not squeeze the operations area to nothing: Add Operation
     // stays reachable and the new row stays inside the dialog.
