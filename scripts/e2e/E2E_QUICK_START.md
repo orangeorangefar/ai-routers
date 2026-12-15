@@ -210,7 +210,10 @@ AXONHUB_API_URL=http://localhost:8099  # Backend API URL
 
 - `usage-logs.spec.ts` was removed: upstream merged the Usage Logs page into Requests.
 - `copilot-device-flow.spec.ts` skips two cases. "already connected state with existing credentials" needs an API key field that the Copilot channel form no longer has, and "requires project selection" no longer applies because the Copilot OAuth routes are system-level.
-- The other `test.skip()` calls in upstream specs skip at run time when a precondition is missing (for example no pagination controls).
+- The other `test.skip()` calls in upstream specs skip at run time when a precondition is missing. On a fresh database a full run skips eight of them:
+  - `channels.spec.ts`: "can test a channel" (it looks for a button named Test, but the row's quick test button is an icon with no accessible name; the Health Check toolbar path is covered by `render-sync-smoke.spec.ts`), "can filter channels by type" (the toolbar has no Type filter), "can navigate between pages" (one page of channels), "can filter channels by tags" (the Tags filter only appears once some channel has a tag).
+  - `project-users.spec.ts`: "can edit user roles and scopes" and "can remove user from project" look for a member who is not a project owner, but the first test ticks the first two checkboxes of the add dialog and the first one is Project Owner, so every added user is an owner. "can filter users by name or email" looks for a search placeholder, and the field says "Filter users...".
+  - `projects.spec.ts`: "can navigate between pages" (one page of projects).
 - The plugin header action and frame tests are not Playwright specs: run `node --test tests/plugin-actions/browser.test.mjs` from `frontend/`. They start their own Vite server on a free port and mock the backend.
 
 ## Configuration
@@ -555,7 +558,10 @@ AXONHUB_API_URL=http://localhost:8099  # 后端 API 地址
 
 - 删除了 `usage-logs.spec.ts`：上游已把用量日志页并入请求页。
 - `copilot-device-flow.spec.ts` 跳过两个用例。「已有凭证时显示已连接」需要 Copilot 渠道表单里的 API Key 输入框，现在表单没有了；「需要选择项目」不再适用，因为 Copilot OAuth 接口是系统级的。
-- 上游用例里其余的 `test.skip()` 是运行时缺少前提条件时跳过（例如没有分页控件）。
+- 上游用例里其余的 `test.skip()` 是运行时缺少前提条件时跳过。新数据库上跑全量会跳过其中 8 个：
+  - `channels.spec.ts`：「can test a channel」（它找名为 Test 的按钮，但行内的快速测试按钮只有图标、没有可访问名称；工具栏 Health Check 这条路径由 `render-sync-smoke.spec.ts` 覆盖）、「can filter channels by type」（工具栏没有 Type 筛选）、「can navigate between pages」（渠道只有一页）、「can filter channels by tags」（有渠道带标签后才显示 Tags 筛选）。
+  - `project-users.spec.ts`：「can edit user roles and scopes」和「can remove user from project」要找非项目所有者的成员，但第一个用例会勾选添加弹窗的前两个复选框，第一个就是「项目所有者」，所以加进来的用户都是所有者；「can filter users by name or email」按搜索类占位符找输入框，实际占位符是「Filter users...」。
+  - `projects.spec.ts`：「can navigate between pages」（项目只有一页）。
 - 插件顶栏动作和插件框架的测试不是 Playwright 用例：在 `frontend/` 下运行 `node --test tests/plugin-actions/browser.test.mjs`。它在空闲端口启动自己的 Vite 服务，并 mock 后端。
 
 ## 配置说明
