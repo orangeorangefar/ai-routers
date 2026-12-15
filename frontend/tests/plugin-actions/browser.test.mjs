@@ -108,7 +108,7 @@ test('overflow and mobile menus open a persistent dialog; locale change creates 
       await expect(page.getByRole('heading', { name: '操作 3' })).toBeVisible();
       await expect.poll(() => sessions.length).toBe(2);
       await expect(page.frameLocator('iframe').locator('#init')).toContainText('"locale":"zh"');
-      await page.getByRole('button', { name: 'Close', exact: true }).click();
+      await page.getByRole('button', { name: '关闭', exact: true }).click(); // the dialog's close label follows the locale
       await expect(page.getByTestId('plugin-header-overflow')).toBeFocused();
       assert.deepEqual(errors, []);
     } finally { await page.close(); }

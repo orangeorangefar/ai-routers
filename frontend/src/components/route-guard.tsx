@@ -44,8 +44,8 @@ function ForbiddenPage({ onGoBack }: { onGoBack: () => void }) {
   const { t } = useTranslation();
 
   return (
-    <div className='flex h-screen items-center justify-center'>
-      <div className='max-w-md text-center'>
+    <div className='flex h-screen items-center justify-center px-4'>
+      <div className='w-full max-w-md text-center'>
         <div className='mb-6'>
           <IconShieldX className='mx-auto h-16 w-16 text-red-500' />
         </div>
