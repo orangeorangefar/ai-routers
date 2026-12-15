@@ -137,7 +137,7 @@ export function ThreadsTable({
       {loadFailed ? (
         <TableLoadError onRetry={onRefresh} retrying={fetching} className='mt-4' />
       ) : (
-        <div className='shadow-soft relative mt-4 flex-1 overflow-auto rounded-2xl border border-[var(--table-border)]'>
+        <div className='shadow-soft @container relative mt-4 flex-1 overflow-auto rounded-2xl border border-[var(--table-border)]'>
           <Table data-testid='threads-table' className='border-separate border-spacing-0 rounded-2xl bg-[var(--table-background)]'>
             <TableHeader className='sticky top-0 z-20 bg-[var(--table-header)] shadow-sm'>
               {table.getHeaderGroups().map((headerGroup) => (
@@ -189,8 +189,9 @@ export function ThreadsTable({
                 </AnimatePresence>
               ) : (
                 <TableRow className='!bg-[var(--table-background)]'>
-                  <TableCell colSpan={threadsColumns.length} className='h-24 !bg-[var(--table-background)] text-center'>
-                    {t('common.noData')}
+                  <TableCell colSpan={threadsColumns.length} className='!bg-[var(--table-background)] p-0'>
+                    {/* Centred in the visible part of the scroller, not the full table width, so it stays on screen on a phone. */}
+                    <div className='sticky left-0 flex h-24 w-[100cqw] items-center justify-center'>{t('common.noData')}</div>
                   </TableCell>
                 </TableRow>
               )}
