@@ -40,13 +40,16 @@ export function useRequestPermissions(): RequestPermissions {
   const permissions = useMemo(() => {
     // 合并系统级和项目级权限
     const userScopes = [...systemScopes, ...projectScopes];
+    // Channels are system-level: the backend returns them only to the owner and read_channels holders, never to a
+    // project owner as such (e.g. a commercial tenant in its personal project).
+    const canViewChannels = isOwner || systemScopes.includes('*') || systemScopes.includes('read_channels');
 
     // Owner用户拥有所有权限
     if (isProjectOwner || userScopes.includes('*')) {
       return {
         canViewUsers: true,
         canViewApiKeys: true,
-        canViewChannels: true,
+        canViewChannels,
         canViewRoles: true,
         canViewCallerUser: isProjectOwner,
       };
@@ -55,11 +58,11 @@ export function useRequestPermissions(): RequestPermissions {
     return {
       canViewUsers: userScopes.includes('read_users'),
       canViewApiKeys: userScopes.includes('read_api_keys'),
-      canViewChannels: userScopes.includes('read_channels'),
+      canViewChannels,
       canViewRoles: userScopes.includes('read_roles'),
       canViewCallerUser: false,
     };
-  }, [systemScopes, projectScopes, isProjectOwner]);
+  }, [systemScopes, projectScopes, isOwner, isProjectOwner]);
 
   return permissions;
 }

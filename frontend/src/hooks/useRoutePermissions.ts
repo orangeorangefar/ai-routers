@@ -2,6 +2,8 @@ import { useMemo } from 'react';
 import { routeConfigs, type RouteConfig, type RouteGroup, type ScopeLevel } from '@/config/route-permission';
 import { useAuthStore } from '@/stores/authStore';
 import { useSelectedProjectId } from '@/stores/projectStore';
+import { COMMERCIAL_NAV_URLS, TENANT_HIDDEN_NAV_URLS } from '@/lib/tenant';
+import { useTenant } from '@/hooks/use-tenant';
 import { type NavGroup, type NavItem } from '@/components/layout/types';
 import { useMe } from '@/features/auth/data/auth';
 
@@ -9,6 +11,7 @@ export function useRoutePermissions() {
   const { user: authUser } = useAuthStore((state) => state.auth);
   const { data: meData } = useMe();
   const selectedProjectId = useSelectedProjectId();
+  const { isTenant, commercialEnabled } = useTenant();
 
   // Use data from me query if available, otherwise fall back to auth store
   const user = meData || authUser;
@@ -36,8 +39,15 @@ export function useRoutePermissions() {
     return project?.isOwner || false;
   }, [isOwner, selectedProjectId, projects]);
 
-  // 检查路由权限（根据 scopeLevel 决定检查哪个级别的权限）
-  const hasRouteAccess = (routeConfig: RouteConfig, groupScopeLevel?: ScopeLevel): boolean => {
+  // 检查路由权限（根据 scopeLevel 决定检查哪个级别的权限）；侧边栏和 RouteGuard 共用这一条规则。
+  const hasRouteAccess = (
+    routeConfig: Pick<RouteConfig, 'requireSystemOwner' | 'requireProjectOwner' | 'requiredScopes' | 'scopeLevel'>,
+    groupScopeLevel?: ScopeLevel
+  ): boolean => {
+    if (routeConfig.requireSystemOwner) {
+      return isOwner;
+    }
+
     // 检查项目所有者权限限制
     if (routeConfig.requireProjectOwner && !isProjectOwner) {
       return false;
@@ -116,6 +126,13 @@ export function useRoutePermissions() {
       return items
         .filter((item) => {
           if ('url' in item) {
+            // Tenants get a short project menu; the pages stay reachable by URL.
+            if (isTenant && TENANT_HIDDEN_NAV_URLS.includes(item.url as string)) {
+              return false;
+            }
+            if (commercialEnabled === false && COMMERCIAL_NAV_URLS.includes(item.url as string)) {
+              return false;
+            }
             const access = checkRouteAccess(item.url as string);
 
             // 如果是隐藏模式且没有权限，则过滤掉
@@ -139,7 +156,7 @@ export function useRoutePermissions() {
           return item;
         });
     };
-  }, [checkRouteAccess]);
+  }, [checkRouteAccess, isTenant, commercialEnabled]);
 
   // 过滤导航组
   const filterNavGroups = useMemo(() => {
@@ -168,6 +185,7 @@ export function useRoutePermissions() {
     projectScopes,
     isOwner,
     isProjectOwner,
+    hasRouteAccess,
     checkRouteAccess,
     checkGroupAccess,
     filterNavItems,

@@ -12,6 +12,7 @@ import {
   IconQuestionMark,
   IconRoute,
 } from '@tabler/icons-react';
+import { usePublicBrand } from '@/config/brand';
 import { zhCN, enUS } from 'date-fns/locale';
 import { Ban, FileText } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -19,6 +20,7 @@ import { toast } from 'sonner';
 import { cn, extractNumberID, formatUserName } from '@/lib/utils';
 import { formatDuration } from '@/utils/format-duration';
 import { usePaginationSearch } from '@/hooks/use-pagination-search';
+import { useTenant } from '@/hooks/use-tenant';
 import { usePermissions } from '@/hooks/usePermissions';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -26,6 +28,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { DataTableColumnHeader } from '@/components/data-table-column-header';
 import { useGeneralSettings, useSecuritySettings, useUpdateSecuritySettings } from '@/features/system/data/system';
 import { useRequestPermissions } from '../../../hooks/useRequestPermissions';
+import { retailChargeOf, type RetailCharge } from '../data/retail-charges';
 import { Request } from '../data/schema';
 import { type MetricColorKey, metricColorTextClass } from '../utils/metric-colors';
 import { matchesRequestChannelFilter, matchesRequestStatusFilter } from '../utils/request-filters';
@@ -38,10 +41,13 @@ import {
 import { getRealtimeRouteModel, getRequestModelAuditTooltip, getUpstreamModelAudit } from '../utils/upstream-model-audit';
 import { useMetricColorSettings } from '../utils/use-metric-colors';
 import { getStatusColor } from './help';
+import { RetailChargeValue } from './retail-charge';
 
 interface UseRequestsColumnsOptions {
   onBodyClick?: (requestId: string, index: number) => void;
   onViewDetail?: (requestId: string) => void;
+  // Tenants see their retail charge instead of the masked upstream cost.
+  retailCharges?: { data?: Map<number, RetailCharge>; isLoading: boolean };
 }
 
 export const DEFAULT_HIDDEN_COLUMN_IDS = ['status', 'source', 'apiFormat', 'clientIP', 'userAgent', 'tokensPerSecond', 'writeCache'];
@@ -99,6 +105,8 @@ export function useRequestsColumns(options?: UseRequestsColumnsOptions): ColumnD
   const updateSecuritySettings = useUpdateSecuritySettings();
   const { navigateWithSearch } = usePaginationSearch({ defaultPageSize: 20 });
   const canManageSecuritySettings = hasSystemScope('write_settings');
+  const { isTenant } = useTenant();
+  const { displayName: brandName } = usePublicBrand();
 
   const blockedIPs = securitySettings?.blockedIPs ?? [];
   const showIPBanIcon = securitySettings?.showRequestLogIPBanIcon === true;
@@ -210,7 +218,7 @@ export function useRequestsColumns(options?: UseRequestsColumnsOptions): ColumnD
                   ? 'text-emerald-700 dark:text-emerald-300'
                   : 'text-red-700 dark:text-red-400';
         const upstreamModelAuditTooltip = realtimeRouteModel
-          ? t('requests.tooltips.realtimeRoutedModel', { model: realtimeRouteModel })
+          ? t('requests.tooltips.realtimeRoutedModel', { model: realtimeRouteModel, brand: brandName })
           : getRequestModelAuditTooltip(modelAudit, request.status, t);
 
         const reasoningEffort = executions[0]?.reasoningEffort ?? request.reasoningEffort;
@@ -662,46 +670,60 @@ export function useRequestsColumns(options?: UseRequestsColumnsOptions): ColumnD
         return a - b;
       },
     },
-    {
-      id: 'cost',
-      accessorFn: (row) => row.usageLogs?.edges?.[0]?.node?.totalCost ?? null,
-      header: ({ column }) => <DataTableColumnHeader column={column} title={t('requests.columns.cost')} />,
-      enableSorting: false,
-      enableHiding: true,
-      cell: ({ row }) => {
-        const usageLog = row.original.usageLogs?.edges?.[0]?.node;
-        const cost = usageLog?.totalCost;
-        if (cost == null) return <span className='font-mono text-xs'>-</span>;
+    isTenant
+      ? {
+          // Same id as the cost column so saved visibility and order still apply.
+          id: 'cost',
+          header: ({ column }) => <DataTableColumnHeader column={column} title={t('requests.columns.retailCharge')} />,
+          enableSorting: false,
+          enableHiding: true,
+          cell: ({ row }) => (
+            <RetailChargeValue
+              charge={retailChargeOf(options?.retailCharges?.data, row.original.id)}
+              loading={options?.retailCharges?.isLoading}
+            />
+          ),
+        }
+      : {
+          id: 'cost',
+          accessorFn: (row) => row.usageLogs?.edges?.[0]?.node?.totalCost ?? null,
+          header: ({ column }) => <DataTableColumnHeader column={column} title={t('requests.columns.cost')} />,
+          enableSorting: false,
+          enableHiding: true,
+          cell: ({ row }) => {
+            const usageLog = row.original.usageLogs?.edges?.[0]?.node;
+            const cost = usageLog?.totalCost;
+            if (cost == null) return <span className='font-mono text-xs'>-</span>;
 
-        const isModelLibraryPrice = (usageLog?.costPriceReferenceID ?? '').startsWith('model_library:');
+            const isModelLibraryPrice = (usageLog?.costPriceReferenceID ?? '').startsWith('model_library:');
 
-        return (
-          <span className='inline-flex items-center gap-1 font-mono text-xs font-medium'>
-            {t('currencies.format', {
-              val: cost,
-              currency: settings?.currencyCode ?? 'USD',
-              locale: i18n.language === 'zh' ? 'zh-CN' : 'en-US',
-              minimumFractionDigits: 6,
-            })}
-            {isModelLibraryPrice && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <span
-                    className='inline-flex h-3.5 w-3.5 items-center justify-center text-amber-600 dark:text-amber-400'
-                    tabIndex={0}
-                    role='img'
-                    aria-label={t('usageLogs.modelLibraryPriceHint')}
-                  >
-                    <IconCoin className='h-3.5 w-3.5' />
-                  </span>
-                </TooltipTrigger>
-                <TooltipContent>{t('usageLogs.modelLibraryPriceHint')}</TooltipContent>
-              </Tooltip>
-            )}
-          </span>
-        );
-      },
-    },
+            return (
+              <span className='inline-flex items-center gap-1 font-mono text-xs font-medium'>
+                {t('currencies.format', {
+                  val: cost,
+                  currency: settings?.currencyCode ?? 'USD',
+                  locale: i18n.language === 'zh' ? 'zh-CN' : 'en-US',
+                  minimumFractionDigits: 6,
+                })}
+                {isModelLibraryPrice && (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span
+                        className='inline-flex h-3.5 w-3.5 items-center justify-center text-amber-600 dark:text-amber-400'
+                        tabIndex={0}
+                        role='img'
+                        aria-label={t('usageLogs.modelLibraryPriceHint')}
+                      >
+                        <IconCoin className='h-3.5 w-3.5' />
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent>{t('usageLogs.modelLibraryPriceHint')}</TooltipContent>
+                  </Tooltip>
+                )}
+              </span>
+            );
+          },
+        },
     {
       id: 'duration',
       accessorFn: (row) => row.metricsLatencyMs ?? null,

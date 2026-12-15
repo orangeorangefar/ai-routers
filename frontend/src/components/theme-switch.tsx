@@ -24,7 +24,7 @@ export function ThemeSwitch() {
   const { t } = useTranslation();
 
   const colorSchemes = [
-    { name: 'vercel', label: 'Geist (Default)', color: 'bg-[#171717] dark:bg-white' },
+    { name: 'vercel', label: t('theme.colors.vercel'), color: 'bg-[#171717] dark:bg-white' },
     { name: 'blue', label: t('theme.colors.blue'), color: 'bg-blue-500' },
     { name: 'green', label: t('theme.colors.green'), color: 'bg-green-500' },
     { name: 'purple', label: t('theme.colors.purple'), color: 'bg-purple-500' },

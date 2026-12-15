@@ -4,6 +4,7 @@ import { isAuthError } from '@/gql/graphql';
 import { useAuthStore } from '@/stores/authStore';
 import { useSelectedProjectId } from '@/stores/projectStore';
 import { isProjectSelectionValid } from '@/lib/project-membership';
+import { fetchStorefrontOpen } from '@/hooks/use-tenant';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useMe } from '@/features/auth/data/auth';
 
@@ -17,6 +18,7 @@ export function AuthGuard({ children }: AuthGuardProps) {
     select: ({ pathname }) =>
       ['/sign-in', '/sign-up', '/initialization', '/forgot-password', '/otp', '/portal'].some((path) => pathname.startsWith(path)),
   });
+  const isRoot = useLocation({ select: ({ pathname }) => pathname === '/' });
   const { accessToken } = useAuthStore((state) => state.auth);
   const selectedProjectId = useSelectedProjectId();
 
@@ -32,10 +34,25 @@ export function AuthGuard({ children }: AuthGuardProps) {
   const projectReady = isProjectSelectionValid(meData, selectedProjectId);
 
   useEffect(() => {
-    if (!accessToken && !isAuthPage) {
-      router.navigate({ to: '/sign-in' });
+    if (accessToken || isAuthPage) {
+      return;
     }
-  }, [accessToken, isAuthPage, router]);
+    if (!isRoot) {
+      router.navigate({ to: '/sign-in' });
+      return;
+    }
+    // A visitor opening the site root sees the storefront while commercial sign-up is available;
+    // otherwise (commercial off included) the upstream sign-in page.
+    let cancelled = false;
+    void fetchStorefrontOpen().then((open) => {
+      if (!cancelled) {
+        router.navigate({ to: open ? '/portal' : '/sign-in', replace: true });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [accessToken, isAuthPage, isRoot, router]);
 
   // Handle me query error (e.g., token expired)
   useEffect(() => {

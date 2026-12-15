@@ -7,7 +7,6 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ActivityIcon, AlertTriangleIcon, CheckCircle2Icon, CoinsIcon, XCircleIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { Header } from '@/components/layout/header';
 import { Card, CardContent } from '@/components/ui/card';
 import ContentSection from '@/features/settings/components/content-section';
 
@@ -140,7 +139,7 @@ export default function DashboardChannelSuccessRates() {
   if (error) {
     return (
       <ContentSection title={t('dashboard.channelSuccessRates.pageTitle')} desc="">
-        <div className="text-red-500">加载失败: {error.message}</div>
+        <div className="text-destructive text-sm">{t('common.loadError')} {error.message}</div>
       </ContentSection>
     );
   }
@@ -151,7 +150,8 @@ export default function DashboardChannelSuccessRates() {
 
   return (
     <div className="flex flex-1 flex-col gap-4 p-8 pt-6">
-      <Header title={t('dashboard.channelSuccessRates.pageTitle')} />
+      {/* Header renders nothing without children, so the title is a plain heading. */}
+      <h1 className="text-2xl font-semibold tracking-tight">{t('dashboard.channelSuccessRates.pageTitle')}</h1>
       <div className="space-y-4">
         {/* Toolbar */}
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">

@@ -17,17 +17,22 @@ import { useBrandSettings } from '@/features/system/data/system';
 import { commercialUserApi, formatUSD } from '@/features/commercial/api';
 import { usePublicBrand } from '@/config/brand';
 import { useAuthStore } from '@/stores/authStore';
+import { useTenant } from '@/hooks/use-tenant';
 import { BrandLogo } from './brand-logo';
 import { NavModuleTabs } from './nav-module-tabs';
 import { ProjectSwitcher } from './project-switcher';
 import { type SidebarData } from './types';
 import { toast } from 'sonner';
 
+// The search shortcut accepts ⌘ or Ctrl (search-context.tsx); show the one this keyboard has.
+const IS_APPLE_PLATFORM = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent);
+
 export function AppHeader({ sidebarData }: { sidebarData: SidebarData }) {
   const { data: brandSettings } = useBrandSettings();
   const { displayName: commercialBrandName, brand: publicBrand } = usePublicBrand();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { setOpen: setSearchOpen } = useSearch();
+  const { homePath } = useTenant();
   const hasToken = Boolean(useAuthStore((s) => s.auth.accessToken));
   const [isRefreshing, setIsRefreshing] = useState(false);
   const queryClient = useQueryClient();
@@ -73,7 +78,7 @@ export function AppHeader({ sidebarData }: { sidebarData: SidebarData }) {
         <div className='flex min-w-0 items-center gap-2'>
           <SidebarTrigger className='-ml-1 size-8' />
 
-          <Link to='/' className='flex items-center gap-2 transition-opacity hover:opacity-80'>
+          <Link to={homePath ?? '/'} className='flex items-center gap-2 transition-opacity hover:opacity-80'>
             <div className='flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-md'>
               <BrandLogo brandLogo={effectiveLogo} className='size-6' />
             </div>
@@ -104,8 +109,8 @@ export function AppHeader({ sidebarData }: { sidebarData: SidebarData }) {
               className='border-border bg-card text-muted-foreground hover:border-foreground/25 hover:text-foreground inline-flex h-8 items-center gap-2 rounded-md border px-2.5 text-xs transition-colors'
             >
               <Search className='size-3.5' />
-              <span className='hidden xl:inline'>{t('command.placeholder', { defaultValue: 'Search...' }).slice(0, 18)}</span>
-              <kbd className='bg-muted text-muted-foreground rounded px-1.5 py-0.5 font-mono text-[10px]'>⌘K</kbd>
+              <span className='hidden xl:inline'>{t('command.searchShort')}</span>
+              <kbd className='bg-muted text-muted-foreground rounded px-1.5 py-0.5 font-mono text-[10px]'>{IS_APPLE_PLATFORM ? '⌘K' : 'Ctrl K'}</kbd>
             </button>
           )}
 
@@ -118,7 +123,13 @@ export function AppHeader({ sidebarData }: { sidebarData: SidebarData }) {
               <Wallet className='text-muted-foreground size-3.5' />
               <span className='font-mono tabular-nums'>{formatUSD(walletQuery.data.wallet.available_micro, 2)}</span>
               {walletQuery.data.subscription && (
-                <span className='size-1.5 rounded-full bg-emerald-500' title={walletQuery.data.subscription.plan_name_en} />
+                <span
+                  className='size-1.5 rounded-full bg-emerald-500'
+                  title={
+                    (i18n.language.startsWith('zh') ? walletQuery.data.subscription.plan_name_zh : walletQuery.data.subscription.plan_name_en) ||
+                    walletQuery.data.subscription.plan_slug
+                  }
+                />
               )}
             </Link>
           )}

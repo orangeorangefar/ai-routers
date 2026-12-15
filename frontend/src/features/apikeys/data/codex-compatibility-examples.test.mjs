@@ -106,6 +106,11 @@ const MOCK_MODULES = {
       return '';
     }
   `,
+  'config/brand': `
+    export function usePublicBrand() {
+      return { displayName: 'AI Routers' };
+    }
+  `,
   'lib/utils': `
     export function cn(...inputs) {
       return inputs.filter(Boolean).join(' ');
