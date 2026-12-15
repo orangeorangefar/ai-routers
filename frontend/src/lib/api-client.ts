@@ -119,16 +119,20 @@ export async function apiRequest<T>(endpoint: string, options: ApiRequestOptions
 export const systemApi = {
   getStatus: (): Promise<{ isInitialized: boolean }> => apiRequest('/admin/system/status'),
 
-  initialize: (data: {
-    ownerEmail: string;
-    ownerPassword: string;
-    ownerFirstName: string;
-    ownerLastName: string;
-    brandName: string;
-    preferLanguage?: string;
-  }): Promise<{ success: boolean; message: string }> =>
+  initialize: (
+    data: {
+      ownerEmail: string;
+      ownerPassword: string;
+      ownerFirstName: string;
+      ownerLastName: string;
+      brandName: string;
+      preferLanguage?: string;
+    },
+    initToken: string
+  ): Promise<{ success: boolean; message: string }> =>
     apiRequest('/admin/system/initialize', {
       method: 'POST',
+      headers: { 'X-Init-Token': initToken },
       body: data,
     }),
 };

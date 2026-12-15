@@ -18,6 +18,10 @@ import { landingPathAfterSignIn } from '@/hooks/use-tenant';
 export interface SignInInput {
   email: string;
   password: string;
+  /** Second step: a code from the authenticator app, or one recovery code. */
+  totp_code?: string;
+  recovery_code?: string;
+  turnstile_token?: string;
 }
 
 interface MeResponse {
@@ -112,10 +116,9 @@ export function useSignIn(redirect?: string) {
         router.navigate({ to: redirectPath });
       });
     },
-    onError: (error: any) => {
-      const errorMessage = error.message || 'Failed to sign in';
-      toast.error(errorMessage);
-    },
+    // The sign-in form shows every error inline (two-factor step, lockout countdown, wrong password);
+    // this also keeps the default mutation toast away.
+    onError: () => {},
   });
 }
 
