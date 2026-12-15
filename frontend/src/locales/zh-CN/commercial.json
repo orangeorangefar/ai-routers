@@ -136,6 +136,7 @@
         "eyebrow": "模型目录",
         "plansEyebrow": "订阅套餐",
         "title": "模型价格",
+        "currency": "价格币种",
         "subtitle": "价格按网关已启用的模型和渠道计算，单位为美元每百万 Token；按次计费的模型显示每次价格。点击模型 ID 可复制。",
         "searchPlaceholder": "搜索模型 ID 或厂商...",
         "allDevelopers": "全部厂商",

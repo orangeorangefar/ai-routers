@@ -136,6 +136,7 @@
         "eyebrow": "MODEL CATALOG",
         "plansEyebrow": "Plans",
         "title": "Model pricing",
+        "currency": "Price currency",
         "subtitle": "Prices come from the models and channels enabled on this gateway, in USD per 1M tokens; models billed per call show the price per call. Click a model ID to copy it.",
         "searchPlaceholder": "Search model ID or provider...",
         "allDevelopers": "All Providers",

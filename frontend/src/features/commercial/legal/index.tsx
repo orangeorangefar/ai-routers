@@ -54,12 +54,12 @@ export function LegalDocumentPage({ slug }: { slug: LegalSlug }) {
           <div className='flex shrink-0 items-center gap-1.5 sm:gap-2'>
             <LanguageSwitch />
             <ThemeSwitch />
-            <Link to='/portal'>
-              <Button variant='outline' size='sm' className='h-8 gap-1.5 text-xs' aria-label={t('commercial.legal.backToPortal')}>
+            <Button asChild variant='outline' size='sm' className='h-8 gap-1.5 text-xs'>
+              <Link to='/portal' aria-label={t('commercial.legal.backToPortal')}>
                 <ArrowLeft className='size-3.5' />
                 <span className='hidden sm:inline'>{t('commercial.legal.backToPortal')}</span>
-              </Button>
-            </Link>
+              </Link>
+            </Button>
           </div>
         </div>
       </header>

@@ -290,7 +290,11 @@ export function PricingSection({ pricing }: { pricing: UseQueryResult<PublicPric
           <p className='text-muted-foreground mt-3 text-sm leading-6 sm:text-base'>{t('commercial.portal.pricing.subtitle')}</p>
         </div>
         {cnyPerUsd > 0 && (
-          <div className='border-border bg-background flex w-fit items-center gap-1 rounded-md border p-1' role='group'>
+          <div
+            className='border-border bg-background flex w-fit items-center gap-1 rounded-md border p-1'
+            role='group'
+            aria-label={t('commercial.portal.pricing.currency')}
+          >
             {(['USD', 'CNY'] as const).map((c) => (
               <button
                 key={c}
