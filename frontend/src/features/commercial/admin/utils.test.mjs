@@ -9,6 +9,7 @@ import {
   errorInfo,
   filterCsvByColumn,
   formToSettings,
+  parseCsv,
   fromLocalInput,
   isAdminTab,
   moderationStats,
@@ -153,6 +154,15 @@ test('filterCsvByColumn keeps quoted line breaks and the BOM', () => {
   assert.equal(out.rows, 2);
   assert.equal(out.text, '﻿time,user_id,model,ref\nt1,7,"gpt, 4",a\nt3,7,m,"say ""hi"""\n');
   assert.equal(filterCsvByColumn(csv, 'nope', '7'), null);
+});
+
+test('parseCsv unquotes fields and drops the BOM', () => {
+  const rows = parseCsv('﻿time,model,ref\nt1,"gpt, 4","x\ny"\nt2,m,"say ""hi"""\n');
+  assert.deepEqual(rows, [
+    ['time', 'model', 'ref'],
+    ['t1', 'gpt, 4', 'x\ny'],
+    ['t2', 'm', 'say "hi"'],
+  ]);
 });
 
 test('datetime-local conversion round-trips', () => {

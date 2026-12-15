@@ -1,4 +1,4 @@
-// 职责: 单个用户的管理对话框：每日消费上限与今日消费、当前订阅与取消（可按比例退回钱包）、重置 MFA、撤销会话、导出该用户扣费明细。
+// 职责: 单个用户的管理对话框：每日消费上限与今日消费、当前订阅与取消（可按比例退回钱包）、重置 MFA、撤销会话、查看并导出该用户扣费明细。
 // 关联文件:
 //   frontend/src/features/commercial/admin/admin-api.ts
 //   frontend/src/features/commercial/admin/utils.ts
@@ -20,11 +20,12 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { formatUSD, type CommercialWallet } from '../api';
 import { adminApi } from './admin-api';
 import { downloadBlob, formatTime, useAdminErrors, useRefreshAdmin } from './hooks';
 import { FormField, QueryBlock, StatusBadge } from './shared';
-import { filterCsvByColumn, microToUsdInput, usdToMicro } from './utils';
+import { filterCsvByColumn, microToUsdInput, parseCsv, usdToMicro } from './utils';
 
 function Section({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
   return (
@@ -280,27 +281,32 @@ function SecuritySection({ userId }: { userId: number }) {
 }
 
 const CHARGE_DAYS = ['7', '30', '90'];
+const CHARGE_PREVIEW = 50;
+// A row's amount is the first nonzero of these: usage at retail, plan sales, a credit refund, a forfeit or a bonus.
+const CHARGE_AMOUNT = ['usage_retail_usd', 'plan_sales_usd', 'topup_refund_usd', 'forfeited_usd', 'bonus_usd'];
+const CHARGE_PAID = ['plan_paid_usd', 'wallet_paid_usd'];
 
 function ChargesSection({ userId }: { userId: number }) {
   const { t } = useTranslation();
   const { toastError } = useAdminErrors();
   const [days, setDays] = useState('30');
 
-  const exportCharges = useMutation({
-    mutationFn: async () => {
-      const { blob } = await adminApi.downloadReport({ days: Number(days) });
-      return filterCsvByColumn(await blob.text(), 'user_id', String(userId));
-    },
-    onSuccess: (out) => {
-      if (!out || out.rows === 0) {
-        toast.info(t('commercialAdmin.user.chargesNone'));
-        return;
-      }
-      downloadBlob(new Blob([out.text], { type: 'text/csv;charset=utf-8' }), `ai-routers-user-${userId}-${days}d.csv`);
-      toast.success(t('commercialAdmin.user.chargesDone', { count: out.rows }));
+  const load = useMutation({
+    mutationFn: async (range: string) => {
+      const { blob } = await adminApi.downloadReport({ days: Number(range) });
+      const out = filterCsvByColumn(await blob.text(), 'user_id', String(userId));
+      if (!out) throw new Error('report has no user_id column');
+      const [header = [], ...rows] = parseCsv(out.text);
+      const time = header.indexOf('time');
+      rows.sort((a, b) => Date.parse(b[time] ?? '') - Date.parse(a[time] ?? ''));
+      return { range, text: out.text, header, rows };
     },
     onError: (e) => toastError(e, t('commercialAdmin.user.chargesTitle')),
   });
+  const data = load.data;
+  const cell = (row: string[], column: string) => (data ? (row[data.header.indexOf(column)] ?? '') : '');
+  const nonzero = (v: string) => v !== '' && Number(v) !== 0;
+  const amount = (row: string[]) => CHARGE_AMOUNT.map((c) => cell(row, c)).find(nonzero) ?? '-';
 
   return (
     <Section title={t('commercialAdmin.user.chargesTitle')} description={t('commercialAdmin.user.chargesDesc')}>
@@ -317,10 +323,67 @@ function ChargesSection({ userId }: { userId: number }) {
             ))}
           </SelectContent>
         </Select>
-        <Button size='sm' variant='outline' disabled={exportCharges.isPending} onClick={() => exportCharges.mutate()}>
-          {exportCharges.isPending ? t('commercialAdmin.overview.exporting') : t('commercialAdmin.user.chargesExport')}
+        <Button size='sm' variant='outline' disabled={load.isPending} onClick={() => load.mutate(days)}>
+          {load.isPending ? t('commercialAdmin.common.processing') : t('commercialAdmin.user.chargesView')}
+        </Button>
+        <Button
+          size='sm'
+          variant='outline'
+          disabled={!data || data.rows.length === 0}
+          onClick={() => data && downloadBlob(new Blob([data.text], { type: 'text/csv;charset=utf-8' }), `ai-routers-user-${userId}-${data.range}d.csv`)}
+        >
+          {t('commercialAdmin.user.chargesExport')}
         </Button>
       </div>
+      {data &&
+        (data.rows.length === 0 ? (
+          <p className='text-muted-foreground text-xs'>{t('commercialAdmin.user.chargesNone')}</p>
+        ) : (
+          <div className='space-y-1.5'>
+            <p className='text-muted-foreground text-xs'>
+              {t('commercialAdmin.user.chargesSummary', { days: data.range, count: data.rows.length, shown: Math.min(CHARGE_PREVIEW, data.rows.length) })}
+            </p>
+            <div className='max-h-72 overflow-auto rounded-md border'>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{t('commercialAdmin.common.time')}</TableHead>
+                    <TableHead>{t('commercialAdmin.user.chargeType')}</TableHead>
+                    <TableHead>{t('commercialAdmin.user.chargeModel')}</TableHead>
+                    {['amount', ...CHARGE_PAID].map((c) => (
+                      <TableHead key={c} className='text-right'>
+                        {t(`commercialAdmin.user.chargeColumns.${c}`)}
+                      </TableHead>
+                    ))}
+                    <TableHead>{t('commercialAdmin.user.chargeRef')}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {data.rows.slice(0, CHARGE_PREVIEW).map((row, i) => (
+                    <TableRow key={i}>
+                      <TableCell className='text-muted-foreground font-mono text-xs'>{formatTime(cell(row, 'time'))}</TableCell>
+                      <TableCell className='text-xs'>
+                        {t(`commercialAdmin.user.chargeTypes.${cell(row, 'type')}`, { defaultValue: cell(row, 'type') })}
+                      </TableCell>
+                      <TableCell className='max-w-40 truncate font-mono text-xs' title={cell(row, 'model')}>
+                        {cell(row, 'model') || '-'}
+                      </TableCell>
+                      <TableCell className='text-right font-mono text-xs'>{amount(row)}</TableCell>
+                      {CHARGE_PAID.map((c) => (
+                        <TableCell key={c} className='text-right font-mono text-xs'>
+                          {nonzero(cell(row, c)) ? cell(row, c) : '-'}
+                        </TableCell>
+                      ))}
+                      <TableCell className='max-w-40 truncate font-mono text-xs' title={cell(row, 'ref')}>
+                        {cell(row, 'ref') || '-'}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </div>
+        ))}
     </Section>
   );
 }

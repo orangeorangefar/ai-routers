@@ -413,6 +413,11 @@ function csvFields(record: string): string[] {
   return fields;
 }
 
+/** CSV text to records of fields, header first, without the BOM. */
+export function parseCsv(text: string): string[][] {
+  return csvRecords(text.startsWith('\uFEFF') ? text.slice(1) : text).map(csvFields);
+}
+
 /** Keeps the header and the records whose column equals value, as they were written; null if there is no such column. */
 export function filterCsvByColumn(text: string, column: string, value: string): { text: string; rows: number } | null {
   const bom = text.startsWith('﻿') ? '﻿' : '';

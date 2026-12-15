@@ -291,11 +291,34 @@
       "revokeDesc": "The user has to sign in again on every device; API keys keep working.",
       "sessionsRevoked": "The user's sessions are revoked",
       "chargesTitle": "Charges",
-      "chargesDesc": "Exports this user's usage charges, plans, refunds and credits in the range (filtered from the site report; longer ranges take longer).",
+      "chargesDesc": "View or export this user's usage charges, plans, refunds and credits in the range (filtered from the site-wide report; longer ranges are slower).",
       "chargesRange": "Range",
       "chargesExport": "Export CSV",
       "chargesNone": "No records for this user in the range",
-      "chargesDone": "Exported rows: {{count}}"
+      "chargesView": "View charges",
+      "chargesSummary": "Last {{days}} days: {{count}} records, showing the newest {{shown}}; export the CSV for all of them.",
+      "chargeType": "Type",
+      "chargeModel": "Model",
+      "chargeRef": "Reference",
+      "chargeColumns": {
+        "amount": "Amount (USD)",
+        "plan_paid_usd": "Paid by plan",
+        "wallet_paid_usd": "Paid by wallet"
+      },
+      "chargeTypes": {
+        "usage": "Usage",
+        "per_call": "Per-call charge",
+        "estimate": "Estimated charge",
+        "plan_purchase": "Plan purchase",
+        "plan_refund": "Plan pro-rata refund",
+        "refund": "Refund",
+        "account_closure": "Balance forfeited on closure",
+        "welcome_bonus": "Welcome credit",
+        "redeem": "Redeem code",
+        "invite_rebate": "Invite rebate",
+        "rebate_reversal": "Rebate reversal",
+        "admin_adjust": "Manual adjustment"
+      }
     },
     "plans": {
       "desc": "Plan prices are in USD; edits apply to later purchases and renewals.",

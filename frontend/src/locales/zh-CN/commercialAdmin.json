@@ -291,11 +291,34 @@
       "revokeDesc": "该用户在所有设备上都需要重新登录，API Key 不受影响。",
       "sessionsRevoked": "已撤销该用户的会话",
       "chargesTitle": "扣费明细",
-      "chargesDesc": "导出该用户在区间内的用量扣费、套餐、退款与赠送记录（从全站报表中筛选，区间越长越慢）。",
+      "chargesDesc": "查看或导出该用户在区间内的用量扣费、套餐、退款与赠送记录（从全站报表中筛选，区间越长越慢）。",
       "chargesRange": "导出区间",
       "chargesExport": "导出 CSV",
       "chargesNone": "该区间内没有该用户的记录",
-      "chargesDone": "已导出 {{count}} 条记录"
+      "chargesView": "查看明细",
+      "chargesSummary": "最近 {{days}} 天共 {{count}} 条，显示最新 {{shown}} 条；完整明细请导出 CSV。",
+      "chargeType": "类型",
+      "chargeModel": "模型",
+      "chargeRef": "关联单号",
+      "chargeColumns": {
+        "amount": "金额 (USD)",
+        "plan_paid_usd": "套餐抵扣",
+        "wallet_paid_usd": "钱包扣款"
+      },
+      "chargeTypes": {
+        "usage": "用量结算",
+        "per_call": "按次扣费",
+        "estimate": "预估扣费",
+        "plan_purchase": "购买套餐",
+        "plan_refund": "套餐按天退款",
+        "refund": "退款",
+        "account_closure": "注销放弃余额",
+        "welcome_bonus": "新用户赠金",
+        "redeem": "兑换码",
+        "invite_rebate": "邀请返利",
+        "rebate_reversal": "返利冲回",
+        "admin_adjust": "手工调账"
+      }
     },
     "plans": {
       "desc": "套餐价格以 USD 计；修改只影响之后的购买和续费。",
