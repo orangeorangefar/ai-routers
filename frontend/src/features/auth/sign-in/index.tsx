@@ -1,5 +1,5 @@
 import { Link, useSearch } from '@tanstack/react-router';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { usePublicBrand } from '@/config/brand';
 import AuthLayout from '../auth-layout';
 import TwoColumnAuth from '../components/two-column-auth';
@@ -29,7 +29,16 @@ export default function SignIn() {
                 </Link>
               </p>
             )}
-            <p>{t('commercial.auth.signInAgreement', { brand: displayName })}</p>
+            <p>
+              <Trans
+                i18nKey='commercial.auth.signInAgreement'
+                values={{ brand: displayName }}
+                components={{
+                  terms: <Link to='/terms' target='_blank' className='hover:text-foreground underline underline-offset-4' />,
+                  aup: <Link to='/acceptable-use' target='_blank' className='hover:text-foreground underline underline-offset-4' />,
+                }}
+              />
+            </p>
           </div>
         }
       >

@@ -1,0 +1,94 @@
+{
+  "account": {
+    "title": "账户与安全",
+    "subtitle": "管理两步验证和登录会话，导出个人数据，或注销账户。",
+    "fields": {
+      "password": "登录密码",
+      "totpCode": "验证器中的 6 位验证码",
+      "recoveryCode": "恢复码"
+    },
+    "actions": {
+      "continue": "继续",
+      "copy": "复制",
+      "copyAll": "复制全部",
+      "downloadTxt": "下载 txt",
+      "done": "完成"
+    },
+    "errors": {
+      "wrongPassword": "密码错误。",
+      "wrongCode": "验证码错误，请输入验证器里当前显示的验证码。",
+      "wrongRecovery": "恢复码无效或已经用过。",
+      "codeFormat": "请输入 6 位数字验证码。",
+      "recoveryFormat": "恢复码格式不对，应类似 abcd-efgh-ijkl-mnop。",
+      "passwordRequired": "请输入登录密码。"
+    },
+    "mfa": {
+      "title": "两步验证",
+      "description": "登录时除了密码，还需要输入身份验证器应用（如 Google Authenticator、Microsoft Authenticator、1Password）生成的验证码。",
+      "unavailable": "本站当前没有提供两步验证。",
+      "offDescription": "两步验证未开启。开启后，即使密码泄露，别人也无法登录你的账户。",
+      "enable": "开启两步验证",
+      "on": "已开启",
+      "enabledAt": "开启于 {{date}}",
+      "recoveryLeft": "还剩 {{n}} 个未使用的恢复码。",
+      "recoveryLow": "只剩 {{n}} 个未使用的恢复码，建议重新生成。",
+      "passwordStep": "第 1 步：输入登录密码",
+      "scanStep": "第 2 步：添加到身份验证器",
+      "scanHint": "用身份验证器应用扫描二维码。",
+      "manualHint": "无法扫码时，在应用里手动输入下面的密钥：",
+      "qrLabel": "两步验证二维码",
+      "confirmEnable": "验证并开启",
+      "ssoOnly": "你的账号通过第三方登录创建，没有登录密码，暂时不能开启两步验证。",
+      "codesTitle": "保存恢复码",
+      "codesWarning": "这些恢复码只显示这一次。手机丢失或无法使用验证器时，每个恢复码可以代替验证码登录一次。请保存在安全的地方。",
+      "codesFileTitle": "{{brand}} 两步验证恢复码",
+      "codesSaved": "我已经保存好这些恢复码",
+      "regenerate": "重新生成恢复码",
+      "regenerateTitle": "重新生成恢复码",
+      "regenerateHint": "重新生成后，旧的恢复码全部失效。",
+      "disable": "关闭两步验证",
+      "disableTitle": "关闭两步验证",
+      "disableHint": "需要输入登录密码，以及验证码或一个恢复码。",
+      "useRecovery": "改用恢复码",
+      "useTotp": "改用验证码",
+      "disabled": "两步验证已关闭。"
+    },
+    "sessions": {
+      "title": "登录会话",
+      "description": "怀疑账户被他人登录时，可以让所有设备上的登录全部失效，包括当前设备。",
+      "logoutAll": "退出所有设备",
+      "confirmTitle": "退出所有设备？",
+      "confirmBody": "所有设备上的登录都会失效，你需要重新登录。API Key 不受影响。",
+      "done": "已退出所有设备，请重新登录。"
+    },
+    "export": {
+      "title": "导出个人数据",
+      "description": "下载一份 JSON 文件，包含账户资料、钱包与流水、订单、套餐、API Key 信息（不含密钥本身）和按月汇总的用量。",
+      "button": "导出数据",
+      "working": "正在导出...",
+      "limit": "每小时最多导出 5 次。",
+      "done": "数据已开始下载。"
+    },
+    "delete": {
+      "title": "注销账户",
+      "subtitle": "注销后无法恢复。",
+      "description": "注销后账户会被停用并去除个人信息，API Key 全部失效，所有设备退出登录。财务记录按规定保留，但不再关联你的个人信息。",
+      "balanceOnly": "你的钱包还有 {{amount}} 余额，注销后将被放弃且无法找回。",
+      "planOnly": "你还有生效中的套餐，注销后将被放弃且无法找回。",
+      "balanceAndPlan": "你的钱包还有 {{amount}} 余额和生效中的套餐，注销后都将被放弃且无法找回。",
+      "refundFirst": "如需退款，请先联系客服申请退款，再注销账户。",
+      "contact": "联系客服：",
+      "supportLink": "帮助中心",
+      "forfeitCheck": "我已了解，放弃账户里的余额和套餐。",
+      "confirmForfeitFirst": "账户里还有余额或套餐。请先勾选确认放弃，或联系客服申请退款。",
+      "passwordNotSet": "你的账号通过第三方登录创建，还没有登录密码。请先在登录页用「忘记密码」设置密码后再注销，或联系客服处理。",
+      "ownerAccount": "系统所有者账号不能在这里注销。",
+      "submit": "注销账户",
+      "confirmTitle": "确定注销账户？",
+      "confirmBody": "注销后无法恢复，账户里的余额和套餐不会退还。",
+      "confirmButton": "确认注销",
+      "done": "账户已注销。",
+      "doneForfeited": "账户已注销，已放弃余额 {{amount}}。"
+    }
+  }
+}
