@@ -200,7 +200,8 @@ AXONHUB_API_URL=http://localhost:8099  # Backend API URL
 - `AXONHUB_SERVER_INIT_TOKEN`: `POST /admin/system/initialize` requires it, and `setup.spec.ts` types it into the initialization form. When it is unset, `e2e-test.sh` generates a random token and passes it to the backend and to Playwright. `e2e-backend.sh start` run on its own prints the token it generated; export it before you run Playwright by hand.
 - `AXONHUB_COMMERCIAL_ENABLED=false pnpm test:e2e` runs the suite against upstream behaviour. The `commercial-*.spec.ts` specs skip themselves then.
 - With the module on, some upstream behaviour changes on purpose (see `docs/commercial/UPGRADE_NOTES.md`). For example, a visitor at `/` lands on the `/portal` storefront instead of `/sign-in`, so `gotoAndEnsureAuth` opens `/sign-in` itself.
-- The commercial specs run `scripts/smoke/mock_upstream.py` on a free local port as the upstream provider. The backend accepts 5 self-registrations per IP per hour and counts them in memory. Reruns against a backend that is already running can hit 429; `e2e-backend.sh restart` resets the count along with the database.
+- The commercial specs run `scripts/smoke/mock_upstream.py` on a free local port as the upstream provider.
+- Every spec signs up from the same address, so `e2e-backend.sh` raises the self-registration limit from 5 to 100 per IP per hour (`AXONHUB_COMMERCIAL_REGISTER_RATE_LIMIT_PER_HOUR`). The count is kept in memory; `e2e-backend.sh restart` resets it along with the database.
 
 ## Configuration
 
@@ -534,7 +535,8 @@ AXONHUB_API_URL=http://localhost:8099  # 后端 API 地址
 - `AXONHUB_SERVER_INIT_TOKEN`：`POST /admin/system/initialize` 必须带这个令牌，`setup.spec.ts` 会把它填进初始化表单。没有设置时，`e2e-test.sh` 生成一个随机令牌，同时交给后端和 Playwright。单独运行 `e2e-backend.sh start` 会打印它生成的令牌，手动跑 Playwright 前先 export。
 - `AXONHUB_COMMERCIAL_ENABLED=false pnpm test:e2e` 按上游行为运行，此时 `commercial-*.spec.ts` 自动跳过。
 - 商业模块打开后，部分上游行为有意改变（见 `docs/commercial/UPGRADE_NOTES.md`）。例如访客打开 `/` 会进入 `/portal` 官网而不是 `/sign-in`，所以 `gotoAndEnsureAuth` 会自己打开 `/sign-in`。
-- 商业用例在本机空闲端口启动 `scripts/smoke/mock_upstream.py` 作为上游。后端每个 IP 每小时只允许自助注册 5 次，计数保存在内存里。对同一个运行中的后端重复跑用例可能遇到 429，`e2e-backend.sh restart` 会连同数据库一起重置计数。
+- 商业用例在本机空闲端口启动 `scripts/smoke/mock_upstream.py` 作为上游。
+- 所有用例都从同一个地址注册，所以 `e2e-backend.sh` 把每个 IP 每小时的自助注册上限从 5 次调到 100 次（`AXONHUB_COMMERCIAL_REGISTER_RATE_LIMIT_PER_HOUR`）。计数保存在内存里，`e2e-backend.sh restart` 会连同数据库一起重置。
 
 ## 配置说明
 

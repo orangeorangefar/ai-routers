@@ -2,7 +2,7 @@
 """OpenAI-compatible mock upstream for the commercial smoke test (scripts/smoke/smoke.py).
 
 Usage:
-    python3 scripts/smoke/mock_upstream.py [--port 18091]
+    python3 scripts/smoke/mock_upstream.py [--port 18091]   (--port 0 picks a free port and prints it)
 
 Serves GET /v1/models and POST /v1/chat/completions, plain and stream=true (SSE whose last
 chunk before [DONE] carries usage). The last user message picks the behaviour:
@@ -150,7 +150,8 @@ def main():
     args = ap.parse_args()
     srv = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     srv.daemon_threads = True
-    print(f"mock upstream on 127.0.0.1:{args.port}", flush=True)
+    # --port 0 picks a free port; frontend/tests/commercial.utils.ts reads it from this line.
+    print(f"mock upstream on 127.0.0.1:{srv.server_address[1]}", flush=True)
     srv.serve_forever()
 
 

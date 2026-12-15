@@ -224,6 +224,8 @@ case "${1:-}" in
     fi
     # The commercial module is on, as in production (see "Commercial module" in E2E_QUICK_START.md).
     COMMERCIAL_ENABLED="${AXONHUB_COMMERCIAL_ENABLED:-true}"
+    # Every spec signs up from 127.0.0.1; the production limit of 5 per hour would fail repeated runs.
+    REGISTER_RATE_LIMIT="${AXONHUB_COMMERCIAL_REGISTER_RATE_LIMIT_PER_HOUR:-100}"
 
     echo "Using $DB_DSN database for E2E..."
     # Start backend server with E2E configuration
@@ -232,6 +234,7 @@ case "${1:-}" in
     AXONHUB_SERVER_INIT_TOKEN="$AXONHUB_SERVER_INIT_TOKEN" \
     AXONHUB_COMMERCIAL_ENABLED="$COMMERCIAL_ENABLED" \
     AXONHUB_COMMERCIAL_ENABLE_SANDBOX_PAYMENT=true \
+    AXONHUB_COMMERCIAL_REGISTER_RATE_LIMIT_PER_HOUR="$REGISTER_RATE_LIMIT" \
     AXONHUB_DB_DIALECT="$DB_DIALECT" \
     AXONHUB_DB_DSN="$DB_DSN" \
     AXONHUB_LOG_OUTPUT="stdio" \
