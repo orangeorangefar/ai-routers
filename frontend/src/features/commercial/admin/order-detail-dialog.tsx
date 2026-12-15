@@ -120,7 +120,8 @@ function OrderDetail({ initial, onClose }: { initial: AdminOrder; onClose: () =>
 
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className='sm:max-w-3xl'>
+      {/* minmax(0,1fr): otherwise the grid column grows to the widest table and the dialog content runs past its edge. */}
+      <DialogContent className='grid-cols-[minmax(0,1fr)] sm:max-w-3xl'>
         <DialogHeader>
           <DialogTitle className='flex flex-wrap items-center gap-2 pr-6'>
             <span className='font-mono text-base break-all'>{order.order_no}</span>

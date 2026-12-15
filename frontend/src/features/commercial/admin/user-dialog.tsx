@@ -43,7 +43,8 @@ export function UserDialog({ wallet, onClose }: { wallet: CommercialWallet; onCl
   const { t } = useTranslation();
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className='sm:max-w-2xl'>
+      {/* minmax(0,1fr): otherwise the grid column grows to the widest table and the dialog content runs past its edge. */}
+      <DialogContent className='grid-cols-[minmax(0,1fr)] sm:max-w-2xl'>
         <DialogHeader>
           <DialogTitle className='pr-6 break-all'>{wallet.user_email || t('commercialAdmin.common.userId', { id: wallet.user_id })}</DialogTitle>
           <DialogDescription>

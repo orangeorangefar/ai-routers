@@ -109,7 +109,7 @@ export function PlansTab() {
                   {t('commercialAdmin.plans.days', { count: p.period_days || p.duration_days })}
                 </div>
                 <div className='font-mono tabular-nums'>
-                  {t('commercialAdmin.plans.dailyQuota')}: {p.daily_quota_micro ? formatUSD(p.daily_quota_micro, 2) : '-'} · {t('commercialAdmin.plans.periodQuota')}:{' '}
+                  {t('commercialAdmin.plans.dailyQuota')}: {p.daily_quota_micro ? formatUSD(p.daily_quota_micro, 2) : t('commercialAdmin.user.unlimited')} · {t('commercialAdmin.plans.periodQuota')}:{' '}
                   {formatUSD(p.period_quota_micro || p.monthly_quota_micro, 2)}
                 </div>
                 <div className='text-muted-foreground font-mono text-[11px] break-words'>
