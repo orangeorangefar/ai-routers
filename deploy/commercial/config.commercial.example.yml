@@ -100,8 +100,8 @@ commercial:
   # 标语和简介显示在门户和登录页，只写能兑现的内容。下面是程序默认值；在后台清空后不再展示。
   brand_tagline: "One API key for many model providers."
   brand_tagline_zh: "一个 API Key 接入多家大模型。"
-  brand_description: "One API key for OpenAI, Claude, Gemini, DeepSeek and more, compatible with the SDKs you already use. Requests can be routed and retried across upstream channels, and each call reserves funds before it runs and is settled on actual usage."
-  brand_description_zh: "一个 API Key 调用 OpenAI、Claude、Gemini、DeepSeek 等模型，兼容现有 SDK。请求可以在多个上游渠道之间路由和重试；每次调用前预留额度，完成后按实际用量结算。"
+  brand_description: "One API key for OpenAI, Claude, Gemini, DeepSeek and more, compatible with the SDKs you already use. Requests can be routed and retried across several channels, and each call reserves funds before it runs and is settled on actual usage."
+  brand_description_zh: "一个 API Key 调用 OpenAI、Claude、Gemini、DeepSeek 等模型，兼容现有 SDK。请求可以在多个渠道之间路由和重试；每次调用前预留额度，完成后按实际用量结算。"
   # brand_logo_url、docs_url 不写时用程序默认值。
   # 客服邮箱：填你自己域名下的邮箱；留空时公开页面不显示。
   support_email: ""

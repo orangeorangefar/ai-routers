@@ -19,9 +19,9 @@ export const DEFAULT_BRAND: PublicBrandInfo = {
   brand_tagline: 'One API key for many model providers.',
   brand_tagline_zh: '一个 API Key 接入多家大模型。',
   brand_description:
-    'One API key for OpenAI, Claude, Gemini, DeepSeek and more, compatible with the SDKs you already use. Requests can be routed and retried across upstream channels, and each call reserves funds before it runs and is settled on actual usage.',
+    'One API key for OpenAI, Claude, Gemini, DeepSeek and more, compatible with the SDKs you already use. Requests can be routed and retried across several channels, and each call reserves funds before it runs and is settled on actual usage.',
   brand_description_zh:
-    '一个 API Key 调用 OpenAI、Claude、Gemini、DeepSeek 等模型，兼容现有 SDK。请求可以在多个上游渠道之间路由和重试；每次调用前预留额度，完成后按实际用量结算。',
+    '一个 API Key 调用 OpenAI、Claude、Gemini、DeepSeek 等模型，兼容现有 SDK。请求可以在多个渠道之间路由和重试；每次调用前预留额度，完成后按实际用量结算。',
   brand_logo_url: '',
   // Contact details and the welcome credit are shown only once the backend reports them.
   support_email: '',
