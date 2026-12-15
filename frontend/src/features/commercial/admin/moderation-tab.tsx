@@ -54,7 +54,8 @@ export function ModerationTab({ onOpenSettings }: { onOpenSettings: () => void }
                   <TableRow key={h.id}>
                     <TableCell className='text-muted-foreground font-mono text-xs'>{formatTime(h.created_at)}</TableCell>
                     <TableCell className='text-xs'>
-                      {h.user_email || '-'} <span className='text-muted-foreground font-mono'>#{h.user_id}</span>
+                      {h.user_email && `${h.user_email} `}
+                      <span className='text-muted-foreground font-mono'>#{h.user_id}</span>
                     </TableCell>
                     <TableCell className='max-w-56 truncate font-mono text-xs' title={h.request_id}>
                       {h.request_id || '-'}

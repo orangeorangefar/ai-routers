@@ -113,7 +113,7 @@ export function OrdersTab() {
                     <TableCell className='text-xs'>{o.user_email || `#${o.user_id}`}</TableCell>
                     <TableCell className='text-xs'>{t(`commercialAdmin.orders.types.${o.order_type}`, { defaultValue: o.order_type })}</TableCell>
                     <TableCell className='text-xs uppercase'>
-                      {o.provider} / {o.pay_channel}
+                      {o.provider}{o.pay_channel && ` / ${o.pay_channel}`}
                     </TableCell>
                     <TableCell className='font-mono text-xs'>{formatUSD(o.amount_micro, 2)}</TableCell>
                     <TableCell className='font-mono text-xs'>

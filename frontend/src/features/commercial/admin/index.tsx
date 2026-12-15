@@ -33,6 +33,9 @@ import { WalletsTab } from './wallets-tab';
 
 const route = getRouteApi('/_authenticated/commercial/');
 
+// The tab strip scrolls sideways on phones: bring the active tab into view, including on a ?tab= deep link.
+const revealTab = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+
 export default function CommercialAdminConsole() {
   const { t } = useTranslation();
   const tab = route.useSearch().tab ?? 'overview';
@@ -84,7 +87,7 @@ export default function CommercialAdminConsole() {
           <div className='-mx-4 overflow-x-auto px-4 pb-1'>
             <TabsList>
               {ADMIN_TABS.map((key) => (
-                <TabsTrigger key={key} value={key} data-testid={`commercial-tab-${key}`}>
+                <TabsTrigger key={key} value={key} ref={key === tab ? revealTab : undefined} data-testid={`commercial-tab-${key}`}>
                   {t(`commercialAdmin.tabs.${key}`)}
                 </TabsTrigger>
               ))}

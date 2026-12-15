@@ -139,7 +139,7 @@ function OrderDetail({ initial, onClose }: { initial: AdminOrder; onClose: () =>
           </Info>
           <Info label={t('commercialAdmin.orders.provider')}>
             <span className='uppercase'>
-              {order.provider} / {order.pay_channel}
+              {order.provider}{order.pay_channel && ` / ${order.pay_channel}`}
             </span>
           </Info>
           <Info label={t('commercialAdmin.orders.amount')}>
