@@ -2,15 +2,19 @@
 // 关联文件:
 //   frontend/src/features/commercial/admin/utils.ts
 //   frontend/src/features/commercial/admin/shared.tsx
+//   frontend/src/features/commercial/errors.ts
 //   frontend/src/locales/en/commercialAdmin.json
 //   frontend/src/locales/zh-CN/commercialAdmin.json
 // 注意事项:
-//   有 code 的错误按 commercialAdmin.errors.<code> 翻译；没有 code 的按状态码给标题，后端原文放进描述，不丢细节。
+//   错误标题依次取 commercialAdmin.errors.<code>（后台语境）、errors.ts 的共享错误码文案、后台的状态码文案，
+//   其余状态（401、429 带重试时间等）交给 errors.ts；后端原文放进描述，不丢细节。
+//   同一个错误码在后台可能另有含义（退款时的 insufficient_balance），所以后台文案优先。
 import { useCallback } from 'react';
 import { format } from 'date-fns';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
+import { errorMessage, isKnownErrorCode } from '../errors';
 import { errorInfo } from './utils';
 
 export function formatTime(iso: string | null | undefined): string {
@@ -37,15 +41,18 @@ export function useAdminErrors() {
   const describe = useCallback(
     (e: unknown): { title: string; detail?: string } => {
       const info = errorInfo(e);
-      const codeKey = info.code && `commercialAdmin.errors.${info.code}`;
+      const code = info.code ?? '';
+      const codeKey = `commercialAdmin.errors.${code}`;
       let title: string;
-      if (codeKey && i18n.exists(codeKey)) title = t(codeKey);
+      if (code && i18n.exists(codeKey)) title = t(codeKey);
+      else if (isKnownErrorCode(code)) title = errorMessage(t, e);
       else if (info.status === 0) title = t('commercialAdmin.errors.network');
       else if (info.status === 403) title = t('commercialAdmin.errors.forbidden');
       else if (info.status === 404) title = t('commercialAdmin.errors.not_found');
       else if (info.status === 409) title = t('commercialAdmin.errors.conflict');
       else if (info.status >= 500) title = t('commercialAdmin.errors.server');
-      else title = t('commercialAdmin.errors.invalid_input');
+      else if (info.status === 400) title = t('commercialAdmin.errors.invalid_input');
+      else title = errorMessage(t, e);
       return { title, detail: info.message && info.message !== title ? info.message : undefined };
     },
     [t, i18n]

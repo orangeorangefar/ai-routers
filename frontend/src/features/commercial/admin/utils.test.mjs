@@ -95,6 +95,13 @@ test('errorInfo reads ApiError status, code and message', () => {
   assert.equal(errorInfo(new Error('offline')).message, 'offline');
 });
 
+test('errorInfo reads the nested gateway error shape through the shared parser', () => {
+  const e = Object.assign(new Error('slow down'), { status: 429, response: { error: { code: 'rate_limited', message: 'slow down' } } });
+  assert.equal(errorInfo(e).code, 'rate_limited');
+  assert.equal(errorInfo(e).message, 'slow down');
+  assert.equal(errorInfo({ status: 500 }).code, undefined);
+});
+
 test('refund_no is reused only while the outcome is unknown or nothing was booked', () => {
   assert.equal(refundNoReusable({ status: 0, message: '' }), true);
   assert.equal(refundNoReusable({ status: 500, code: 'internal_error', message: '' }), true);

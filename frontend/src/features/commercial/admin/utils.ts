@@ -3,10 +3,12 @@
 //   frontend/src/features/commercial/admin/admin-api.ts
 //   frontend/src/features/commercial/admin/settings-tab.tsx
 //   frontend/src/features/commercial/admin/utils.test.mjs
+//   frontend/src/features/commercial/errors.ts
 //   internal/commercial/models.go
 // 注意事项:
-//   node --test 直接导入本文件：不能用 @/ 别名、enum 等要编译的 TS 语法，也不能导入其他 .tsx。
+//   node --test 直接导入本文件：不能用 @/ 别名、enum 等要编译的 TS 语法，也不能导入其他 .tsx；导入 .ts 要写扩展名。
 //   SETTING_FIELDS 的键就是后端 JSON 名（支付字段带 payment. 前缀），400 返回的 field 和输入框 id 都按它对应。
+import { apiErrorInfo } from '../errors.ts';
 
 export const MICRO = 1_000_000;
 
@@ -243,14 +245,14 @@ export interface ErrorInfo {
   body?: Record<string, unknown>;
 }
 
-/** Reads what apiRequest's ApiError (status, parsed response) carries. */
+/** The shared apiErrorInfo plus the server's own words, which the console shows to the owner. */
 export function errorInfo(e: unknown): ErrorInfo {
-  const err = (e && typeof e === 'object' ? e : {}) as { status?: unknown; response?: unknown; message?: unknown };
-  const body = err.response && typeof err.response === 'object' ? (err.response as Record<string, unknown>) : undefined;
+  const { status, code, body } = apiErrorInfo(e);
+  const message = (e as { message?: unknown } | null | undefined)?.message;
   return {
-    status: typeof err.status === 'number' ? err.status : 0,
-    code: typeof body?.code === 'string' ? body.code : undefined,
-    message: typeof body?.error === 'string' ? body.error : typeof err.message === 'string' ? err.message : String(e),
+    status,
+    code: code || undefined,
+    message: typeof body.error === 'string' ? body.error : typeof message === 'string' ? message : String(e),
     body,
   };
 }
