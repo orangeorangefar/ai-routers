@@ -1,0 +1,881 @@
+{
+  "commercialAdmin": {
+    "title": "Commercial console",
+    "subtitle": "Orders, users, plans, prices, content and site settings",
+    "forbiddenTitle": "System Owner only",
+    "forbiddenDesc": "Only the System Owner can open the commercial console.",
+    "backToBilling": "Back to billing",
+    "tabs": {
+      "overview": "Overview",
+      "orders": "Orders",
+      "wallets": "Users & wallets",
+      "plans": "Plans",
+      "call-prices": "Per-call prices",
+      "redeem": "Redeem codes",
+      "announcements": "Announcements",
+      "legal": "Legal documents",
+      "audit": "Audit log",
+      "moderation": "Moderation",
+      "settings": "Settings"
+    },
+    "common": {
+      "refresh": "Refresh",
+      "actions": "Actions",
+      "status": "Status",
+      "user": "User",
+      "userId": "User #{{id}}",
+      "time": "Time",
+      "createdAt": "Created",
+      "updatedAt": "Updated",
+      "detail": "Details",
+      "show": "Show",
+      "hide": "Hide",
+      "enabled": "Enabled",
+      "disabled": "Disabled",
+      "yes": "Yes",
+      "no": "No",
+      "note": "Note",
+      "noData": "No data yet",
+      "processing": "Working…",
+      "copy": "Copy",
+      "copied": "Copied",
+      "copyFailed": "Copy failed. Copy it by hand.",
+      "preview": "Preview",
+      "previewEmpty": "(empty)",
+      "unsaved": "Unsaved changes",
+      "charCount": "{{count}}/{{max}} characters",
+      "tooLong": "At most {{max}} characters",
+      "langZh": "Chinese",
+      "langEn": "English"
+    },
+    "pager": {
+      "showing": "{{from}}–{{to}} of {{total}}",
+      "prev": "Previous",
+      "next": "Next"
+    },
+    "errors": {
+      "network": "Network error. Check the connection and retry.",
+      "forbidden": "Only the System Owner can do this.",
+      "not_found": "Not found, or already deleted.",
+      "conflict": "This conflicts with the current state.",
+      "server": "Server error. Try again later.",
+      "internal_error": "Server error. Try again later.",
+      "invalid_input": "Invalid input",
+      "invalid_request": "Invalid request",
+      "user_not_found": "User not found",
+      "refund_unknown": "Refund sent; the gateway's answer is unknown. Sync it later.",
+      "refund_not_supported": "This channel cannot refund through its gateway.",
+      "refund_failed": "The gateway refused the refund.",
+      "insufficient_balance": "The user's balance cannot cover taking the credit back.",
+      "refund_no_conflict": "That refund number belongs to another refund.",
+      "order_not_refundable": "This order cannot be refunded now.",
+      "refund_not_pending": "This refund is already settled.",
+      "query_not_supported": "This channel does not support queries.",
+      "plan_payment_refunded": "This plan's payment was refunded, so nothing can go back to the wallet. Cancel without a refund.",
+      "email_not_configured": "SMTP is not set up. Save the host and sender first.",
+      "email_send_failed": "The test email could not be sent.",
+      "legal_doc_conflict": "Someone else just saved this document. Refresh and try again."
+    },
+    "status": {
+      "pending": "Pending",
+      "paid": "Paid",
+      "expired": "Expired",
+      "cancelled": "Cancelled",
+      "failed": "Failed",
+      "partially_refunded": "Partly refunded",
+      "refunded": "Refunded",
+      "refund_pending": "Refund pending",
+      "refund_failed": "Refund failed",
+      "credited": "Credited",
+      "already_paid": "Already paid",
+      "unpaid": "Unpaid",
+      "rejected": "Rejected",
+      "error": "Error",
+      "dispute": "Disputed",
+      "active": "Active",
+      "info": "Info",
+      "warning": "Warning",
+      "critical": "Critical",
+      "block": "Blocked",
+      "log": "Logged"
+    },
+    "overview": {
+      "lastDays": "Last {{days}} days",
+      "from": "From",
+      "to": "To",
+      "apply": "Apply",
+      "export": "Export report CSV",
+      "exporting": "Exporting…",
+      "rangeNote": "Range {{from}} to {{to}} ({{zone}})",
+      "current": "current",
+      "revenueSplit": "Wallets {{wallet}} + plan sales {{plans}}",
+      "margin": "Margin {{percent}}%",
+      "requestsCount": "{{count}} req.",
+      "atRetail": "{{amount}} at retail",
+      "paidOrders": "Paid orders: {{count}}",
+      "planQuotaUsed": "Plan quota used {{amount}} · requests: {{count}}",
+      "activeSubs": "Active plans: {{count}}",
+      "profitNote": "Profit = revenue − known upstream cost − bonus credit. Requests with unknown cost were billed at the fallback or per-call rate; their cost is not counted.",
+      "dailyTitle": "Daily revenue, cost and profit",
+      "dailyDesc": "By the quota time zone, in USD",
+      "topModels": "Top models",
+      "topModelsDesc": "Model revenue counts wallet spending only; plan sales belong to no model",
+      "model": "Model",
+      "requests": "Requests",
+      "tokens": "Tokens",
+      "walletRevenue": "Wallet revenue",
+      "kpi": {
+        "revenue": "Revenue",
+        "knownCost": "Known cost",
+        "profit": "Profit",
+        "unknownCost": "Unknown-cost requests",
+        "estimated": "Estimated charges",
+        "topups": "Top-ups & purchases",
+        "refunds": "Refunds",
+        "forfeited": "Forfeited balances",
+        "bonus": "Bonus credit",
+        "rebates": "Invite rebates",
+        "usageRetail": "Usage at retail",
+        "walletLiability": "Wallet balances (liability)",
+        "users": "Users"
+      }
+    },
+    "orders": {
+      "statusFilter": "Filter by status",
+      "allStatuses": "All statuses",
+      "exportPage": "Export page CSV",
+      "orderNo": "Order no.",
+      "type": "Type",
+      "provider": "Payment channel",
+      "amount": "Credit",
+      "payable": "Payable",
+      "refunded": "Refunded",
+      "empty": "No orders",
+      "types": {
+        "topup": "Top-up",
+        "plan": "Plan"
+      }
+    },
+    "orderDetail": {
+      "description": "Order details, gateway actions, refunds and payment events",
+      "tradeNo": "Gateway trade no.",
+      "tradeNoHint": "The trade number on the payment platform's statement, up to 128 bytes",
+      "paidAt": "Paid at",
+      "expiresAt": "Expires at",
+      "subscription": "Subscription",
+      "sync": "Sync status",
+      "cancel": "Cancel order",
+      "cancelTitle": "Cancel this order?",
+      "cancelDesc": "The order is closed at its gateway first, then marked cancelled. EasyPay orders and Alipay orders whose checkout was never opened cannot be closed at the gateway: if the buyer still pays later, the order is credited and goes from cancelled to paid.",
+      "markPaid": "Mark paid by hand",
+      "markPaidTitle": "Mark the order paid",
+      "markPaidDesc": "Only for money the payment platform has received while neither its callback nor a query got through. The user is credited {{amount}}.",
+      "markPaidCheck": "I checked on the payment platform that this money arrived",
+      "markPaidConfirmTitle": "Confirm again: mark paid",
+      "markPaidConfirmDesc": "Order {{orderNo}} will be marked paid and {{amount}} credited. This cannot be undone, only reversed with a refund.",
+      "refund": "Refund",
+      "refunds": "Refunds",
+      "noRefunds": "No refunds",
+      "events": "Payment events",
+      "noEvents": "No payment events",
+      "eventType": "Event",
+      "verified": "Verified",
+      "result": "Result",
+      "eventTypes": {
+        "callback": "Callback",
+        "query": "Query",
+        "sandbox_pay": "Sandbox pay",
+        "close": "Close",
+        "manual": "Manual",
+        "refund": "Refund",
+        "refund_query": "Refund query"
+      },
+      "syncResult": {
+        "credited": "Paid at the gateway: credited",
+        "already_paid": "The order was already credited",
+        "unpaid": "Not paid at the gateway ({{status}})"
+      },
+      "cancelResult": {
+        "cancelled": "Order cancelled",
+        "credited": "The buyer paid before the close went through: credited",
+        "already_paid": "The order is paid, so it was not cancelled"
+      },
+      "markResult": {
+        "credited": "Marked paid and credited",
+        "already_paid": "The order was already credited"
+      }
+    },
+    "refund": {
+      "title": "Refund · {{orderNo}}",
+      "remaining": "{{amount}} refundable (order credited {{paid}})",
+      "full": "Full refund",
+      "partial": "Partial refund",
+      "amount": "Amount (USD)",
+      "amountRange": "Enter more than 0 and at most {{max}}",
+      "reason": "Reason",
+      "offline": "Register an offline refund",
+      "offlineHint": "The money already went back through the payment platform or a bank; only book it and take the credit back, without calling the gateway.",
+      "offlineTag": "offline",
+      "providerRefundId": "Platform refund reference",
+      "providerRefundIdHint": "Optional: the platform's or bank's reference, up to 128 bytes",
+      "force": "Deduct even past zero",
+      "forceHint": "If the user already spent the credit, the balance can go negative.",
+      "refundNo": "Refund no.",
+      "submit": "Refund {{amount}}",
+      "submitOffline": "Book refund {{amount}}",
+      "done": "Refunded {{amount}}",
+      "pending": "Refund of {{amount}} sent; waiting for the gateway",
+      "unknown": "Refund sent; the gateway's answer is unknown. Sync it from the refund list later.",
+      "replayed": "This refund number was sent before; showing that result",
+      "retryHint": "The outcome is unknown: retrying reuses the same refund number, so it cannot refund twice.",
+      "notSupportedHint": "Refund through the payment platform or offline first, then register it here (switched to offline with a new refund number).",
+      "insufficientHint": "To take it back anyway, tick “Deduct even past zero” and retry.",
+      "sync": "Sync",
+      "resolve": "Resolve",
+      "resolveTitle": "Resolve refund {{refundNo}}",
+      "resolveDesc": "When the gateway never answers, record what the payment platform shows.",
+      "resolveSucceeded": "The refund went through",
+      "resolveFailed": "The refund failed (give the deducted credit back)"
+    },
+    "wallets": {
+      "search": "Search email or user ID",
+      "exportPage": "Export page CSV",
+      "balance": "Balance",
+      "inflight": "Reserved",
+      "recharged": "Topped up",
+      "consumed": "Spent",
+      "inviteCode": "Invite code",
+      "adjust": "Adjust",
+      "manage": "Manage",
+      "empty": "No users",
+      "adjustTitle": "Adjust balance · {{user}}",
+      "delta": "Amount (USD)",
+      "deltaHint": "Positive adds, negative deducts; balance now {{balance}}",
+      "deltaInvalid": "Enter a non-zero amount within ±1,000,000",
+      "adjusted": "Balance adjusted",
+      "revokeAll": "Sign everyone out",
+      "revokeAllTitle": "Make every user sign in again?",
+      "revokeAllDesc": "Every login session, yours included, ends now and must sign in again; other server replicas follow within 30 seconds. API key calls are not affected."
+    },
+    "user": {
+      "capTitle": "Daily spend cap",
+      "capDesc": "Counted per day in the quota time zone; requests past the cap are refused.",
+      "capEffective": "Effective cap",
+      "capOverride": "This user's cap",
+      "capDefault": "Site default",
+      "capFollowDefault": "Follows default",
+      "spentToday": "Spent on {{day}}",
+      "unlimited": "No cap",
+      "capInput": "New cap (USD)",
+      "capInputHint": "0 removes the cap for this user",
+      "capClear": "Use default",
+      "capSaved": "Daily cap set",
+      "capCleared": "Back to the site default",
+      "subTitle": "Subscription",
+      "noSub": "No active subscription",
+      "plan": "Plan",
+      "expires": "Expires",
+      "periodUsed": "Used / period quota",
+      "subCancel": "Cancel subscription",
+      "subCancelTitle": "Cancel this user's subscription?",
+      "subCancelDesc": "The subscription ends now and its remaining quota is lost.",
+      "prorated": "Refund the unused days to the wallet (about {{amount}})",
+      "subCancelled": "Subscription cancelled; {{amount}} refunded",
+      "securityTitle": "Account security",
+      "securityDesc": "For a lost authenticator or a possibly stolen account.",
+      "mfaResetBtn": "Reset two-factor auth",
+      "mfaResetDesc": "Removes the user's two-factor auth and recovery codes; they sign in with their password and set it up again.",
+      "mfaReset": "Two-factor auth reset",
+      "mfaNotEnabled": "This user has no two-factor auth",
+      "revokeBtn": "Revoke all sessions",
+      "revokeDesc": "The user has to sign in again on every device; API keys keep working.",
+      "sessionsRevoked": "The user's sessions are revoked",
+      "chargesTitle": "Charges",
+      "chargesDesc": "View or export this user's usage charges, plans, refunds and credits in the range (filtered from the site-wide report; longer ranges are slower).",
+      "chargesRange": "Range",
+      "chargesExport": "Export CSV",
+      "chargesNone": "No records for this user in the range",
+      "chargesView": "View charges",
+      "chargesSummary": "Last {{days}} days: {{count}} records, showing the newest {{shown}}; export the CSV for all of them.",
+      "chargeType": "Type",
+      "chargeModel": "Model",
+      "chargeRef": "Reference",
+      "chargeColumns": {
+        "amount": "Amount (USD)",
+        "plan_paid_usd": "Paid by plan",
+        "wallet_paid_usd": "Paid by wallet"
+      },
+      "chargeTypes": {
+        "usage": "Usage",
+        "per_call": "Per-call charge",
+        "estimate": "Estimated charge",
+        "plan_purchase": "Plan purchase",
+        "plan_refund": "Plan pro-rata refund",
+        "refund": "Refund",
+        "account_closure": "Balance forfeited on closure",
+        "welcome_bonus": "Welcome credit",
+        "redeem": "Redeem code",
+        "invite_rebate": "Invite rebate",
+        "rebate_reversal": "Rebate reversal",
+        "admin_adjust": "Manual adjustment"
+      }
+    },
+    "plans": {
+      "desc": "Plan prices are in USD; edits apply to later purchases and renewals.",
+      "create": "New plan",
+      "editTitle": "Edit plan {{slug}}",
+      "empty": "No plans yet",
+      "seed": "Seed",
+      "seedHint": "The seed plans (starter-30d, pro-coding-30d, team-scale-30d) start disabled: their quotas are worth more than their prices. Price them from your costs before enabling them.",
+      "price": "Price",
+      "days": "{{count}} d",
+      "dailyQuota": "Daily",
+      "periodQuota": "Period",
+      "models": "Models",
+      "allModels": "All models",
+      "toggle": "Enable or disable",
+      "enabledToast": "Plan enabled",
+      "disabledToast": "Plan disabled",
+      "created": "Plan created",
+      "updated": "Plan updated",
+      "deleted": "Plan deleted",
+      "deleteTitle": "Delete this plan?",
+      "deleteDesc": "Plan {{slug}} will be deleted. A plan with active subscribers or pending orders cannot be deleted; disable it instead.",
+      "slugHint": "Unique ID, up to 64 bytes",
+      "sortHint": "Lower comes first",
+      "periodDaysHint": "Days one purchase lasts, 1–3650",
+      "dailyQuotaHint": "Retail quota per day; 0 or blank for no daily limit",
+      "periodQuotaHint": "Retail quota for the whole period; daily and period quota cannot both be 0",
+      "modelsHint": "Comma or line separated; blank allows every model",
+      "fields": {
+        "slug": "Slug",
+        "sort_order": "Sort order",
+        "name_zh": "Chinese name",
+        "name_en": "English name",
+        "desc_zh": "Chinese description",
+        "desc_en": "English description",
+        "price_usd": "Price (USD)",
+        "period_days": "Period (days)",
+        "daily_quota_usd": "Daily quota (USD)",
+        "period_quota_usd": "Period quota (USD)",
+        "allowed_models": "Allowed models",
+        "enabled": "Enabled (users can buy it)"
+      },
+      "invalid": {
+        "slug": "Required, up to 64 bytes",
+        "name_zh": "Up to 128 bytes",
+        "name_en": "Up to 128 bytes",
+        "price_usd": "Enter a price above 0",
+        "period_days": "Enter a whole number from 1 to 3650",
+        "daily_quota_usd": "Enter 0 or more",
+        "period_quota_usd": "Enter 0 or more; daily and period quota cannot both be 0",
+        "sort_order": "Enter a whole number",
+        "desc_zh": "Invalid",
+        "desc_en": "Invalid",
+        "allowed_models": "Invalid"
+      }
+    },
+    "callPrices": {
+      "title": "Per-call prices",
+      "desc": "Per-call endpoints (images, video, audio, moderation, search) charge these retail prices, not multiplied by the sell multiplier. A model without an enabled price gets 403 model_not_priced.",
+      "add": "Add price",
+      "edit": "Edit price",
+      "model": "Model",
+      "price": "Price per call (USD)",
+      "priceHint": "Retail price, 0–1000",
+      "priceInvalid": "Enter an amount from 0 to 1000",
+      "toggle": "Enable the price of {{model}}",
+      "empty": "No per-call prices yet",
+      "saved": "Price saved",
+      "deleted": "Price deleted",
+      "deleteTitle": "Delete this price?",
+      "deleteDesc": "Per-call requests for {{model}} will get 403 model_not_priced.",
+      "missingTitle": "Per-call models without an enabled price: {{count}}",
+      "missingDesc": "These image or video models are in the catalog, and calls to them are refused. Click a model to price it."
+    },
+    "redeem": {
+      "generateTitle": "Generate redeem codes",
+      "generate": "Generate",
+      "generated": "Generated codes: {{count}}",
+      "hint": "Count 1–500; value 0.01–100000 USD; valid days 0–3650, where 0 never expires.",
+      "copyBatch": "Copy batch ({{count}})",
+      "batchCopied": "Codes copied: {{count}}",
+      "code": "Code",
+      "value": "Value",
+      "usage": "Used / uses",
+      "expires": "Expires",
+      "never": "Never",
+      "empty": "No redeem codes yet",
+      "deleted": "Code deleted",
+      "deleteTitle": "Delete this code?",
+      "deleteDesc": "{{code}} can no longer be redeemed; credit already redeemed stays.",
+      "fields": {
+        "count": "Count",
+        "prefix": "Prefix",
+        "value_usd": "Value (USD)",
+        "max_uses": "Uses per code",
+        "expires_in_days": "Valid days",
+        "batch_label": "Batch label"
+      },
+      "invalid": {
+        "count": "Enter a whole number from 1 to 500",
+        "value_usd": "Enter an amount from 0.01 to 100000",
+        "max_uses": "Enter a whole number of at least 1",
+        "expires_in_days": "Enter a whole number from 0 to 3650; 0 never expires"
+      }
+    },
+    "announcements": {
+      "desc": "Notices shown at the top of the console; Markdown is supported, HTML is not.",
+      "create": "New announcement",
+      "edit": "Edit announcement",
+      "empty": "No announcements yet",
+      "titleCol": "Title",
+      "titleField": "Title",
+      "titleRequired": "Fill in the Chinese or the English title",
+      "body": "Body (Markdown)",
+      "level": "Level",
+      "window": "Shown",
+      "now": "now",
+      "forever": "no end",
+      "startsAt": "Starts",
+      "startsHint": "Blank starts now",
+      "endsAt": "Ends",
+      "endsHint": "Blank never ends",
+      "windowRange": "Times must fall between 1971 and 2038-01-18",
+      "windowOrder": "The end must come after the start",
+      "saved": "Announcement saved",
+      "deleted": "Announcement deleted",
+      "deleteTitle": "Delete this announcement?",
+      "deleteDesc": "It disappears from the console right away."
+    },
+    "legal": {
+      "desc": "The legal documents users see at sign-up and in the footer, one per language.",
+      "document": "Document",
+      "language": "Language",
+      "slugs": {
+        "terms": "Terms of service",
+        "privacy": "Privacy policy",
+        "refund": "Refund policy",
+        "acceptable_use": "Acceptable use policy"
+      },
+      "current": "Version {{version}}, updated {{time}}",
+      "none": "No version in this language yet; saving creates version 1.",
+      "titleField": "Title",
+      "body": "Body (Markdown)",
+      "bodyHint": "About {{kb}} KB of 1 MB; HTML is not supported",
+      "bodyTooLarge": "The body is over 1 MB",
+      "confirmTitle": "Save as version {{version}}?",
+      "confirmConsented": "A change creates a new version and keeps the old one. Sign-up records which terms and privacy versions a user accepted: anyone signing up on a page still showing the old version is refused and has to read it again; existing users are not asked to accept again.",
+      "confirmOther": "A change creates a new version and keeps the old one. Sign-up does not record acceptance of this document; everyone sees the new version right away.",
+      "saved": "Saved as version {{version}}",
+      "unchanged": "Nothing changed, so the version stays"
+    },
+    "audit": {
+      "desc": "What System Owners did in the commercial console. Filtering is by action only.",
+      "allActions": "All actions",
+      "actor": "Actor",
+      "action": "Action",
+      "target": "Target",
+      "empty": "No audit records"
+    },
+    "moderation": {
+      "desc": "Requests whose input matched a keyword rule.",
+      "editRules": "Edit rules",
+      "request": "Request",
+      "rule": "Rule",
+      "action": "Action",
+      "empty": "No matches"
+    },
+    "settings": {
+      "saved": "Settings saved",
+      "discard": "Discard",
+      "invalidNumber": "Enter a valid number",
+      "locked": "Locked by the server config",
+      "secretSet": "Set",
+      "secretPlaceholder": "Not set",
+      "secretHint": "*** means saved: leave it to keep it, clear it and save to remove it.",
+      "pemPlaceholder": "Paste the whole PEM, BEGIN/END lines included",
+      "savedConfigHint": "Tests use the saved settings; save your changes first.",
+      "smtpTestTo": "Send a test email",
+      "smtpTestPlaceholder": "Recipient; blank sends it to you",
+      "smtpTest": "Send",
+      "smtpTestSent": "Test email sent to {{to}}",
+      "moderationStats": "{{rules}}/{{maxRules}} rules, {{kb}}/{{maxKb}} KB",
+      "sections": {
+        "brand": "Brand & site",
+        "accounts": "Sign-up & accounts",
+        "smtp": "Email (SMTP)",
+        "turnstile": "Bot check (Cloudflare Turnstile)",
+        "billing": "Billing",
+        "rebate": "Invite rebates",
+        "payment": "Payment channels",
+        "alerts": "Alerts",
+        "moderation": "Moderation"
+      },
+      "sectionDesc": {
+        "brand": "Shown in the portal, footer and emails; blank items are hidden.",
+        "smtp": "Used for sign-up codes, password resets and alert emails.",
+        "turnstile": "Both keys turn it on for sign-up, email codes and password resets; sign-in does not use it.",
+        "alerts": "Alerts are POSTed to the webhook as JSON {kind, key, payload, at}; one kind+key is sent at most once per 10 minutes.",
+        "moderation": "Checks request input against keywords; matches show on the Moderation tab."
+      },
+      "alertGroups": {
+        "billing": "Billing",
+        "payment": "Payments",
+        "accounts": "Accounts & security",
+        "system": "System"
+      },
+      "alertKinds": {
+        "wallet_negative": "A wallet went below zero after settlement: one request used far more than it reserved.",
+        "model_not_priced": "A request for a model with no price was refused (403 model_not_priced).",
+        "unpriced_usage": "Usage of an unpriced model got past admission (e.g. a multipart request) and was settled.",
+        "billing_currency_unsupported": "The system currency cannot be converted, so billing is paused.",
+        "billing_unavailable": "The reservation store is unavailable, so metered requests are refused.",
+        "settlement_failed": "Settling usage, a per-call charge, an estimate or a reconcile run failed.",
+        "rate_limiter_unavailable": "The rate limiter store (RPM or sign-up limits) is unavailable.",
+        "payment_settle_failed": "A successful payment from a callback or query could not be booked.",
+        "payment_query_failed": "Polling the gateway about a pending order failed.",
+        "payment_callback_rejected": "A payment callback failed verification (logged at a capped rate).",
+        "payment_callback_missed": "An order was found paid only by querying: the callback never arrived or was refused.",
+        "payment_refund_failed": "A gateway refund failed or came back abnormal.",
+        "payment_refund_conflict": "The gateway's answer about a refund contradicts the status already booked; an Owner must resolve it.",
+        "payment_refund_unmatched": "The gateway reported a refund that is not booked here, or more than was booked.",
+        "payment_dispute": "A payer disputed a payment; answer it in the gateway dashboard.",
+        "payment_for_closed_account": "A payment arrived for a closed account and needs a refund.",
+        "account_cleanup_failed": "Removing a closed account's two-factor data failed.",
+        "captcha_unavailable": "The Turnstile verification service is unavailable.",
+        "email_delivery_failed": "Sending a verification code email (sign-up or password reset) failed.",
+        "legal_acceptance_failed": "Recording the terms accepted at sign-up failed.",
+        "session_revoke_failed": "Revoking sessions after a password change or account deletion failed.",
+        "session_revocations_stale": "Reloading session revocations failed; a stale list is in use.",
+        "settings_decrypt_failed": "Secrets in the runtime settings could not be decrypted.",
+        "channel_credentials": "Converting upstream channel credentials failed, or some do not decrypt.",
+        "moderation_hit": "A request matched a moderation rule."
+      },
+      "options": {
+        "open": "Open",
+        "invite_only": "Invite only",
+        "closed": "Closed",
+        "starttls": "STARTTLS (default)",
+        "tls": "TLS",
+        "none": "None",
+        "percent": "Percentage",
+        "fixed": "Fixed amount",
+        "block": "Block the request",
+        "log": "Log only",
+        "CNY": "Chinese yuan (CNY)",
+        "USD": "US dollar (USD)"
+      },
+      "payment": {
+        "desc": "Secrets show as ***: leave them to keep them, clear and save to remove them. “Test” uses the saved config and only proves the query credentials; the Alipay public key, WeChat APIv3 key and platform key, and the Stripe webhook secret are only format-checked on save.",
+        "easypay": "EasyPay",
+        "alipay": "Alipay",
+        "wechat": "WeChat Pay",
+        "stripe": "Stripe",
+        "test": "Test",
+        "testOk": "Connected (trade status: {{status}})",
+        "testFailed": "Connection failed",
+        "wechatModes": "Pick one way to verify WeChat Pay: older merchants use the platform certificate, newer ones the WeChat Pay public key.",
+        "wechatCertMode": "Platform certificate",
+        "wechatKeyMode": "WeChat Pay public key"
+      },
+      "fields": {
+        "brand_name": {
+          "label": "Brand name (English)"
+        },
+        "brand_name_zh": {
+          "label": "Brand name (Chinese)"
+        },
+        "brand_tagline": {
+          "label": "Tagline (English)"
+        },
+        "brand_tagline_zh": {
+          "label": "Tagline (Chinese)"
+        },
+        "brand_description": {
+          "label": "Description (English)"
+        },
+        "brand_description_zh": {
+          "label": "Description (Chinese)"
+        },
+        "brand_logo_url": {
+          "label": "Logo URL",
+          "hint": "Blank uses the default logo"
+        },
+        "docs_url": {
+          "label": "Docs URL",
+          "hint": "Blank hides the docs link"
+        },
+        "public_api_base_url": {
+          "label": "Public API base URL",
+          "hint": "The API address shown to users"
+        },
+        "public_web_base_url": {
+          "label": "Public site URL",
+          "hint": "Used by payment callbacks and links in emails"
+        },
+        "support_email": {
+          "label": "Support email",
+          "hint": "Blank hides it in the footer"
+        },
+        "support_url": {
+          "label": "Help page URL",
+          "hint": "Blank hides it"
+        },
+        "icp_number": {
+          "label": "ICP filing number",
+          "hint": "Sites served from mainland China must show it in the footer; up to 64 characters"
+        },
+        "police_record_number": {
+          "label": "Public security filing number",
+          "hint": "Up to 64 characters"
+        },
+        "police_record_url": {
+          "label": "Public security filing link"
+        },
+        "allow_self_registration": {
+          "label": "Allow self sign-up",
+          "hint": "When off, nobody can sign up whatever the mode says"
+        },
+        "registration_mode": {
+          "label": "Sign-up mode",
+          "hint": "Invite only: signing up needs an invite code"
+        },
+        "email_verification_required": {
+          "label": "Require an email code to sign up",
+          "hint": "Needs the SMTP host and sender first"
+        },
+        "welcome_credit_micro_usd": {
+          "label": "Welcome credit (USD)",
+          "hint": "Defaults to 0: no welcome credit"
+        },
+        "new_account_days": {
+          "label": "New-account period (days)",
+          "hint": "Blank means 7 days; 0 turns the new-account limit off"
+        },
+        "new_account_max_topup_micro": {
+          "label": "New-account top-up limit per order (USD)",
+          "hint": "Blank means $200; 0 means no limit"
+        },
+        "smtp_host": {
+          "label": "SMTP host",
+          "hint": "Host name or IP only, without scheme or port"
+        },
+        "smtp_port": {
+          "label": "SMTP port",
+          "hint": "0 picks the port for the mode: 587 STARTTLS, 465 TLS, 25 none"
+        },
+        "smtp_tls_mode": {
+          "label": "Encryption"
+        },
+        "smtp_username": {
+          "label": "SMTP username"
+        },
+        "smtp_password": {
+          "label": "SMTP password"
+        },
+        "smtp_from": {
+          "label": "Sender",
+          "hint": "Required with an SMTP host, e.g. AI Routers <noreply@example.com>"
+        },
+        "turnstile_site_key": {
+          "label": "Site key"
+        },
+        "turnstile_secret_key": {
+          "label": "Secret key"
+        },
+        "enforce_billing": {
+          "label": "Enforce billing on API calls",
+          "hint": "When off, balances and plans are not checked"
+        },
+        "enforce_for_owners": {
+          "label": "Bill System Owners too"
+        },
+        "allow_unpriced_models": {
+          "label": "Allow unpriced models",
+          "hint": "Billed at the fallback rate; per-call endpoints still need a call price"
+        },
+        "default_currency": {
+          "label": "Default display currency",
+          "hint": "The currency hint the pricing and wallet APIs return; display only, accounts are always kept in USD"
+        },
+        "sell_price_multiplier": {
+          "label": "Sell price multiplier",
+          "hint": "e.g. 1.2 marks upstream prices up by 20%; 0 or less is saved as 1.0"
+        },
+        "cny_per_usd": {
+          "label": "CNY per USD",
+          "hint": "0 or less is saved as 7.2"
+        },
+        "fallback_per_1k_micro_usd": {
+          "label": "Fallback rate (USD per 1K tokens)",
+          "hint": "Used for unpriced models when they are allowed"
+        },
+        "min_reserve_micro_usd": {
+          "label": "Minimum reserve (USD)",
+          "hint": "The least a request holds from the balance before it starts"
+        },
+        "default_max_output_tokens": {
+          "label": "Default max output tokens",
+          "hint": "0 means the default, 4096; used to size reserves"
+        },
+        "max_inflight_per_user": {
+          "label": "Max concurrent requests per user",
+          "hint": "0 means the default, 8"
+        },
+        "default_rpm_per_user": {
+          "label": "Requests per minute per user",
+          "hint": "0 means no limit"
+        },
+        "default_daily_spend_cap_micro": {
+          "label": "Default daily spend cap (USD)",
+          "hint": "0 means no cap; set it per user under Users"
+        },
+        "quota_timezone": {
+          "label": "Quota and report time zone",
+          "hint": "An IANA zone name; blank means Asia/Shanghai"
+        },
+        "invite_rebate_enabled": {
+          "label": "Enable invite rebates"
+        },
+        "invite_rebate_mode": {
+          "label": "Rebate mode"
+        },
+        "invite_rebate_percent": {
+          "label": "Rebate percent (%)",
+          "hint": "0–50; more is saved as 50"
+        },
+        "invite_rebate_fixed_micro_usd": {
+          "label": "Fixed rebate (USD)",
+          "hint": "Paid per qualifying order"
+        },
+        "rebate_first_order_only": {
+          "label": "First order only",
+          "hint": "Only the invitee's first paid order earns a rebate (on by default)"
+        },
+        "rebate_max_per_invitee_micro": {
+          "label": "Rebate cap per invitee (USD)",
+          "hint": "0 means no cap"
+        },
+        "rebate_fixed_cap_micro": {
+          "label": "Cap per fixed rebate (USD)",
+          "hint": "0 means no cap"
+        },
+        "alert_webhook_url": {
+          "label": "Webhook URL",
+          "hint": "Shown as ***; clear and save to stop alerts"
+        },
+        "alert_webhook_secret": {
+          "label": "Signing secret",
+          "hint": "When set, requests carry X-AIRouters-Signature: the hex HMAC-SHA256 of the body"
+        },
+        "moderation_enabled": {
+          "label": "Enable keyword moderation",
+          "hint": "Needs at least one rule when on"
+        },
+        "moderation_action": {
+          "label": "On a match"
+        },
+        "moderation_keywords": {
+          "label": "Rules",
+          "hint": "One per line: a keyword matches as a case-insensitive substring; a line starting with re: is a Go regular expression"
+        },
+        "payment": {
+          "sandbox_enabled": {
+            "label": "Sandbox payments",
+            "hint": "For development and demos only: users get credited without paying"
+          },
+          "easypay_enabled": {
+            "label": "Enable EasyPay"
+          },
+          "easypay_base_url": {
+            "label": "Gateway URL"
+          },
+          "easypay_pid": {
+            "label": "Merchant PID"
+          },
+          "easypay_key": {
+            "label": "Merchant key"
+          },
+          "easypay_alipay": {
+            "label": "Alipay via EasyPay"
+          },
+          "easypay_wechat": {
+            "label": "WeChat Pay via EasyPay"
+          },
+          "alipay_enabled": {
+            "label": "Enable Alipay"
+          },
+          "alipay_app_id": {
+            "label": "App ID"
+          },
+          "alipay_private_key": {
+            "label": "App private key",
+            "hint": "PKCS#8 or PKCS#1 PEM"
+          },
+          "alipay_public_key": {
+            "label": "Alipay public key",
+            "hint": "The Alipay public key from the open platform, not the app public key"
+          },
+          "alipay_gateway_url": {
+            "label": "Gateway URL",
+            "hint": "Blank uses the default gateway"
+          },
+          "alipay_wap_enabled": {
+            "label": "Mobile web payments",
+            "hint": "Mobile browsers pay in the Alipay app"
+          },
+          "wechat_enabled": {
+            "label": "Enable WeChat Pay"
+          },
+          "wechat_app_id": {
+            "label": "App ID"
+          },
+          "wechat_mch_id": {
+            "label": "Merchant ID",
+            "hint": "Digits only"
+          },
+          "wechat_serial_no": {
+            "label": "Merchant API certificate serial no.",
+            "hint": "Hex, without separators"
+          },
+          "wechat_apiv3_key": {
+            "label": "APIv3 key",
+            "hint": "32 characters"
+          },
+          "wechat_private_key": {
+            "label": "Merchant API private key",
+            "hint": "The contents of apiclient_key.pem"
+          },
+          "wechat_platform_pub": {
+            "label": "Platform certificate",
+            "hint": "The WeChat Pay platform certificate or key, not the merchant's own"
+          },
+          "wechat_public_key_id": {
+            "label": "WeChat Pay public key ID",
+            "hint": "Starts with PUB_KEY_ID_"
+          },
+          "wechat_public_key": {
+            "label": "WeChat Pay public key",
+            "hint": "The WeChat Pay public key from the merchant platform"
+          },
+          "wechat_h5_enabled": {
+            "label": "H5 payments",
+            "hint": "Mobile browsers open WeChat to pay; turn it on at the merchant platform first"
+          },
+          "stripe_enabled": {
+            "label": "Enable Stripe"
+          },
+          "stripe_secret_key": {
+            "label": "Secret key",
+            "hint": "sk_live_, sk_test_ or a restricted rk_ key"
+          },
+          "stripe_webhook_secret": {
+            "label": "Webhook signing secret",
+            "hint": "Starts with whsec_"
+          }
+        }
+      }
+    }
+  }
+}

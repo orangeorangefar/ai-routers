@@ -1,0 +1,881 @@
+{
+  "commercialAdmin": {
+    "title": "商业运营后台",
+    "subtitle": "订单、用户、套餐、价格、内容与站点设置",
+    "forbiddenTitle": "仅系统 Owner 可访问",
+    "forbiddenDesc": "商业运营后台只对系统 Owner 开放。",
+    "backToBilling": "返回账单",
+    "tabs": {
+      "overview": "概览",
+      "orders": "订单",
+      "wallets": "用户与钱包",
+      "plans": "套餐",
+      "call-prices": "按次价格",
+      "redeem": "兑换码",
+      "announcements": "公告",
+      "legal": "法律文档",
+      "audit": "审计日志",
+      "moderation": "内容审核",
+      "settings": "设置"
+    },
+    "common": {
+      "refresh": "刷新",
+      "actions": "操作",
+      "status": "状态",
+      "user": "用户",
+      "userId": "用户 #{{id}}",
+      "time": "时间",
+      "createdAt": "创建时间",
+      "updatedAt": "更新时间",
+      "detail": "详情",
+      "show": "展开",
+      "hide": "收起",
+      "enabled": "已启用",
+      "disabled": "已停用",
+      "yes": "是",
+      "no": "否",
+      "note": "备注",
+      "noData": "暂无数据",
+      "processing": "处理中…",
+      "copy": "复制",
+      "copied": "已复制",
+      "copyFailed": "复制失败，请手动复制",
+      "preview": "预览",
+      "previewEmpty": "（空）",
+      "unsaved": "有未保存的修改",
+      "charCount": "{{count}}/{{max}} 字",
+      "tooLong": "最多 {{max}} 个字符",
+      "langZh": "中文",
+      "langEn": "英文"
+    },
+    "pager": {
+      "showing": "第 {{from}}–{{to}} 条，共 {{total}} 条",
+      "prev": "上一页",
+      "next": "下一页"
+    },
+    "errors": {
+      "network": "网络异常，请检查连接后重试",
+      "forbidden": "仅系统 Owner 可执行此操作",
+      "not_found": "记录不存在或已被删除",
+      "conflict": "与当前状态冲突",
+      "server": "服务器出错，请稍后重试",
+      "internal_error": "服务器出错，请稍后重试",
+      "invalid_input": "输入无效",
+      "invalid_request": "请求无效",
+      "user_not_found": "用户不存在",
+      "refund_unknown": "退款已提交，网关结果未知，请稍后同步",
+      "refund_not_supported": "该支付渠道不支持原路退款",
+      "refund_failed": "网关退款失败",
+      "insufficient_balance": "用户余额不足以扣回这笔充值",
+      "refund_no_conflict": "退款单号已被另一笔退款使用",
+      "order_not_refundable": "订单当前不可退款",
+      "refund_not_pending": "这笔退款已有结果",
+      "query_not_supported": "该支付渠道不支持查询",
+      "plan_payment_refunded": "该套餐的付款已退款，不能再按比例退回钱包，请选择不退款取消",
+      "email_not_configured": "尚未配置 SMTP，请先保存主机和发件人",
+      "email_send_failed": "测试邮件发送失败",
+      "legal_doc_conflict": "文档刚被其他人保存，请刷新后重试"
+    },
+    "status": {
+      "pending": "待支付",
+      "paid": "已支付",
+      "expired": "已过期",
+      "cancelled": "已取消",
+      "failed": "失败",
+      "partially_refunded": "部分退款",
+      "refunded": "已退款",
+      "refund_pending": "退款处理中",
+      "refund_failed": "退款失败",
+      "credited": "已入账",
+      "already_paid": "此前已入账",
+      "unpaid": "未支付",
+      "rejected": "已拒绝",
+      "error": "出错",
+      "dispute": "争议",
+      "active": "生效中",
+      "info": "通知",
+      "warning": "警告",
+      "critical": "严重",
+      "block": "已拦截",
+      "log": "仅记录"
+    },
+    "overview": {
+      "lastDays": "近 {{days}} 天",
+      "from": "开始日期",
+      "to": "结束日期",
+      "apply": "查询",
+      "export": "导出报表 CSV",
+      "exporting": "导出中…",
+      "rangeNote": "统计区间 {{from}} 至 {{to}}（{{zone}}）",
+      "current": "当前值",
+      "revenueSplit": "钱包消费 {{wallet}} + 套餐销售 {{plans}}",
+      "margin": "毛利率 {{percent}}%",
+      "requestsCount": "{{count}} 次",
+      "atRetail": "零售价合计 {{amount}}",
+      "paidOrders": "已付订单 {{count}} 笔",
+      "planQuotaUsed": "套餐额度消耗 {{amount}} · 请求 {{count}} 次",
+      "activeSubs": "有效订阅 {{count}}",
+      "profitNote": "毛利 = 收入 − 已知上游成本 − 赠送支出。未知成本的请求按兜底费率或按次计费，成本未计入。",
+      "dailyTitle": "每日收入、成本与毛利",
+      "dailyDesc": "按额度时区统计，单位 USD",
+      "topModels": "模型排行",
+      "topModelsDesc": "模型收入只含钱包消费，套餐销售不归属于具体模型",
+      "model": "模型",
+      "requests": "请求数",
+      "tokens": "Token",
+      "walletRevenue": "钱包收入",
+      "kpi": {
+        "revenue": "收入",
+        "knownCost": "已知成本",
+        "profit": "毛利",
+        "unknownCost": "未知成本请求",
+        "estimated": "估算扣费",
+        "topups": "充值与购买",
+        "refunds": "退款",
+        "forfeited": "注销没收余额",
+        "bonus": "赠送支出",
+        "rebates": "邀请返利",
+        "usageRetail": "用量零售价",
+        "walletLiability": "钱包余额（负债）",
+        "users": "用户数"
+      }
+    },
+    "orders": {
+      "statusFilter": "按状态筛选",
+      "allStatuses": "全部状态",
+      "exportPage": "导出本页 CSV",
+      "orderNo": "订单号",
+      "type": "类型",
+      "provider": "支付渠道",
+      "amount": "入账金额",
+      "payable": "应付",
+      "refunded": "已退款",
+      "empty": "没有订单",
+      "types": {
+        "topup": "充值",
+        "plan": "套餐"
+      }
+    },
+    "orderDetail": {
+      "description": "订单详情、网关操作、退款与支付事件",
+      "tradeNo": "网关交易号",
+      "tradeNoHint": "支付平台账单里的交易号，最多 128 字节",
+      "paidAt": "支付时间",
+      "expiresAt": "过期时间",
+      "subscription": "订阅",
+      "sync": "同步状态",
+      "cancel": "取消订单",
+      "cancelTitle": "取消这笔订单？",
+      "cancelDesc": "会先在支付网关关单再标记取消。易支付和从未打开过收银台的支付宝订单无法在网关关单：之后如果用户仍然付款，订单会正常入账并从“已取消”变为“已支付”。",
+      "markPaid": "人工标记已付",
+      "markPaidTitle": "人工标记为已付",
+      "markPaidDesc": "仅在支付平台确实已收款、但回调和查询都没有到达时使用。确认后为用户入账 {{amount}}。",
+      "markPaidCheck": "我已在支付平台核实这笔款项已到账",
+      "markPaidConfirmTitle": "再次确认：标记为已付",
+      "markPaidConfirmDesc": "订单 {{orderNo}} 将被标记为已付并入账 {{amount}}。此操作不能撤销，只能通过退款冲回。",
+      "refund": "退款",
+      "refunds": "退款记录",
+      "noRefunds": "没有退款记录",
+      "events": "支付事件",
+      "noEvents": "没有支付事件",
+      "eventType": "事件",
+      "verified": "已验签",
+      "result": "结果",
+      "eventTypes": {
+        "callback": "支付回调",
+        "query": "主动查询",
+        "sandbox_pay": "沙箱支付",
+        "close": "关单",
+        "manual": "人工标记",
+        "refund": "退款",
+        "refund_query": "退款查询"
+      },
+      "syncResult": {
+        "credited": "网关显示已付款，已入账",
+        "already_paid": "订单此前已入账",
+        "unpaid": "网关显示未付款（{{status}}）"
+      },
+      "cancelResult": {
+        "cancelled": "订单已取消",
+        "credited": "关单时发现用户已付款，订单已入账",
+        "already_paid": "订单已支付，未取消"
+      },
+      "markResult": {
+        "credited": "已标记为已付并入账",
+        "already_paid": "订单此前已入账"
+      }
+    },
+    "refund": {
+      "title": "退款 · {{orderNo}}",
+      "remaining": "可退 {{amount}}（订单入账 {{paid}}）",
+      "full": "全额退款",
+      "partial": "部分退款",
+      "amount": "退款金额 (USD)",
+      "amountRange": "金额需大于 0 且不超过 {{max}}",
+      "reason": "退款原因",
+      "offline": "登记线下退款",
+      "offlineHint": "款项已在支付平台或银行退回，这里只记账并扣回余额，不再调用网关。",
+      "offlineTag": "线下",
+      "providerRefundId": "平台退款单号",
+      "providerRefundIdHint": "可选，支付平台或银行的退款参考号，最多 128 字节",
+      "force": "余额不足也扣回",
+      "forceHint": "用户已花掉部分充值时，扣回后余额可能为负。",
+      "refundNo": "退款单号",
+      "submit": "确认退款 {{amount}}",
+      "submitOffline": "登记退款 {{amount}}",
+      "done": "已退款 {{amount}}",
+      "pending": "退款已提交 {{amount}}，等待网关结果",
+      "unknown": "退款已提交，网关结果未知；稍后在退款记录里同步",
+      "replayed": "该退款单号此前已提交，显示的是之前的结果",
+      "retryHint": "结果未知：重试会沿用同一个退款单号，不会重复退款。",
+      "notSupportedHint": "请先在支付平台或线下完成退款，再登记线下退款（已切换为线下并生成新的退款单号）。",
+      "insufficientHint": "如确认要扣回，勾选“余额不足也扣回”后重试。",
+      "sync": "同步",
+      "resolve": "人工处理",
+      "resolveTitle": "人工处理退款 {{refundNo}}",
+      "resolveDesc": "网关迟迟没有结果时，按支付平台上的实际情况确认退款结果。",
+      "resolveSucceeded": "已退款成功",
+      "resolveFailed": "退款失败（退回扣除的余额）"
+    },
+    "wallets": {
+      "search": "搜索邮箱或用户 ID",
+      "exportPage": "导出本页 CSV",
+      "balance": "余额",
+      "inflight": "预留中",
+      "recharged": "累计充值",
+      "consumed": "累计消费",
+      "inviteCode": "邀请码",
+      "adjust": "调账",
+      "manage": "管理",
+      "empty": "没有用户",
+      "adjustTitle": "调整余额 · {{user}}",
+      "delta": "调整金额 (USD)",
+      "deltaHint": "正数增加、负数扣减；当前余额 {{balance}}",
+      "deltaInvalid": "请输入非 0 金额，绝对值不超过 1,000,000",
+      "adjusted": "余额已调整",
+      "revokeAll": "全员下线",
+      "revokeAllTitle": "让所有用户重新登录？",
+      "revokeAllDesc": "所有用户（包括你自己）的登录会话立即失效，需要重新登录；其他服务器副本最多 30 秒后生效。API Key 调用不受影响。"
+    },
+    "user": {
+      "capTitle": "每日消费上限",
+      "capDesc": "按额度时区的自然日统计；超过上限的请求会被拒绝。",
+      "capEffective": "生效上限",
+      "capOverride": "该用户设置",
+      "capDefault": "全站默认",
+      "capFollowDefault": "跟随默认",
+      "spentToday": "{{day}} 已消费",
+      "unlimited": "不限",
+      "capInput": "新上限 (USD)",
+      "capInputHint": "0 表示该用户不设上限",
+      "capClear": "恢复默认",
+      "capSaved": "已设置每日上限",
+      "capCleared": "已恢复全站默认",
+      "subTitle": "订阅",
+      "noSub": "当前没有生效中的订阅",
+      "plan": "套餐",
+      "expires": "到期时间",
+      "periodUsed": "周期已用 / 额度",
+      "subCancel": "取消订阅",
+      "subCancelTitle": "取消该用户的订阅？",
+      "subCancelDesc": "订阅立即结束，剩余额度作废。",
+      "prorated": "按剩余天数退回钱包（约 {{amount}}）",
+      "subCancelled": "订阅已取消，退回 {{amount}}",
+      "securityTitle": "账号安全",
+      "securityDesc": "用户丢失验证器或账号可能被盗时使用。",
+      "mfaResetBtn": "重置两步验证",
+      "mfaResetDesc": "清除该用户的两步验证和恢复码，用户可凭密码登录后重新绑定。",
+      "mfaReset": "已重置两步验证",
+      "mfaNotEnabled": "该用户没有开启两步验证",
+      "revokeBtn": "撤销全部登录会话",
+      "revokeDesc": "该用户在所有设备上都需要重新登录，API Key 不受影响。",
+      "sessionsRevoked": "已撤销该用户的会话",
+      "chargesTitle": "扣费明细",
+      "chargesDesc": "查看或导出该用户在区间内的用量扣费、套餐、退款与赠送记录（从全站报表中筛选，区间越长越慢）。",
+      "chargesRange": "导出区间",
+      "chargesExport": "导出 CSV",
+      "chargesNone": "该区间内没有该用户的记录",
+      "chargesView": "查看明细",
+      "chargesSummary": "最近 {{days}} 天共 {{count}} 条，显示最新 {{shown}} 条；完整明细请导出 CSV。",
+      "chargeType": "类型",
+      "chargeModel": "模型",
+      "chargeRef": "关联单号",
+      "chargeColumns": {
+        "amount": "金额 (USD)",
+        "plan_paid_usd": "套餐抵扣",
+        "wallet_paid_usd": "钱包扣款"
+      },
+      "chargeTypes": {
+        "usage": "用量结算",
+        "per_call": "按次扣费",
+        "estimate": "预估扣费",
+        "plan_purchase": "购买套餐",
+        "plan_refund": "套餐按天退款",
+        "refund": "退款",
+        "account_closure": "注销放弃余额",
+        "welcome_bonus": "新用户赠金",
+        "redeem": "兑换码",
+        "invite_rebate": "邀请返利",
+        "rebate_reversal": "返利冲回",
+        "admin_adjust": "手工调账"
+      }
+    },
+    "plans": {
+      "desc": "套餐价格以 USD 计；修改只影响之后的购买和续费。",
+      "create": "新建套餐",
+      "editTitle": "编辑套餐 {{slug}}",
+      "empty": "还没有套餐",
+      "seed": "预置",
+      "seedHint": "预置套餐（starter-30d、pro-coding-30d、team-scale-30d）默认停用：它们的额度价值高于售价，请按成本重新定价后再启用。",
+      "price": "价格",
+      "days": "{{count}} 天",
+      "dailyQuota": "日额度",
+      "periodQuota": "周期额度",
+      "models": "可用模型",
+      "allModels": "全部模型",
+      "toggle": "启停套餐",
+      "enabledToast": "套餐已启用",
+      "disabledToast": "套餐已停用",
+      "created": "套餐已创建",
+      "updated": "套餐已更新",
+      "deleted": "套餐已删除",
+      "deleteTitle": "删除套餐？",
+      "deleteDesc": "将删除套餐 {{slug}}。有生效订阅或待支付订单的套餐不能删除，请改为停用。",
+      "slugHint": "唯一标识，最多 64 字节",
+      "sortHint": "数字越小越靠前",
+      "periodDaysHint": "每次购买的有效天数，1–3650",
+      "dailyQuotaHint": "每天可用的零售额度，0 或留空表示不限每日",
+      "periodQuotaHint": "整个周期的零售额度；日额度和周期额度不能都为 0",
+      "modelsHint": "逗号或换行分隔；留空表示全部模型",
+      "fields": {
+        "slug": "标识 (slug)",
+        "sort_order": "排序",
+        "name_zh": "中文名称",
+        "name_en": "英文名称",
+        "desc_zh": "中文描述",
+        "desc_en": "英文描述",
+        "price_usd": "价格 (USD)",
+        "period_days": "周期天数",
+        "daily_quota_usd": "日额度 (USD)",
+        "period_quota_usd": "周期额度 (USD)",
+        "allowed_models": "可用模型",
+        "enabled": "启用（用户可购买）"
+      },
+      "invalid": {
+        "slug": "必填，最多 64 字节",
+        "name_zh": "最多 128 字节",
+        "name_en": "最多 128 字节",
+        "price_usd": "请输入大于 0 的价格",
+        "period_days": "请输入 1–3650 的整数",
+        "daily_quota_usd": "请输入 0 或正数",
+        "period_quota_usd": "请输入 0 或正数，且日额度和周期额度不能都为 0",
+        "sort_order": "请输入整数",
+        "desc_zh": "无效",
+        "desc_en": "无效",
+        "allowed_models": "无效"
+      }
+    },
+    "callPrices": {
+      "title": "按次计费价格",
+      "desc": "图像、视频、语音、审核与搜索等按次计费接口按这里的零售价扣费，不再乘售价倍率。没有启用价格的模型调用会返回 403 model_not_priced。",
+      "add": "添加价格",
+      "edit": "编辑价格",
+      "model": "模型",
+      "price": "每次价格 (USD)",
+      "priceHint": "零售价，0–1000",
+      "priceInvalid": "请输入 0–1000 的金额",
+      "toggle": "启用 {{model}} 的价格",
+      "empty": "还没有按次价格",
+      "saved": "价格已保存",
+      "deleted": "价格已删除",
+      "deleteTitle": "删除这个价格？",
+      "deleteDesc": "删除后 {{model}} 的按次调用会返回 403 model_not_priced。",
+      "missingTitle": "{{count}} 个按次计费模型没有启用的价格",
+      "missingDesc": "这些图像或视频模型在模型目录中，调用会被拒绝。点击模型名添加价格。"
+    },
+    "redeem": {
+      "generateTitle": "批量生成兑换码",
+      "generate": "生成",
+      "generated": "已生成 {{count}} 个兑换码",
+      "hint": "数量 1–500；面额 0.01–100000 USD；有效天数 0–3650，0 表示永不过期。",
+      "copyBatch": "复制本批 {{count}} 个",
+      "batchCopied": "已复制 {{count}} 个兑换码",
+      "code": "兑换码",
+      "value": "面额",
+      "usage": "已用 / 次数",
+      "expires": "过期时间",
+      "never": "永不过期",
+      "empty": "还没有兑换码",
+      "deleted": "兑换码已删除",
+      "deleteTitle": "删除兑换码？",
+      "deleteDesc": "删除后 {{code}} 无法再兑换，已兑换的金额不受影响。",
+      "fields": {
+        "count": "数量",
+        "prefix": "前缀",
+        "value_usd": "面额 (USD)",
+        "max_uses": "每码可用次数",
+        "expires_in_days": "有效天数",
+        "batch_label": "批次标签"
+      },
+      "invalid": {
+        "count": "请输入 1–500 的整数",
+        "value_usd": "请输入 0.01–100000 的金额",
+        "max_uses": "请输入不小于 1 的整数",
+        "expires_in_days": "请输入 0–3650 的整数，0 表示永不过期"
+      }
+    },
+    "announcements": {
+      "desc": "显示在控制台顶部的站内公告，支持 Markdown，不支持 HTML。",
+      "create": "新建公告",
+      "edit": "编辑公告",
+      "empty": "还没有公告",
+      "titleCol": "标题",
+      "titleField": "标题",
+      "titleRequired": "中文或英文标题至少填一个",
+      "body": "正文（Markdown）",
+      "level": "级别",
+      "window": "展示时间",
+      "now": "立即",
+      "forever": "长期",
+      "startsAt": "开始时间",
+      "startsHint": "留空表示立即开始",
+      "endsAt": "结束时间",
+      "endsHint": "留空表示不结束",
+      "windowRange": "时间需在 1971 年到 2038-01-18 之间",
+      "windowOrder": "结束时间要晚于开始时间",
+      "saved": "公告已保存",
+      "deleted": "公告已删除",
+      "deleteTitle": "删除公告？",
+      "deleteDesc": "公告会立即从控制台消失。"
+    },
+    "legal": {
+      "desc": "用户在注册页和页脚看到的法律文档，按语言分别维护。",
+      "document": "文档",
+      "language": "语言",
+      "slugs": {
+        "terms": "服务条款",
+        "privacy": "隐私政策",
+        "refund": "退款政策",
+        "acceptable_use": "可接受使用政策"
+      },
+      "current": "当前版本 v{{version}}，更新于 {{time}}",
+      "none": "还没有这一语言的版本，保存后生成 v1。",
+      "titleField": "标题",
+      "body": "正文（Markdown）",
+      "bodyHint": "约 {{kb}} KB，上限 1 MB；不支持 HTML",
+      "bodyTooLarge": "正文超过 1 MB",
+      "confirmTitle": "保存为 v{{version}}？",
+      "confirmConsented": "内容有变化时会生成新版本，旧版本保留。注册时会记录用户同意的服务条款和隐私政策版本：正在注册、页面仍停在旧版本的用户提交会失败，需要重新阅读；已注册的用户不会被要求重新同意。",
+      "confirmOther": "内容有变化时会生成新版本，旧版本保留。这份文档不在注册时记录同意，保存后立即对所有人展示。",
+      "saved": "已保存为 v{{version}}",
+      "unchanged": "内容没有变化，版本未更新"
+    },
+    "audit": {
+      "desc": "系统 Owner 在商业运营后台的操作记录。后端暂只支持按动作筛选。",
+      "allActions": "全部动作",
+      "actor": "操作人",
+      "action": "动作",
+      "target": "对象",
+      "empty": "没有审计记录"
+    },
+    "moderation": {
+      "desc": "请求输入命中关键词规则的记录。",
+      "editRules": "编辑规则",
+      "request": "请求",
+      "rule": "命中规则",
+      "action": "处理",
+      "empty": "没有命中记录"
+    },
+    "settings": {
+      "saved": "设置已保存",
+      "discard": "放弃修改",
+      "invalidNumber": "请输入有效的数字",
+      "locked": "由服务器配置锁定",
+      "secretSet": "已设置",
+      "secretPlaceholder": "未设置",
+      "secretHint": "*** 表示已保存：不改动则保留，清空后保存即删除。",
+      "pemPlaceholder": "粘贴完整 PEM（含 BEGIN/END 行）",
+      "savedConfigHint": "测试使用已保存的设置，修改后请先保存。",
+      "smtpTestTo": "发送测试邮件",
+      "smtpTestPlaceholder": "收件地址，留空发给自己",
+      "smtpTest": "发送",
+      "smtpTestSent": "测试邮件已发送到 {{to}}",
+      "moderationStats": "{{rules}}/{{maxRules}} 条规则，{{kb}}/{{maxKb}} KB",
+      "sections": {
+        "brand": "品牌与站点",
+        "accounts": "注册与账号",
+        "smtp": "邮件 (SMTP)",
+        "turnstile": "人机验证 (Cloudflare Turnstile)",
+        "billing": "计费",
+        "rebate": "邀请返利",
+        "payment": "支付渠道",
+        "alerts": "告警",
+        "moderation": "内容审核"
+      },
+      "sectionDesc": {
+        "brand": "显示在门户、页脚和邮件里的信息；留空的项目不展示。",
+        "smtp": "用于注册验证码、找回密码和告警邮件。",
+        "turnstile": "两个密钥都填写后启用，用于注册、邮箱验证码和找回密码；登录不使用人机验证。",
+        "alerts": "告警以 JSON {kind, key, payload, at} POST 到 Webhook；同一 kind+key 10 分钟内只发一次。",
+        "moderation": "按关键词检查请求输入；命中记录见“内容审核”标签页。"
+      },
+      "alertGroups": {
+        "billing": "计费",
+        "payment": "支付",
+        "accounts": "账号与安全",
+        "system": "系统"
+      },
+      "alertKinds": {
+        "wallet_negative": "结算后钱包余额变为负数：单次实际用量远超预留。",
+        "model_not_priced": "请求了没有售价的模型，网关已拒绝（403 model_not_priced）。",
+        "unpriced_usage": "未定价模型的用量绕过了准入检查（如 multipart 请求）并已结算。",
+        "billing_currency_unsupported": "系统币种无法换算，计费暂停。",
+        "billing_unavailable": "预扣存储不可用，计费请求一律拒绝。",
+        "settlement_failed": "用量结算、按次扣费、预估扣费或对账失败。",
+        "rate_limiter_unavailable": "限流存储不可用（RPM 或注册限流）。",
+        "payment_settle_failed": "支付成功的通知或查询结果入账失败。",
+        "payment_query_failed": "轮询待支付订单时网关查询失败。",
+        "payment_callback_rejected": "收到验签失败的支付回调（每分钟限量记录）。",
+        "payment_callback_missed": "订单靠主动查询才发现已支付，回调没有到达或被拒。",
+        "payment_refund_failed": "网关退款失败或结果异常。",
+        "payment_refund_conflict": "网关对退款的回答与本地已结的状态相反，需要人工处理。",
+        "payment_refund_unmatched": "网关报告的退款在本地找不到或金额超出记录。",
+        "payment_dispute": "付款人发起了争议（拒付），请到网关后台处理。",
+        "payment_for_closed_account": "款项到达了已注销的账号，需要退款。",
+        "account_cleanup_failed": "注销账号时清理两步验证数据失败。",
+        "captcha_unavailable": "Turnstile 校验服务不可用。",
+        "email_delivery_failed": "发送验证码邮件失败（注册或找回密码）。",
+        "legal_acceptance_failed": "注册时记录条款同意失败。",
+        "session_revoke_failed": "改密码或注销账号后吊销会话失败。",
+        "session_revocations_stale": "会话吊销列表刷新失败，正在使用旧列表。",
+        "settings_decrypt_failed": "运行时设置中的密钥无法解密。",
+        "channel_credentials": "上游渠道凭证加密转换失败，或有凭证无法解密。",
+        "moderation_hit": "请求命中了内容审核规则。"
+      },
+      "options": {
+        "open": "开放注册",
+        "invite_only": "仅邀请",
+        "closed": "关闭注册",
+        "starttls": "STARTTLS（默认）",
+        "tls": "TLS",
+        "none": "不加密",
+        "percent": "按比例",
+        "fixed": "固定金额",
+        "block": "拦截请求",
+        "log": "仅记录",
+        "CNY": "人民币 (CNY)",
+        "USD": "美元 (USD)"
+      },
+      "payment": {
+        "desc": "密钥以 *** 显示：不改动则保留，清空后保存即删除。“测试连通性”使用已保存的配置，只验证查单凭据；支付宝公钥、微信 APIv3 密钥与平台公钥、Stripe Webhook 密钥只在保存时校验格式。",
+        "easypay": "易支付",
+        "alipay": "支付宝",
+        "wechat": "微信支付",
+        "stripe": "Stripe",
+        "test": "测试连通性",
+        "testOk": "连接正常（交易状态：{{status}}）",
+        "testFailed": "连接失败",
+        "wechatModes": "验签方式二选一：老商户用平台证书，新商户用微信支付公钥。",
+        "wechatCertMode": "平台证书模式",
+        "wechatKeyMode": "微信支付公钥模式"
+      },
+      "fields": {
+        "brand_name": {
+          "label": "品牌名称（英文）"
+        },
+        "brand_name_zh": {
+          "label": "品牌名称（中文）"
+        },
+        "brand_tagline": {
+          "label": "标语（英文）"
+        },
+        "brand_tagline_zh": {
+          "label": "标语（中文）"
+        },
+        "brand_description": {
+          "label": "简介（英文）"
+        },
+        "brand_description_zh": {
+          "label": "简介（中文）"
+        },
+        "brand_logo_url": {
+          "label": "Logo 地址",
+          "hint": "留空使用默认 Logo"
+        },
+        "docs_url": {
+          "label": "文档地址",
+          "hint": "留空则不显示文档链接"
+        },
+        "public_api_base_url": {
+          "label": "对外 API 地址",
+          "hint": "展示给用户的接口地址"
+        },
+        "public_web_base_url": {
+          "label": "对外站点地址",
+          "hint": "支付回调和邮件里的链接使用此地址"
+        },
+        "support_email": {
+          "label": "客服邮箱",
+          "hint": "留空则不在页脚显示"
+        },
+        "support_url": {
+          "label": "帮助页地址",
+          "hint": "留空则不显示"
+        },
+        "icp_number": {
+          "label": "ICP 备案号",
+          "hint": "中国大陆站点须在页脚展示，最多 64 个字符"
+        },
+        "police_record_number": {
+          "label": "公安备案号",
+          "hint": "最多 64 个字符"
+        },
+        "police_record_url": {
+          "label": "公安备案链接"
+        },
+        "allow_self_registration": {
+          "label": "允许自助注册",
+          "hint": "关闭后无论注册模式如何都不能注册"
+        },
+        "registration_mode": {
+          "label": "注册模式",
+          "hint": "仅邀请：注册需要邀请码"
+        },
+        "email_verification_required": {
+          "label": "注册需邮箱验证码",
+          "hint": "需要先配置 SMTP 主机和发件人"
+        },
+        "welcome_credit_micro_usd": {
+          "label": "新用户赠金 (USD)",
+          "hint": "默认 0，即不赠送"
+        },
+        "new_account_days": {
+          "label": "新账号期（天）",
+          "hint": "留空为 7 天；0 表示不限制新账号"
+        },
+        "new_account_max_topup_micro": {
+          "label": "新账号单笔充值上限 (USD)",
+          "hint": "留空为 $200；0 表示不限"
+        },
+        "smtp_host": {
+          "label": "SMTP 主机",
+          "hint": "只填主机名或 IP，不带协议和端口"
+        },
+        "smtp_port": {
+          "label": "SMTP 端口",
+          "hint": "0 表示按加密方式取默认端口：STARTTLS 587、TLS 465、不加密 25"
+        },
+        "smtp_tls_mode": {
+          "label": "加密方式"
+        },
+        "smtp_username": {
+          "label": "SMTP 用户名"
+        },
+        "smtp_password": {
+          "label": "SMTP 密码"
+        },
+        "smtp_from": {
+          "label": "发件人",
+          "hint": "设置 SMTP 主机时必填，如 AI Routers <noreply@example.com>"
+        },
+        "turnstile_site_key": {
+          "label": "Site Key"
+        },
+        "turnstile_secret_key": {
+          "label": "Secret Key"
+        },
+        "enforce_billing": {
+          "label": "API 调用强制计费",
+          "hint": "关闭后不检查余额和套餐"
+        },
+        "enforce_for_owners": {
+          "label": "对系统 Owner 也计费"
+        },
+        "allow_unpriced_models": {
+          "label": "允许调用未定价模型",
+          "hint": "按兜底费率计费；按次计费接口仍需要按次价格"
+        },
+        "default_currency": {
+          "label": "默认展示币种",
+          "hint": "定价和钱包接口返回的展示币种提示；只影响展示，账户始终按美元记账"
+        },
+        "sell_price_multiplier": {
+          "label": "售价倍率",
+          "hint": "如 1.2 表示在上游价格上加价 20%；小于等于 0 按 1.0 保存"
+        },
+        "cny_per_usd": {
+          "label": "美元兑人民币汇率",
+          "hint": "小于等于 0 按 7.2 保存"
+        },
+        "fallback_per_1k_micro_usd": {
+          "label": "兜底费率（USD / 千 token）",
+          "hint": "模型未定价且允许调用时使用"
+        },
+        "min_reserve_micro_usd": {
+          "label": "最低预留金额 (USD)",
+          "hint": "请求开始前至少从余额中预留的金额"
+        },
+        "default_max_output_tokens": {
+          "label": "默认最大输出 token",
+          "hint": "0 表示默认 4096，用于估算预留"
+        },
+        "max_inflight_per_user": {
+          "label": "每用户最大并发请求",
+          "hint": "0 表示默认 8"
+        },
+        "default_rpm_per_user": {
+          "label": "每用户每分钟请求上限",
+          "hint": "0 表示不限"
+        },
+        "default_daily_spend_cap_micro": {
+          "label": "默认每日消费上限 (USD)",
+          "hint": "0 表示不限；可在用户管理中单独设置"
+        },
+        "quota_timezone": {
+          "label": "额度与报表时区",
+          "hint": "IANA 时区名，留空为 Asia/Shanghai"
+        },
+        "invite_rebate_enabled": {
+          "label": "启用邀请返利"
+        },
+        "invite_rebate_mode": {
+          "label": "返利方式"
+        },
+        "invite_rebate_percent": {
+          "label": "返利比例 (%)",
+          "hint": "0–50，超出按 50 保存"
+        },
+        "invite_rebate_fixed_micro_usd": {
+          "label": "固定返利金额 (USD)",
+          "hint": "每笔符合条件的订单返利的金额"
+        },
+        "rebate_first_order_only": {
+          "label": "仅首单返利",
+          "hint": "只有被邀请人的第一笔付费订单产生返利（默认开启）"
+        },
+        "rebate_max_per_invitee_micro": {
+          "label": "每个被邀请人返利上限 (USD)",
+          "hint": "0 表示不限"
+        },
+        "rebate_fixed_cap_micro": {
+          "label": "单笔固定返利上限 (USD)",
+          "hint": "0 表示不限"
+        },
+        "alert_webhook_url": {
+          "label": "Webhook 地址",
+          "hint": "以 *** 回显；清空后保存即停用告警推送"
+        },
+        "alert_webhook_secret": {
+          "label": "签名密钥",
+          "hint": "设置后请求带 X-AIRouters-Signature 头，值为请求体 HMAC-SHA256 的十六进制"
+        },
+        "moderation_enabled": {
+          "label": "启用关键词审核",
+          "hint": "开启时至少需要一条规则"
+        },
+        "moderation_action": {
+          "label": "命中后"
+        },
+        "moderation_keywords": {
+          "label": "规则",
+          "hint": "每行一条：普通关键词按不区分大小写的子串匹配；以 re: 开头的是 Go 正则表达式"
+        },
+        "payment": {
+          "sandbox_enabled": {
+            "label": "沙箱支付",
+            "hint": "仅用于开发演示：用户不付款也能入账"
+          },
+          "easypay_enabled": {
+            "label": "启用易支付"
+          },
+          "easypay_base_url": {
+            "label": "网关地址"
+          },
+          "easypay_pid": {
+            "label": "商户 PID"
+          },
+          "easypay_key": {
+            "label": "商户密钥"
+          },
+          "easypay_alipay": {
+            "label": "通过易支付收支付宝"
+          },
+          "easypay_wechat": {
+            "label": "通过易支付收微信支付"
+          },
+          "alipay_enabled": {
+            "label": "启用支付宝"
+          },
+          "alipay_app_id": {
+            "label": "应用 AppID"
+          },
+          "alipay_private_key": {
+            "label": "应用私钥",
+            "hint": "PKCS#8 或 PKCS#1 PEM"
+          },
+          "alipay_public_key": {
+            "label": "支付宝公钥",
+            "hint": "开放平台上的支付宝公钥，不是应用公钥"
+          },
+          "alipay_gateway_url": {
+            "label": "网关地址",
+            "hint": "留空使用默认网关"
+          },
+          "alipay_wap_enabled": {
+            "label": "手机网站支付",
+            "hint": "手机浏览器跳转支付宝付款"
+          },
+          "wechat_enabled": {
+            "label": "启用微信支付"
+          },
+          "wechat_app_id": {
+            "label": "AppID"
+          },
+          "wechat_mch_id": {
+            "label": "商户号",
+            "hint": "纯数字"
+          },
+          "wechat_serial_no": {
+            "label": "商户 API 证书序列号",
+            "hint": "十六进制，不带分隔符"
+          },
+          "wechat_apiv3_key": {
+            "label": "APIv3 密钥",
+            "hint": "32 个字符"
+          },
+          "wechat_private_key": {
+            "label": "商户 API 私钥",
+            "hint": "apiclient_key.pem 的内容"
+          },
+          "wechat_platform_pub": {
+            "label": "平台证书",
+            "hint": "微信支付平台证书或公钥，不是商户自己的"
+          },
+          "wechat_public_key_id": {
+            "label": "微信支付公钥 ID",
+            "hint": "以 PUB_KEY_ID_ 开头"
+          },
+          "wechat_public_key": {
+            "label": "微信支付公钥",
+            "hint": "商户平台下载的微信支付公钥"
+          },
+          "wechat_h5_enabled": {
+            "label": "H5 支付",
+            "hint": "手机浏览器内拉起微信付款，需先在商户平台开通"
+          },
+          "stripe_enabled": {
+            "label": "启用 Stripe"
+          },
+          "stripe_secret_key": {
+            "label": "Secret Key",
+            "hint": "sk_live_、sk_test_ 或受限密钥 rk_"
+          },
+          "stripe_webhook_secret": {
+            "label": "Webhook 签名密钥",
+            "hint": "以 whsec_ 开头"
+          }
+        }
+      }
+    }
+  }
+}
