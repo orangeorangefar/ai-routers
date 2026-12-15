@@ -41,8 +41,8 @@ export function AuthGuard({ children }: AuthGuardProps) {
       router.navigate({ to: '/sign-in' });
       return;
     }
-    // A visitor opening the site root sees the storefront while commercial sign-up is available;
-    // otherwise (commercial off included) the upstream sign-in page.
+    // A visitor opening the site root sees the storefront while commercial mode is on;
+    // otherwise, or when the mode cannot be read, the upstream sign-in page.
     let cancelled = false;
     void fetchStorefrontOpen().then((open) => {
       if (!cancelled) {

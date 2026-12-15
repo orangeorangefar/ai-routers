@@ -1,9 +1,10 @@
-// 职责: 判定商业模式下的租户（自助注册用户），并给出各类用户的首页、登录落地页，以及按租户和商业开关隐藏的导航项。
+// 职责: 从公开 auth-config 读出商业开关，判定商业模式下的租户（自助注册用户），并给出各类用户的首页、登录落地页，以及按租户和商业开关隐藏的导航项。
 // 关联文件:
 //   frontend/src/hooks/use-tenant.ts
 //   frontend/src/hooks/useRoutePermissions.ts
 //   frontend/src/features/auth/data/auth.ts
 //   internal/commercial/cost_visibility.go
+//   internal/commercial/service_accounts.go
 // 遵循的 Rules:
 //   .agents/rules/frontend-general.md
 // 注意事项:
@@ -17,6 +18,17 @@ export interface TenantUserLike {
 }
 
 export type HomePath = '/' | '/billing' | '/project/playground';
+
+// GET /commercial/public/auth-config answers with commercial mode off too; only this flag tells the mode.
+export interface PublicAuthConfig {
+  commercial_enabled?: boolean;
+}
+
+// Commercial mode as the public auth config reports it. Visitors get the storefront whenever it is on, whatever the
+// registration mode: with sign-up closed the storefront leads to sign-in.
+export function commercialEnabledFrom(config: PublicAuthConfig | null | undefined): boolean {
+  return config?.commercial_enabled === true;
+}
 
 // Project pages a tenant does not need: prompt management, tracing and project membership.
 // They stay reachable by URL; only the navigation hides them.

@@ -125,9 +125,9 @@ export function ApiKeyTemplateTransferDialog({ open, onOpenChange, mode, templat
       setConfirmOverwrite(false);
       setFileInputKey((key) => key + 1);
     }
-  }
-
-  if (open && !targetProjectID && availableProjects.length > 0) {
+  } else if (open && !targetProjectID && availableProjects.length > 0) {
+    // Only once the reset has landed: in its own pass targetProjectID still holds the value from before it,
+    // and filling then would replace the selected project an import starts from.
     setTargetProjectID(availableProjects[0].id);
   }
 

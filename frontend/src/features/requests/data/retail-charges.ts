@@ -1,4 +1,4 @@
-// 职责: 为请求列表和请求详情读取当前用户的零售扣费，替代商业模式下对租户屏蔽的上游成本。
+// 职责: 为请求列表和请求详情按请求 ID 读取当前用户的零售扣费，替代商业模式下对租户屏蔽的上游成本。
 // 关联文件:
 //   frontend/src/features/requests/utils/retail-charges.ts
 //   frontend/src/features/requests/components/retail-charge.tsx
@@ -10,28 +10,21 @@
 import { useQuery } from '@tanstack/react-query';
 import { apiRequest } from '@/lib/api-client';
 import { extractNumberIDAsNumber } from '@/lib/utils';
-import { CHARGES_PAGE_SIZE, chargesWindow, collectRetailCharges, type RetailCharge, type UserChargesPage } from '../utils/retail-charges';
+import { collectRetailCharges, type RetailCharge, type UserChargesPage } from '../utils/retail-charges';
 
 export type { RetailCharge };
 
-export function useRetailCharges(rows: ReadonlyArray<{ createdAt: Date }>, enabled: boolean) {
-  const times = rows.map((row) => row.createdAt.getTime()).filter((ms) => Number.isFinite(ms));
-  const oldest = times.length > 0 ? Math.min(...times) : 0;
-  const newest = times.length > 0 ? Math.max(...times) : 0;
+export function useRetailCharges(rows: ReadonlyArray<{ id: string }>, enabled: boolean) {
+  const requestIds = rows.map((row) => extractNumberIDAsNumber(row.id)).filter((id) => Number.isInteger(id) && id > 0);
 
   return useQuery({
-    queryKey: ['commercial', 'my-charges', oldest, newest],
-    queryFn: () => {
-      const { from, to } = chargesWindow(oldest, newest);
-      return collectRetailCharges(
-        (offset) =>
-          apiRequest<UserChargesPage>(`/admin/commercial/charges?from=${from}&to=${to}&limit=${CHARGES_PAGE_SIZE}&offset=${offset}`, {
-            requireAuth: true,
-          }),
-        oldest
-      );
-    },
-    enabled: enabled && times.length > 0,
+    queryKey: ['commercial', 'my-charges', requestIds],
+    queryFn: () =>
+      collectRetailCharges(
+        (ids) => apiRequest<UserChargesPage>(`/admin/commercial/charges?request_ids=${ids.join(',')}`, { requireAuth: true }),
+        requestIds
+      ),
+    enabled: enabled && requestIds.length > 0,
     staleTime: 30_000,
     retry: false,
   });

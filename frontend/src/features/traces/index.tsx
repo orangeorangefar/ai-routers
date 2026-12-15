@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect, useMemo } from 'react';
 import type { SortingState } from '@tanstack/react-table';
 import { useTranslation } from 'react-i18next';
+import { queryLoadFailed } from '@/lib/query-load';
 import {
   buildDateRangeWhereClause,
   buildLastRequestAtDateRangeWhereClause,
@@ -118,7 +119,7 @@ function TracesContent() {
     return { field, direction: primary.desc ? 'DESC' : 'ASC' } as const;
   }, [sorting]);
 
-  const { data, isLoading, refetch } = useTraces({
+  const { data, isLoading, isFetching, failureCount, errorUpdateCount, refetch } = useTraces({
     ...(sortingCursorResetPending ? { first: pageSize } : paginationArgs),
     where: whereClause,
     orderBy: currentOrderBy,
@@ -201,6 +202,8 @@ function TracesContent() {
       <TracesTable
         data={traces}
         loading={isLoading}
+        loadFailed={queryLoadFailed({ data, failureCount, errorUpdateCount })}
+        fetching={isFetching}
         pageInfo={pageInfo}
         pageSize={pageSize}
         totalCount={data?.totalCount}

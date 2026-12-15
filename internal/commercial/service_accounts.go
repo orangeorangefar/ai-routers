@@ -7,6 +7,7 @@
 //   internal/commercial/handlers_accounts.go
 // 注意事项:
 //   allow_self_registration=false 或 commercial.enabled=false 时，不论 registration_mode 是什么都视为关闭注册。
+//   auth-config 在商业模式关闭时也回 200，前端（hooks/use-tenant.ts）只靠其中的 commercial_enabled 判断商业模式。
 //   申请接口的响应不能随账号是否存在而变化：查账号、写验证码、发信都在后台 goroutine 里做，失败只记日志并告警。
 //   已注册邮箱申请注册验证码时改发「你已有账号」邮件，不发验证码；找回密码时未注册或已停用的邮箱什么都不发。
 //   限流走 Service.rateLimiter（多副本需配 Redis 才全局生效）；限流器出错时拒绝发信，避免被用来轰炸邮箱。按 IP 的计数 IPv6 按 /64 计。
@@ -283,8 +284,10 @@ func (s *Service) ResetPassword(ctx context.Context, in ResetPasswordInput) erro
 	return nil
 }
 
-// AuthConfig is returned by GET /commercial/public/auth-config for the sign-up, sign-in and password reset pages.
+// AuthConfig is returned by GET /commercial/public/auth-config for the sign-up, sign-in and password reset pages,
+// and tells the web app whether commercial mode is on: the route answers either way.
 type AuthConfig struct {
+	CommercialEnabled         bool   `json:"commercial_enabled"`
 	RegistrationMode          string `json:"registration_mode"` // open | invite_only | closed
 	EmailVerificationRequired bool   `json:"email_verification_required"`
 	PasswordResetEnabled      bool   `json:"password_reset_enabled"`
@@ -301,6 +304,7 @@ func (s *Service) GetAuthConfig(ctx context.Context) (*AuthConfig, error) {
 		return nil, err
 	}
 	out := &AuthConfig{
+		CommercialEnabled:         true,
 		RegistrationMode:          s.registrationMode(rs),
 		EmailVerificationRequired: rs.EmailVerificationRequired,
 		PasswordResetEnabled:      smtpConfigured(rs),

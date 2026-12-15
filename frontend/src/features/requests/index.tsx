@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from 'react';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
+import { queryLoadFailed } from '@/lib/query-load';
 import {
   DEFAULT_END_TIME,
   DEFAULT_START_TIME,
@@ -216,7 +217,7 @@ function RequestsContent() {
     return Object.keys(where).length > 0 ? where : undefined;
   })();
 
-  const { data, isLoading, refetch } = useRequests({
+  const { data, isLoading, isFetching, failureCount, errorUpdateCount, refetch } = useRequests({
     ...paginationArgs,
     where: whereClause,
     hasRetries,
@@ -345,6 +346,8 @@ function RequestsContent() {
       <RequestsTable
         data={requests}
         loading={isLoading}
+        loadFailed={queryLoadFailed({ data, failureCount, errorUpdateCount })}
+        fetching={isFetching}
         pageInfo={pageInfo}
         pageSize={pageSize}
         totalCount={data?.totalCount}

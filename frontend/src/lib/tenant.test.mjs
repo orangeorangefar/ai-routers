@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { hidesUpstreamCost, homePathFor, isTenantUser, landingPathFor } from './tenant.ts';
+import { commercialEnabledFrom, hidesUpstreamCost, homePathFor, isTenantUser, landingPathFor } from './tenant.ts';
 
 const tenant = { isOwner: false, scopes: [] };
 const owner = { isOwner: true, scopes: [] };
@@ -40,4 +40,16 @@ test('home is the dashboard only for users who can open it', () => {
   assert.equal(homePathFor(tenant, true), '/billing');
   assert.equal(homePathFor(tenant, false), '/project/playground');
   assert.equal(homePathFor(channelAdmin, true), '/project/playground');
+});
+
+test('commercial mode is the auth config flag, whatever the registration mode', () => {
+  // A commercial site with sign-up closed still sends visitors to the storefront.
+  assert.equal(commercialEnabledFrom({ commercial_enabled: true, registration_mode: 'closed' }), true);
+  assert.equal(commercialEnabledFrom({ commercial_enabled: true, registration_mode: 'invite_only' }), true);
+  assert.equal(commercialEnabledFrom({ commercial_enabled: false, registration_mode: 'closed' }), false);
+  // Without the flag the mode reads as off: an open registration mode alone is no longer the signal.
+  assert.equal(commercialEnabledFrom({ registration_mode: 'open' }), false);
+  assert.equal(commercialEnabledFrom({ commercial_enabled: 'true' }), false);
+  assert.equal(commercialEnabledFrom(null), false);
+  assert.equal(commercialEnabledFrom(undefined), false);
 });

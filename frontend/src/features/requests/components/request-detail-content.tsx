@@ -68,7 +68,7 @@ export function RequestDetailContent({ requestId, projectId, previewRequest, isP
   const request = previewRequest ?? requestData;
   // Tenants get their retail charge in place of the upstream cost the backend masks for them.
   const { isTenant } = useTenant();
-  // Without system channel access the backend returns no channel, so the overview leaves the field out.
+  // Without system channel access the backend returns no channel, so the overview and executions leave it out.
   const { canViewChannels } = useRequestPermissions();
   const retailCharges = useRetailCharges(request ? [request] : [], isTenant && !previewRequest);
   const retailCharge = request ? retailChargeOf(retailCharges.data, request.id) : undefined;
@@ -897,28 +897,30 @@ export function RequestDetailContent({ requestId, projectId, previewRequest, isP
                           </div>
                         </CardHeader>
                         <CardContent className='space-y-6'>
-                          <div className='grid grid-cols-1 gap-4 sm:grid-cols-5'>
-                            <div className='bg-background space-y-2 rounded-lg border p-3'>
-                              <span className='flex items-center gap-2 text-sm font-medium'>
-                                <Database className='text-primary h-4 w-4' />
-                                {t('requests.columns.channel')}
-                              </span>
-                              <p className='text-muted-foreground font-mono text-sm'>
-                                {execution.channel?.name || t('requests.columns.unknown')}
-                              </p>
-                              {(execution.channelAPIKeySuffix || execution.channelAPIKeyIndex != null) && (
-                                <div className='flex items-center gap-1.5 text-xs text-muted-foreground pt-0.5'>
-                                  <Key className='h-3.5 w-3.5 shrink-0' />
-                                  <span>{t('requests.columns.upstreamApiKey')}</span>
-                                  {execution.channelAPIKeyIndex != null && (
-                                    <span className='font-mono'>key{execution.channelAPIKeyIndex}</span>
-                                  )}
-                                  {execution.channelAPIKeySuffix && (
-                                    <span className='font-mono'>••••{execution.channelAPIKeySuffix}</span>
-                                  )}
-                                </div>
-                              )}
-                            </div>
+                          <div className={cn('grid grid-cols-1 gap-4', canViewChannels ? 'sm:grid-cols-5' : 'sm:grid-cols-4')}>
+                            {canViewChannels && (
+                              <div className='bg-background space-y-2 rounded-lg border p-3'>
+                                <span className='flex items-center gap-2 text-sm font-medium'>
+                                  <Database className='text-primary h-4 w-4' />
+                                  {t('requests.columns.channel')}
+                                </span>
+                                <p className='text-muted-foreground font-mono text-sm'>
+                                  {execution.channel?.name || t('requests.columns.unknown')}
+                                </p>
+                                {(execution.channelAPIKeySuffix || execution.channelAPIKeyIndex != null) && (
+                                  <div className='flex items-center gap-1.5 text-xs text-muted-foreground pt-0.5'>
+                                    <Key className='h-3.5 w-3.5 shrink-0' />
+                                    <span>{t('requests.columns.upstreamApiKey')}</span>
+                                    {execution.channelAPIKeyIndex != null && (
+                                      <span className='font-mono'>key{execution.channelAPIKeyIndex}</span>
+                                    )}
+                                    {execution.channelAPIKeySuffix && (
+                                      <span className='font-mono'>••••{execution.channelAPIKeySuffix}</span>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            )}
                             <div className='bg-background space-y-2 rounded-lg border p-3'>
                               <span className='flex items-center gap-2 text-sm font-medium'>
                                 <Database className='text-primary h-4 w-4' />

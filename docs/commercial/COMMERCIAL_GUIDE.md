@@ -185,7 +185,7 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 - 拒绝时的响应：403 `account_disabled`（付款账户已被停用；API Key 的付款人缓存 60 秒，停用后最多再放行 60 秒）、402 `wallet_in_debt`（钱包余额为负，有套餐额度也要先充值补上欠款）、402 `insufficient_balance`（余额加套餐额度不够预扣）、429 `too_many_inflight`、429 `rate_limit_exceeded`、429 `daily_spend_cap_exceeded`、403 `model_not_priced`、400 `content_blocked`、503（计费依赖不可用）。
 - 结算：上游回报用量后按实际用量扣费，先扣套餐额度、再扣钱包，同一条用量只扣一次。请求结束 `settlement_grace`（默认 2 分钟）后还没有用量的，按预扣时的估算扣费，真实用量之后到达时按差额调整；对账任务每 `reconcile_interval` 补结算漏掉的用量。
 - 系统 Owner 默认不计费、不限流（`enforce_for_owners: false`），他们的用量不写结算记录，也不进报表。其他管理员角色照常计费。
-- 用户可以查自己的扣费明细：`GET /admin/commercial/charges`（不含上游成本）。
+- 用户可以查自己的扣费明细：`GET /admin/commercial/charges`（不含上游成本），按日期分页（`from`/`to` 或 `days`，默认最近 30 天）；带 `request_ids=1,2,3` 时改为列出这些请求的全部扣费，不限日期、不分页，一次最多 200 个请求 ID，超出返回 400。
 - 价格、按次价格、在途上限、每日消费上限等配置见 DEPLOYMENT.md 第 11 节。
 
 ### 收入与毛利
@@ -210,7 +210,7 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 - Refusals: 403 `account_disabled` (the paying account is deactivated; an API key's payer is cached for 60 seconds, so its keys keep working for up to 60 seconds), 402 `wallet_in_debt` (the wallet balance is negative: a top-up must clear the debt first, plan quota or not), 402 `insufficient_balance` (balance plus plan quota cannot cover the reservation), 429 `too_many_inflight`, 429 `rate_limit_exceeded`, 429 `daily_spend_cap_exceeded`, 403 `model_not_priced`, 400 `content_blocked`, and 503 when a billing dependency is unavailable.
 - Settlement: once upstream reports usage, it is charged, plan quota first and then the wallet, and each usage record is charged once. A request without usage `settlement_grace` (default 2 minutes) after it ends is charged by the estimate made at reservation and adjusted by the difference if real usage arrives later; the reconcile job settles missed usage every `reconcile_interval`.
 - System Owners are neither charged nor limited by default (`enforce_for_owners: false`); their usage writes no settlement and stays out of the reports. Other admin roles are charged as usual.
-- Users can list their own charges at `GET /admin/commercial/charges` (without upstream cost).
+- Users can list their own charges at `GET /admin/commercial/charges` (without upstream cost), paged by day (`from`/`to` or `days`, the last 30 days by default); with `request_ids=1,2,3` it lists every charge of those requests instead, whatever their day and unpaged, at most 200 request ids per call (more is a 400).
 - Prices, per-call prices, the in-flight cap, daily spend caps and related settings are described in section 11 of DEPLOYMENT.md.
 
 ### Revenue and gross profit

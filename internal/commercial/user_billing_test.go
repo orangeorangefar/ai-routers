@@ -1,4 +1,4 @@
-// 职责: 测试用户侧计费接口：按请求的扣费明细、当前订阅的快照与今日已用、可购买套餐的续费与切换字段。
+// 职责: 测试用户侧计费接口：按日期与按请求 ID 的扣费明细、当前订阅的快照与今日已用、可购买套餐的续费与切换字段。
 // 关联文件:
 //   internal/commercial/store_user_charges.go
 //   internal/commercial/handlers_billing.go
@@ -11,6 +11,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -97,6 +99,56 @@ func TestListMyCharges_ShowsWhatEachRequestChargedAndWhatPaid(t *testing.T) {
 
 	w := serveJSON(userRouter(svc, 1), http.MethodGet, "/admin/commercial/charges?from=yesterday", "")
 	require.Equal(t, http.StatusBadRequest, w.Code)
+}
+
+func TestListMyCharges_ByRequestIDsWhateverTheDayAndOnlyTheCallersOwn(t *testing.T) {
+	ctx := t.Context()
+	svc, store := newUserBillingService(t)
+	fund(t, store, 1, 20_000_000)
+	fund(t, store, 2, 20_000_000)
+
+	settle(t, store, 1, 1, "m", 100_000, 300_000, 0)
+	settle(t, store, 2, 1, "m", 100_000, 400_000, 0)
+	backdate(t, store, 2, time.Now().AddDate(-2, 0, 0)) // older than any date range the list can ask for
+	_, _, err := store.ChargeRequest(ctx, RequestCharge{Key: "req:3", Kind: chargeKindPerCall, RequestID: 3, UserID: 1, ModelID: "img",
+		Units: 1, RetailChargeMicro: 70_000})
+	require.NoError(t, err)
+	_, err = store.SettleUsage(ctx, UsageSettlement{UsageLogID: 3, RequestID: 3, UserID: 1, ModelID: "img", UpstreamCostMicro: 5_000})
+	require.NoError(t, err)              // the per-call request's usage: its charge is the per-call row
+	settle(t, store, 4, 2, "m", 1, 2, 0) // someone else's request
+
+	type row struct {
+		Type           string
+		RequestID, Fee int64
+	}
+	rows := func(items []UserCharge) []row {
+		out := []row{}
+		for _, c := range items {
+			out = append(out, row{c.Type, c.RequestID, c.RetailChargeMicro})
+		}
+		return out
+	}
+	want := []row{{"per_call", 3, 70_000}, {"usage", 2, 400_000}}
+
+	page := getCharges(t, svc, 1, "?request_ids=2,3,4,99")
+	require.Equal(t, want, rows(page.Items), "newest first, whatever the day, only the caller's")
+	require.EqualValues(t, 2, page.Total)
+	direct, err := store.ListUserChargesForRequests(ctx, 1, []int64{2, 3, 4, 99})
+	require.NoError(t, err)
+	require.Equal(t, want, rows(direct))
+	none, err := store.ListUserChargesForRequests(ctx, 1, nil)
+	require.NoError(t, err)
+	require.Empty(t, none)
+
+	require.Empty(t, getCharges(t, svc, 2, "?request_ids=1,2,3").Items, "another user's requests are not the caller's charges")
+	require.Equal(t, []row{{"usage", 4, 2}}, rows(getCharges(t, svc, 2, "?request_ids=4").Items))
+
+	atCap := strings.TrimSuffix(strings.Repeat("1,", maxChargeRequestIDs), ",")
+	require.Equal(t, []row{{"usage", 1, 300_000}}, rows(getCharges(t, svc, 1, "?request_ids="+atCap).Items))
+	for _, bad := range []string{"", " ", "1,,2", "x", "0", "-3", "1.5", atCap + ",1"} {
+		w := serveJSON(userRouter(svc, 1), http.MethodGet, "/admin/commercial/charges?request_ids="+url.QueryEscape(bad), "")
+		require.Equal(t, http.StatusBadRequest, w.Code, "request_ids=%q", bad)
+	}
 }
 
 func TestWalletDashboard_ShowsTheSubscriptionAsBoughtAndTodaysUse(t *testing.T) {

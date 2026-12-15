@@ -1,17 +1,14 @@
-// 职责: 把用户侧扣费接口（/admin/commercial/charges）的分页结果按请求 ID 汇总成零售扣费，并算出查询的日期窗口。
+// 职责: 按请求 ID 批量读取用户侧扣费接口（/admin/commercial/charges?request_ids=），并按请求汇总成零售扣费。
 // 关联文件:
 //   frontend/src/features/requests/data/retail-charges.ts
 //   internal/commercial/handlers_billing.go
 //   internal/commercial/store_user_charges.go
-//   internal/commercial/store_reports.go
 // 注意事项:
-//   接口只按 quota_timezone 的整天筛选，时区可能和浏览器不同，所以窗口两端各多放一天；跨度不能超过 366 天。
-//   接口不能按请求 ID 查，每页最多 200 条、按时间倒序，所以要翻页直到越过最早那条请求。
+//   接口每次最多接受 200 个请求 ID，超出返回 400；列表页大小可以通过 URL 调到 200 以上，所以要分批。
 //   本文件不能使用 @/ 别名导入，node --test 直接加载它。
 
 export interface UserChargeItem {
   request_id: number;
-  created_at: string;
   retail_charge_micro: number;
   estimated: boolean;
 }
@@ -25,34 +22,22 @@ export interface RetailCharge {
   estimated: boolean;
 }
 
-export const CHARGES_PAGE_SIZE = 200;
-// ponytail: at most 5 pages (1000 charges) per window; older rows of very busy days show no charge.
-// A request_id filter on the endpoint would remove the paging.
-export const CHARGES_MAX_PAGES = 5;
+export const CHARGES_MAX_REQUEST_IDS = 200;
 
-const DAY_MS = 86_400_000;
-const MAX_WINDOW_DAYS = 366;
-
-function localDay(ms: number): string {
-  const d = new Date(ms);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
-export function chargesWindow(oldestMs: number, newestMs: number): { from: string; to: string } {
-  const toMs = newestMs + DAY_MS;
-  const fromMs = Math.max(oldestMs - DAY_MS, toMs - (MAX_WINDOW_DAYS - 1) * DAY_MS);
-  return { from: localDay(fromMs), to: localDay(toMs) };
-}
-
-// Sums every charge of a request (a usage settlement and a per-call charge never both count, the
-// backend already drops one) and stops once a page reaches past the oldest request shown.
+// Fetches the charges of requestIds in batches the endpoint accepts and sums every charge of a request (a usage
+// settlement and a per-call charge never both count, the backend already drops one).
 export async function collectRetailCharges(
-  fetchPage: (offset: number) => Promise<UserChargesPage>,
-  oldestMs: number
+  fetchCharges: (requestIds: number[]) => Promise<UserChargesPage>,
+  requestIds: readonly number[]
 ): Promise<Map<number, RetailCharge>> {
+  const batches: number[][] = [];
+  for (let start = 0; start < requestIds.length; start += CHARGES_MAX_REQUEST_IDS) {
+    batches.push(requestIds.slice(start, start + CHARGES_MAX_REQUEST_IDS));
+  }
+  const pages = await Promise.all(batches.map((batch) => fetchCharges(batch)));
+
   const byRequest = new Map<number, RetailCharge>();
-  for (let page = 0; page < CHARGES_MAX_PAGES; page++) {
-    const { items } = await fetchPage(page * CHARGES_PAGE_SIZE);
+  for (const { items } of pages) {
     for (const item of items) {
       if (!item.request_id) {
         continue;
@@ -62,10 +47,6 @@ export async function collectRetailCharges(
         micro: (prev?.micro ?? 0) + item.retail_charge_micro,
         estimated: Boolean(prev?.estimated || item.estimated),
       });
-    }
-    const last = items[items.length - 1];
-    if (items.length < CHARGES_PAGE_SIZE || !last || Date.parse(last.created_at) < oldestMs) {
-      break;
     }
   }
   return byRequest;

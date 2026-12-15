@@ -92,23 +92,24 @@ export function RequestBodyDrawer({
 
   // Open/close and target changes adjust state while rendering, so the first
   // committed frame after (re)opening already belongs to the clicked request.
+  // Closing changes nothing: the exit animation slides out the body as it was.
   const [prevOpen, setPrevOpen] = useState(open);
   const [prevInitialRequestId, setPrevInitialRequestId] = useState(initialRequestId);
   const isOpening = open && !prevOpen;
   if (open !== prevOpen || initialRequestId !== prevInitialRequestId) {
     setPrevOpen(open);
     setPrevInitialRequestId(initialRequestId);
-    // The timer effect below releases the body once the enter animation is done.
-    setCanRenderBody(false);
+    if (open) {
+      // The timer effect below releases the body once the enter animation is done.
+      setCanRenderBody(false);
+    }
     if (isOpening) {
       // Reset when the drawer is (re)opened for a different request.
       setAllRequests(initialRequests);
       setNavPageInfo(initialPageInfo);
       setCurrentIndex(initialIndex);
-    }
-    if (!open) {
       setGlobalExpanded(false);
-      if (prevOpen) setDisplayedRequest(null);
+      setDisplayedRequest(null);
     }
   }
 
@@ -133,7 +134,9 @@ export function RequestBodyDrawer({
     enabled: open && canRenderBody && !!currentRequestId,
   });
 
-  if (request && request !== displayedRequest) setDisplayedRequest(request);
+  // Follow the fetched request only while open: reopening starts from an empty body (reset above), never from
+  // the previous request picked back up out of the cache.
+  if (open && request && request !== displayedRequest) setDisplayedRequest(request);
 
   // ── active tab ─────────────────────────────────────────────────────────────
   const [activeTab, setActiveTab] = useState('request');
