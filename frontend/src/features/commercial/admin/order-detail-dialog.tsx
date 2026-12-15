@@ -24,10 +24,11 @@ import { Separator } from '@/components/ui/separator';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { formatCNY, formatUSD } from '../api';
+import { CopyIconButton } from '../billing/parts';
 import { adminApi, type AdminOrder, type OrderActionResult, type Refund } from './admin-api';
 import { formatTime, useAdminErrors, useRefreshAdmin } from './hooks';
 import { RefundDialog } from './refund-dialog';
-import { CopyButton, FormField, JsonBlock, PAGE_SIZE, Pager, QueryRows, StatusBadge } from './shared';
+import { FormField, JsonBlock, PAGE_SIZE, Pager, QueryRows, StatusBadge } from './shared';
 import { refundableMicro } from './utils';
 
 const CANCELLABLE = ['pending', 'expired'];
@@ -156,7 +157,7 @@ function OrderDetail({ initial, onClose }: { initial: AdminOrder; onClose: () =>
             {order.provider_trade_no ? (
               <span className='flex items-center gap-1 font-mono text-xs break-all'>
                 {order.provider_trade_no}
-                <CopyButton text={order.provider_trade_no} label={t('commercialAdmin.common.copy')} />
+                <CopyIconButton text={order.provider_trade_no} label={t('commercialAdmin.common.copy')} />
               </span>
             ) : (
               '-'

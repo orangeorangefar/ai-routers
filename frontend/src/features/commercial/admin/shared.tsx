@@ -1,7 +1,6 @@
-// 职责: 运营后台各标签页共用的小组件：分页、表格与区块的加载/错误/空状态、状态徽章、表单项、复制按钮、JSON 与 Markdown 预览。
+// 职责: 运营后台各标签页共用的小组件：分页、表格与区块的加载/错误/空状态、状态徽章、表单项、JSON 与 Markdown 预览。
 // 关联文件:
 //   frontend/src/features/commercial/admin/hooks.ts
-//   frontend/src/lib/clipboard.ts
 //   frontend/src/locales/en/commercialAdmin.json
 //   frontend/src/locales/zh-CN/commercialAdmin.json
 // 遵循的 Rules:
@@ -10,10 +9,7 @@
 //   Markdown 预览开启 skipHtml：公告和法律文档只按 Markdown 渲染，原始 HTML 一律丢弃，链接在新窗口打开。
 import type { ReactNode } from 'react';
 import Markdown, { type Components } from 'react-markdown';
-import { Copy } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { toast } from 'sonner';
-import { copyTextToClipboard } from '@/lib/clipboard';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -156,27 +152,6 @@ export function FormField({
       {children}
       {error ? <p className='text-destructive text-xs break-words'>{error}</p> : hint ? <p className='text-muted-foreground text-xs'>{hint}</p> : null}
     </div>
-  );
-}
-
-export function CopyButton({ text, label }: { text: string; label: string }) {
-  const { t } = useTranslation();
-  return (
-    <Button
-      size='icon'
-      variant='ghost'
-      className='size-8'
-      aria-label={label}
-      title={label}
-      onClick={() =>
-        copyTextToClipboard(text).then(
-          () => toast.success(t('commercialAdmin.common.copied')),
-          () => toast.error(t('commercialAdmin.common.copyFailed'))
-        )
-      }
-    >
-      <Copy className='size-3.5' />
-    </Button>
   );
 }
 

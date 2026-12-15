@@ -17,9 +17,10 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { formatUSD, type RedeemCode } from '../api';
+import { CopyIconButton } from '../billing/parts';
 import { adminApi } from './admin-api';
 import { formatTime, useAdminErrors, useRefreshAdmin } from './hooks';
-import { CopyButton, FormField, PAGE_SIZE, Pager, QueryRows } from './shared';
+import { FormField, PAGE_SIZE, Pager, QueryRows } from './shared';
 import { redeemPayload, type RedeemForm } from './utils';
 
 type Field = keyof RedeemForm;
@@ -159,7 +160,7 @@ export function RedeemTab() {
                       <TableCell className='text-xs'>{rc.batch_label || '-'}</TableCell>
                       <TableCell>
                         <div className='flex'>
-                          <CopyButton text={rc.code} label={t('commercialAdmin.common.copy')} />
+                          <CopyIconButton text={rc.code} label={t('commercialAdmin.common.copy')} />
                           <Button
                             size='icon'
                             variant='ghost'
