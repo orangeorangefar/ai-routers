@@ -210,7 +210,8 @@
         "developers": "Developers",
         "console": "Console",
         "support": "Support",
-        "rights": "Unified AI model routing & commercial API cloud."
+        "rights": "Unified AI model routing & commercial API cloud.",
+        "help": "Help center"
       }
     },
     "admin": {
@@ -376,33 +377,16 @@
       }
     },
     "legal": {
-      "termsEyebrow": "LEGAL / TERMS",
-      "privacyEyebrow": "LEGAL / PRIVACY",
       "termsTitle": "Terms of Service",
       "privacyTitle": "Privacy Policy",
-      "effectiveNote": "Applies to all API, Console, and Billing services operated under {{brand}}.",
       "backToPortal": "Back to Portal",
-      "backToSignUp": "Return to Sign Up",
-      "terms": {
-        "s1Title": "1. Service Scope & API Access",
-        "s1Body": "{{brand}} provides a unified commercial AI API routing gateway supporting OpenAI, Anthropic, Gemini, and compatible protocols. You are responsible for safeguarding your API keys and all traffic billed under your account.",
-        "s2Title": "2. Billing, Credits & Subscriptions",
-        "s2Body": "API requests are metered by actual token usage at published retail pricing. Subscription plan quotas are applied first within eligible model scopes, with overflow billed to your prepaid wallet balance. Prepaid credits and active periods follow the platform refund policy.",
-        "s3Title": "3. Acceptable Use & Fair Limits",
-        "s3Body": "Automated abuse, credential sharing, bypassing rate or balance controls, or routing prohibited content is strictly forbidden. {{brand}} may throttle or suspend accounts engaged in abusive behavior to protect platform reliability.",
-        "s4Title": "4. Availability & Support",
-        "s4Body": "While {{brand}} employs adaptive latency routing and automatic failover across upstream providers, upstream provider outages remain outside our direct control. For billing or technical inquiries, contact {{email}}."
-      },
-      "privacy": {
-        "s1Title": "1. Account & Billing Data",
-        "s1Body": "{{brand}} collects your email address, profile name, wallet ledger, order metadata, and API key identifiers strictly to authenticate access, settle usage, and prevent billing fraud.",
-        "s2Title": "2. API Request Metadata",
-        "s2Body": "Gateway logs record model IDs, token counts, latency, and settlement amounts for usage analytics and reconciliation. Request payload storage is controlled by the platform administrator's data retention policy.",
-        "s3Title": "3. Payment Processing",
-        "s3Body": "Checkout transactions are processed through configured third-party gateways (Alipay, WeChat Pay, Stripe, or EasyPay). {{brand}} never stores raw bank card numbers or payment passwords.",
-        "s4Title": "4. Security & Data Inquiries",
-        "s4Body": "All authentication credentials and gateway secrets are encrypted or hashed at rest. To request account deletion or data export, contact {{email}}."
-      }
+      "eyebrow": "Legal",
+      "refundTitle": "Refund Policy",
+      "acceptableUseTitle": "Acceptable Use Policy",
+      "meta": "Version {{version}} · effective {{date}}",
+      "notPublished": "This document hasn't been published yet.",
+      "contactSupport": "Questions? Contact support:",
+      "loadFailed": "Couldn't load the document: {{message}}"
     },
     "errors": {
       "notFoundTitle": "Page Not Found",

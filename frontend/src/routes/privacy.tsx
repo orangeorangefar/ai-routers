@@ -6,5 +6,5 @@ import { createFileRoute } from '@tanstack/react-router';
 import { LegalDocumentPage } from '@/features/commercial/legal';
 
 export const Route = createFileRoute('/privacy')({
-  component: () => <LegalDocumentPage kind='privacy' />,
+  component: () => <LegalDocumentPage slug='privacy' />,
 });
