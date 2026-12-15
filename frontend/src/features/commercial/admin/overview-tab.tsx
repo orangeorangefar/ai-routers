@@ -13,6 +13,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { Download } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis, type TooltipValueType } from 'recharts';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -22,6 +23,7 @@ import { formatUSD, MICRO_USD_PER_USD, microToUSD } from '../api';
 import { adminApi, type ReportRange } from './admin-api';
 import { downloadBlob, useAdminErrors } from './hooks';
 import { QueryBlock, QueryRows } from './shared';
+import { reportExportIncomplete } from './utils';
 
 const PRESETS = [7, 30, 90];
 
@@ -52,7 +54,10 @@ export function OverviewTab() {
 
   const exportReport = useMutation({
     mutationFn: () => adminApi.downloadReport(range),
-    onSuccess: ({ blob, filename }) => downloadBlob(blob, filename),
+    onSuccess: async ({ blob, filename }) => {
+      downloadBlob(blob, filename);
+      if (reportExportIncomplete(await blob.slice(-64).text())) toast.warning(t('commercialAdmin.overview.exportIncomplete'));
+    },
     onError: (e) => toastError(e, t('commercialAdmin.overview.export')),
   });
 

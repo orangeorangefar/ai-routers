@@ -25,7 +25,7 @@ import { formatUSD, type CommercialWallet } from '../api';
 import { adminApi } from './admin-api';
 import { downloadBlob, formatTime, useAdminErrors, useRefreshAdmin } from './hooks';
 import { FormField, QueryBlock, StatusBadge } from './shared';
-import { errorInfo, filterCsvByColumn, microToUsdInput, parseCsv, usdToMicro } from './utils';
+import { errorInfo, filterCsvByColumn, microToUsdInput, parseCsv, reportExportIncomplete, usdToMicro } from './utils';
 
 function Section({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
   return (
@@ -288,6 +288,7 @@ const CHARGE_PREVIEW = 50;
 // A row's amount is the first nonzero of these: usage at retail, plan sales, a credit refund, a forfeit or a bonus.
 const CHARGE_AMOUNT = ['usage_retail_usd', 'plan_sales_usd', 'topup_refund_usd', 'forfeited_usd', 'bonus_usd'];
 const CHARGE_PAID = ['plan_paid_usd', 'wallet_paid_usd'];
+const REPORT_INCOMPLETE = 'report export incomplete';
 
 function ChargesSection({ userId }: { userId: number }) {
   const { t } = useTranslation();
@@ -297,14 +298,20 @@ function ChargesSection({ userId }: { userId: number }) {
   const load = useMutation({
     mutationFn: async (range: string) => {
       const { blob } = await adminApi.downloadReport({ days: Number(range) });
-      const out = filterCsvByColumn(await blob.text(), 'user_id', String(userId));
+      const text = await blob.text();
+      // A cut-off export would pass for a complete one once filtered: the marker row has no user_id.
+      if (reportExportIncomplete(text)) throw new Error(REPORT_INCOMPLETE);
+      const out = filterCsvByColumn(text, 'user_id', String(userId));
       if (!out) throw new Error('report has no user_id column');
       const [header = [], ...rows] = parseCsv(out.text);
       const time = header.indexOf('time');
       rows.sort((a, b) => Date.parse(b[time] ?? '') - Date.parse(a[time] ?? ''));
       return { range, text: out.text, header, rows };
     },
-    onError: (e) => toastError(e, t('commercialAdmin.user.chargesTitle')),
+    onError: (e) =>
+      e instanceof Error && e.message === REPORT_INCOMPLETE
+        ? toast.error(t('commercialAdmin.user.chargesIncomplete'))
+        : toastError(e, t('commercialAdmin.user.chargesTitle')),
   });
   const data = load.data;
   const cell = (row: string[], column: string) => (data ? (row[data.header.indexOf(column)] ?? '') : '');

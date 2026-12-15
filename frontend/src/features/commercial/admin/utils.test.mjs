@@ -10,6 +10,7 @@ import {
   filterCsvByColumn,
   formToSettings,
   parseCsv,
+  reportExportIncomplete,
   fromLocalInput,
   isAdminTab,
   moderationStats,
@@ -162,6 +163,13 @@ test('filterCsvByColumn keeps quoted line breaks and the BOM', () => {
   assert.equal(out.rows, 2);
   assert.equal(out.text, '﻿time,user_id,model,ref\nt1,7,"gpt, 4",a\nt3,7,m,"say ""hi"""\n');
   assert.equal(filterCsvByColumn(csv, 'nope', '7'), null);
+});
+
+test('reportExportIncomplete spots the marker row only at the end', () => {
+  assert.equal(reportExportIncomplete('time,user_id\nt1,7\nerror,export incomplete\n'), true);
+  assert.equal(reportExportIncomplete('error,export incomplete'), true);
+  assert.equal(reportExportIncomplete('time,user_id\nt1,7\n'), false);
+  assert.equal(reportExportIncomplete('time,note\nt1,"x\nerror,export incomplete"\nt2,y\n'), false);
 });
 
 test('parseCsv unquotes fields and drops the BOM', () => {

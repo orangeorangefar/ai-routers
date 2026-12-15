@@ -453,6 +453,14 @@ export function parseCsv(text: string): string[][] {
   return csvRecords(text.startsWith('\uFEFF') ? text.slice(1) : text).map(csvFields);
 }
 
+/**
+ * Whether a report export ends in the `error,export incomplete` row the backend appends when the export fails
+ * midway: the response is already 200 by then, so the marker row is the only sign that records are missing.
+ */
+export function reportExportIncomplete(csvTail: string): boolean {
+  return /(^|\n)error,export incomplete\r?\n?$/.test(csvTail);
+}
+
 /** Keeps the header and the records whose column equals value, as they were written; null if there is no such column. */
 export function filterCsvByColumn(text: string, column: string, value: string): { text: string; rows: number } | null {
   const bom = text.startsWith('﻿') ? '﻿' : '';
