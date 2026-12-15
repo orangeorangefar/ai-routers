@@ -160,7 +160,8 @@ func (h *Handlers) ResetPassword(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"ok": true})
 }
 
-// GetAuthConfig tells the sign-up, sign-in and reset pages which steps to show.
+// GetAuthConfig tells the sign-up, sign-in and reset pages which steps to show, and the web app whether commercial
+// mode is on.
 func (h *Handlers) GetAuthConfig(c *gin.Context) {
 	cfg, err := h.svc.GetAuthConfig(c.Request.Context())
 	if err != nil {

@@ -93,8 +93,8 @@ func TestTurnstileSettingsAndAuthConfig(t *testing.T) {
 		return out
 	}
 	require.Equal(t, map[string]any{
-		"registration_mode": "open", "email_verification_required": false, "password_reset_enabled": false,
-		"turnstile_enabled": false, "turnstile_site_key": "",
+		"commercial_enabled": true, "registration_mode": "open", "email_verification_required": false,
+		"password_reset_enabled": false, "turnstile_enabled": false, "turnstile_site_key": "",
 	}, authConfig())
 
 	_, err := svc.UpdateSettings(ctx, RuntimeSettings{TurnstileSiteKey: "site-key-1"})
@@ -119,6 +119,15 @@ func TestTurnstileSettingsAndAuthConfig(t *testing.T) {
 	disabled, err := NewService(disabledCfg, svc.store, nil, nil, nil, nil, nil, "").GetAuthConfig(ctx)
 	require.NoError(t, err)
 	require.Equal(t, &AuthConfig{RegistrationMode: "closed"}, disabled)
+
+	// The route stays mounted with commercial mode off, so the web app reads the mode from the body, not the status.
+	off := gin.New()
+	NewHandlers(NewService(disabledCfg, svc.store, nil, nil, nil, nil, nil, "")).RegisterPublicRoutes(off.Group(""))
+	w := httptest.NewRecorder()
+	off.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/commercial/public/auth-config", nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	require.JSONEq(t, `{"commercial_enabled": false, "registration_mode": "closed", "email_verification_required": false,
+		"password_reset_enabled": false, "turnstile_enabled": false, "turnstile_site_key": ""}`, w.Body.String())
 }
 
 func TestTurnstileGuardsRegisterEmailCodeAndReset(t *testing.T) {
