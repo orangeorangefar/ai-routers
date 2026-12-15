@@ -234,8 +234,8 @@ export default function CommercialPortal() {
                   </>
                 )}
               </div>
-              <h1 className='vercel-display-xl text-3xl text-balance sm:text-5xl lg:text-[52px]'>{tagline}</h1>
-              <p className='text-muted-foreground mx-auto mt-6 max-w-2xl text-base leading-7 sm:text-lg'>{description}</p>
+              <h1 className='vercel-display-xl text-3xl text-balance sm:text-5xl lg:text-[52px]'>{tagline || displayName}</h1>
+              {description && <p className='text-muted-foreground mx-auto mt-6 max-w-2xl text-base leading-7 sm:text-lg'>{description}</p>}
               <div className='mt-9 flex flex-wrap items-center justify-center gap-3'>
                 <Button asChild size='lg' className='h-12 rounded-full px-7 text-[15px] font-medium'>
                   <Link to={primaryCta.to} data-testid='portal-primary-cta'>

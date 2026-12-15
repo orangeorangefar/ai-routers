@@ -34,9 +34,7 @@ export default function TwoColumnAuth({
               {displayName}
             </div>
             <h1 className='vercel-display-lg text-balance text-3xl xl:text-[34px]'>{tagline || t('auth.brand.title')}</h1>
-            <p className='text-muted-foreground mt-4 text-sm leading-6 sm:text-base'>
-              {brandDescription || t('auth.brand.description')}
-            </p>
+            {brandDescription && <p className='text-muted-foreground mt-4 text-sm leading-6 sm:text-base'>{brandDescription}</p>}
           </div>
 
           <div className='border-border bg-background/90 rounded-xl border p-4 shadow-xs backdrop-blur-sm'>

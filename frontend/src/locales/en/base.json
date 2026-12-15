@@ -363,7 +363,6 @@
   "scopes.select.selectedCount": "{{count}} scopes selected",
   "scopes.select.noResults": "No scopes found",
   "auth.brand.title": "Unified AI Gateway",
-  "auth.brand.description": "Unified OpenAI/Anthropic/Gemini compatible API with a flexible transformer pipeline, intelligent routing, and comprehensive tracing—built for enterprise reliability.",
   "auth.signIn.title": "Sign in to AI Routers",
   "auth.signIn.subtitle": "Enter your email and password to access your account",
   "auth.signIn.form.email.label": "Email",
