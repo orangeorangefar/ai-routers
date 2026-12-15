@@ -100,11 +100,12 @@ function asFieldArrayPath(path: string) {
 
 function useScheduleWatch<TValue>(control: Control<ScheduleFormValues>, name: string) {
   // compute + deepEqual guard: value-unchanged broadcasts (e.g. deleting a card elsewhere)
-  // must not force this subscriber to re-render.
+  // must not force this subscriber to re-render. setValue on a nested path (adding a condition)
+  // mutates the watched object in place, so the guard has to compare against a copy.
   return useWatch({
     control,
     name: asFieldPath(name),
-    compute: (value) => value,
+    compute: (value) => structuredClone(value),
   }) as unknown as TValue;
 }
 
