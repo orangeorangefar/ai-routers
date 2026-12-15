@@ -1,6 +1,9 @@
 import { test, expect, type Locator, type Page, type Request } from '@playwright/test'
 import { gotoAndEnsureAuth, waitForGraphQLOperation } from './auth.utils'
 
+// First OpenAI quick-add model in src/features/channels/data/config_channels.ts.
+const OPENAI_QUICK_MODEL = 'gpt-5.6-sol'
+
 test.describe('Admin Channels Management', () => {
   test.beforeEach(async ({ page }) => {
     // Increase timeout for authentication
@@ -47,8 +50,8 @@ test.describe('Admin Channels Management', () => {
     await expect(createDialog.getByTestId('channel-name-input')).toBeFocused()
 
     // Add at least one supported model (required to enable Create button)
-    // Wait for Quick Add Models section to appear and click on gpt-4o badge
-    const modelBadge = createDialog.getByTestId('quick-model-gpt-4o')
+    // Wait for Quick Add Models section to appear and click on the first OpenAI quick model
+    const modelBadge = createDialog.getByTestId(`quick-model-${OPENAI_QUICK_MODEL}`)
     await expect(modelBadge).toBeVisible({ timeout: 5000 })
     await modelBadge.click()
     // Wait for selection state to update
@@ -64,7 +67,7 @@ test.describe('Admin Channels Management', () => {
     const defaultTestModelSelect = createDialog.getByTestId('default-test-model-select')
     if ((await defaultTestModelSelect.count()) > 0) {
       await defaultTestModelSelect.click()
-      // Select the first available option (gpt-4o)
+      // Select the first available option (the quick model added above)
       const firstOption = page.getByRole('option').first()
       await firstOption.click()
       await page.waitForTimeout(300)
@@ -254,7 +257,7 @@ test.describe('Admin Channels Management', () => {
     await createDialog.getByTestId('channel-base-url-input').fill(baseURL)
     await createDialog.getByTestId('channel-api-key-input').fill('sk-test-key-' + uniqueSuffix)
 
-    const modelBadge = createDialog.getByTestId('quick-model-gpt-4o')
+    const modelBadge = createDialog.getByTestId(`quick-model-${OPENAI_QUICK_MODEL}`)
     await expect(modelBadge).toBeVisible({ timeout: 5000 })
     await modelBadge.click()
     await createDialog.getByTestId('add-selected-models-button').click()
@@ -395,7 +398,7 @@ test.describe('Admin Channels Management', () => {
 
     // Add at least one supported model (required to enable Create button)
     // Wait for model badge to appear and click it
-    const modelBadge = createDialog.getByTestId('quick-model-gpt-4o')
+    const modelBadge = createDialog.getByTestId(`quick-model-${OPENAI_QUICK_MODEL}`)
     await expect(modelBadge).toBeVisible({ timeout: 5000 })
     await modelBadge.click()
     await page.waitForTimeout(300)
@@ -847,8 +850,8 @@ test.describe('Admin Channels Management', () => {
     // Wait for the mapping to be added
     await page.waitForTimeout(1000)
 
-    // Verify mapping appears in the list - look for the text in a border container
-    const mappingContainer = settingsDialog.locator('.rounded-lg.border').filter({ hasText: aliasName })
+    // Verify mapping appears in the list: its row reads "alias→target" (the alias preview and the card also contain the alias)
+    const mappingContainer = settingsDialog.locator('.rounded-lg.border').filter({ hasText: new RegExp(`^${aliasName}→`) })
     await expect(mappingContainer).toBeVisible()
 
     // Save the settings
@@ -898,7 +901,7 @@ test.describe('Admin Channels Management', () => {
     await createDialog.getByTestId('channel-api-key-input').fill('sk-test-' + uniqueSuffix)
 
     // Add model - wait for badge to be visible then click
-    const modelBadge = createDialog.getByTestId('quick-model-gpt-4o')
+    const modelBadge = createDialog.getByTestId(`quick-model-${OPENAI_QUICK_MODEL}`)
     await expect(modelBadge).toBeVisible({ timeout: 5000 })
     await modelBadge.click()
     await page.waitForTimeout(300)
@@ -1447,10 +1450,10 @@ test.describe('Admin Channels Management', () => {
       await expect(dialog.getByTestId('codex-responses-websocket-checkbox')).toHaveCount(0)
       await dialog.getByTestId('channel-name-input').fill(name)
       await dialog.getByTestId('channel-api-key-input').fill(`sk-synthetic-${suffix}`)
-      await dialog.getByTestId('quick-model-gpt-4o').click()
+      await dialog.getByTestId(`quick-model-${OPENAI_QUICK_MODEL}`).click()
       await dialog.getByTestId('add-selected-models-button').click()
       await dialog.getByTestId('default-test-model-select').click()
-      await page.getByRole('option', { name: 'gpt-4o', exact: true }).click()
+      await page.getByRole('option', { name: OPENAI_QUICK_MODEL, exact: true }).click()
 
       const created = await captureGraphQL(page, 'CreateChannel', () => dialog.getByTestId('channel-submit-button').click())
       expect(created.variables.input.type).toBe('openai_responses')

@@ -113,7 +113,7 @@ test.describe('Channel model price schedule', () => {
     await createDialog.getByTestId('channel-api-key-input').fill(`sk-test-price-${uniqueSuffix}`)
 
     // At least one supported model is required to enable the create button.
-    const modelBadge = createDialog.getByTestId('quick-model-gpt-4o')
+    const modelBadge = createDialog.getByTestId('quick-model-gpt-5.6-sol')
     await expect(modelBadge).toBeVisible({ timeout: 5000 })
     await modelBadge.click()
     await page.waitForTimeout(300)

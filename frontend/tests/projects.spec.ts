@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { gotoAndEnsureAuth, waitForGraphQLOperation } from './auth.utils'
+import { gotoAndEnsureAuth, openRowMenu, waitForGraphQLOperation } from './auth.utils'
 
 test.describe('Admin Projects Management', () => {
   test.beforeEach(async ({ page }) => {
@@ -69,9 +69,7 @@ test.describe('Admin Projects Management', () => {
     await expect(projectRow).toContainText(updatedName)
 
     // Step 3: Archive the project
-    await actionsTrigger.click()
-    const archiveMenu = page.getByRole('menu')
-    await expect(archiveMenu).toBeVisible()
+    const archiveMenu = await openRowMenu(page, actionsTrigger)
     await archiveMenu.getByRole('menuitem', { name: /归档|Archive/i }).focus()
     await page.keyboard.press('Enter')
 
@@ -87,17 +85,13 @@ test.describe('Admin Projects Management', () => {
     await expect(projectRow).toContainText(/archived|归档/i)
 
     // Verify menu now shows Activate option
-    await actionsTrigger.click()
-    const verifyMenu = page.getByRole('menu')
-    await expect(verifyMenu).toBeVisible()
+    const verifyMenu = await openRowMenu(page, actionsTrigger)
     await expect(verifyMenu.getByRole('menuitem', { name: /激活|Activate/i })).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(verifyMenu).not.toBeVisible()
 
     // Step 4: Activate the project
-    await actionsTrigger.click()
-    const activateMenu = page.getByRole('menu')
-    await expect(activateMenu).toBeVisible()
+    const activateMenu = await openRowMenu(page, actionsTrigger)
     await activateMenu.getByRole('menuitem', { name: /激活|Activate/i }).focus()
     await page.keyboard.press('Enter')
 

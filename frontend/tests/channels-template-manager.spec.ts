@@ -3,8 +3,9 @@ import { signInAsAdmin, waitForGraphQLOperation } from './auth.utils'
 
 const CREATE_OPERATION = 'mutation CreateChannelOverrideTemplate('
 
+// Parallel workers start these tests in the same millisecond, so a timestamp alone collides.
 function uniqueName(label: string) {
-  return `pw-${label}-${Date.now().toString().slice(-6)}`
+  return `pw-${label}-${Date.now().toString().slice(-6)}${Math.random().toString(36).slice(2, 6)}`
 }
 
 function managerDialog(page: Page) {
@@ -210,7 +211,7 @@ test.describe('Channel override template manager layout', () => {
     await createDialog.getByTestId('provider-openai').click()
     await createDialog.getByTestId('channel-base-url-input').fill(`https://api.${channelName}.example.com`)
     await createDialog.getByTestId('channel-api-key-input').fill('sk-test-key')
-    await createDialog.getByTestId('quick-model-gpt-4o').click()
+    await createDialog.getByTestId('quick-model-gpt-5.6-sol').click()
     await createDialog.getByTestId('add-selected-models-button').click()
     await createDialog.getByTestId('default-test-model-select').click()
     await page.getByRole('option').first().click()

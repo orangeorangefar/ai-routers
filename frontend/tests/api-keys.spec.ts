@@ -162,7 +162,7 @@ test.describe('Admin API Keys Management', () => {
     await expect(secondProfileInput).toHaveAttribute('aria-invalid', 'true')
 
     // Check that Save button is disabled
-    const saveButton = profilesDialog.getByRole('button', { name: /保存|Save/i })
+    const saveButton = profilesDialog.getByRole('button', { name: /^(保存|Save)$/i })
     await expect(saveButton).toBeDisabled()
 
     // Change to a unique name
@@ -254,7 +254,7 @@ test.describe('Admin API Keys Management', () => {
     await expect(secondProfileInput).toHaveAttribute('aria-invalid', 'true')
     
     // Save button should be disabled
-    const saveButton = profilesDialog.getByRole('button', { name: /保存|Save/i })
+    const saveButton = profilesDialog.getByRole('button', { name: /^(保存|Save)$/i })
     await expect(saveButton).toBeDisabled()
     
     // Try with whitespace: " default "
@@ -331,8 +331,10 @@ test.describe('Admin API Keys Management', () => {
       .getByRole('combobox')
     await activeProfileSelect.click()
     await page.getByRole('option', { name: /default/i }).first().click()
+    // The open select hides the rest of the dialog from role queries until it closes.
+    await expect(page.getByRole('listbox')).toBeHidden()
 
-    const expandButton = profilesDialog.locator('button[aria-expanded="false"]').first()
+    const expandButton = profilesDialog.getByRole('button', { name: /展开配置|Expand Profile/i }).first()
     if (await expandButton.isVisible().catch(() => false)) {
       await expandButton.click()
       await page.waitForTimeout(300)
@@ -359,7 +361,7 @@ test.describe('Admin API Keys Management', () => {
     await unitSelect.click()
     await page.getByRole('option', { name: /分钟|Minute/i }).first().click()
 
-    const saveButton = profilesDialog.getByRole('button', { name: /保存|Save/i })
+    const saveButton = profilesDialog.getByRole('button', { name: /^(保存|Save)$/i })
     await expect(saveButton).toBeEnabled()
 
     await Promise.all([waitForGraphQLOperation(page, 'UpdateAPIKeyProfiles'), saveButton.click()])

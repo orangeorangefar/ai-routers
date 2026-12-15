@@ -60,6 +60,7 @@ test('Claude Code safeguards can edit, save, reload, validate, and reset', async
           userAgentPassThroughSettings: { enabled: false },
           passThroughSettings: { enabled: false },
           usageCostInjectionSettings: { enabled: false },
+          pluginUIEntries: { actions: [], pages: [] },
         } } });
     }
   });

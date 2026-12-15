@@ -1,4 +1,4 @@
-import { expect, Page } from '@playwright/test'
+import { expect, Locator, Page } from '@playwright/test'
 
 // Type declaration for process
 declare const process: {
@@ -164,6 +164,10 @@ export async function gotoAndEnsureAuth(page: Page, path: string) {
   } catch {}
 
   if (needsLogin) {
+    // With the commercial module on, a visitor at / is sent to the /portal storefront, which has no sign-in form.
+    if (!page.url().includes('/sign-in')) {
+      await page.goto('/sign-in', { waitUntil: 'domcontentloaded' })
+    }
     await signInAsAdmin(page)
     // After successful login, navigate to the target path
     await page.goto(path, { waitUntil: 'domcontentloaded' })
@@ -210,4 +214,15 @@ export async function waitForGraphQLOperation(page: Page, operationName: string)
   } catch {
     // Swallow errors to keep tests resilient in environments without backend
   }
+}
+
+// A row menu clicked open while the previous dialog is still closing sometimes does not open,
+// so click again until it shows. Returns the open menu.
+export async function openRowMenu(page: Page, trigger: Locator) {
+  const menu = page.locator('[role="menu"][data-state="open"]')
+  await expect(async () => {
+    if (!(await menu.isVisible())) await trigger.click()
+    await expect(menu).toBeVisible({ timeout: 1000 })
+  }).toPass({ timeout: 10000 })
+  return menu
 }

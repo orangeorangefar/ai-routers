@@ -111,7 +111,7 @@ test.describe('Responsive Page Header', () => {
 
   test('create action remains clickable on a narrow page', async ({ page }) => {
     await openPage(page, '/data-storages', NARROW)
-    const create = page.getByTestId('page-header-actions').getByRole('button', { name: /创建载荷存储|Create Payload Storage/i })
+    const create = page.getByTestId('page-header-actions').getByRole('button', { name: /创建数据存储|Create Data Storage/i })
     await expect(create).toBeVisible()
     await create.click()
     await expect(page.getByRole('dialog')).toBeVisible()
@@ -169,7 +169,8 @@ test.describe('Responsive Page Header', () => {
       if (!route.request().postDataJSON()?.query?.includes('query OnboardingInfo')) return route.continue()
       const response = await route.fetch()
       const body = await response.json()
-      if (body.data?.onboardingInfo?.systemModelSetting) body.data.onboardingInfo.systemModelSetting.onboarded = true
+      // A fresh install has no systemModelSetting record until the tour is completed once.
+      if (body.data?.onboardingInfo) body.data.onboardingInfo.systemModelSetting = { onboarded: true, completedAt: null }
       await route.fulfill({ response, json: body })
     })
     await openPage(page, '/models', NARROW)

@@ -290,7 +290,7 @@ test.describe('Users - Add to Project', () => {
     // The test project should be in the list but disabled
     // Note: This test verifies the UI shows the project as disabled
     // The exact implementation may vary, so we just verify the dropdown opens
-    const dropdown = page.locator('[role="listbox"], [role="menu"]')
+    const dropdown = page.getByRole('listbox')
     await expect(dropdown).toBeVisible()
 
     // Close the dialog

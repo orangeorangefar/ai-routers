@@ -10,8 +10,13 @@ test.describe('Admin Models Management', () => {
     await modelsTable.waitFor({ state: 'visible', timeout: 20000 })
 
     // Handle driver.js onboarding overlay (it has allowClose: false, so Escape won't work)
+    // The tour opens about half a second after the table renders, and only until one test completes it.
     const driverOverlay = page.locator('#driver-popover-content')
-    if (await driverOverlay.isVisible().catch(() => false)) {
+    const tourShown = await driverOverlay.waitFor({ state: 'visible', timeout: 3000 }).then(
+      () => true,
+      () => false
+    )
+    if (tourShown) {
       // Click the highlighted settings button to dismiss the onboarding
       const settingsButton = page.locator('[data-settings-button]')
       if (await settingsButton.isVisible().catch(() => false)) {
@@ -37,8 +42,7 @@ test.describe('Admin Models Management', () => {
 
     // Open create dialog
     const createButton = page
-      .getByRole('button', { name: /Add Model|创建模型|新增模型|创建|Add/i })
-      .first()
+      .getByRole('button', { name: /^(Add Model|添加模型)$/ })
     await expect(createButton).toBeVisible()
     await createButton.click()
 
@@ -46,19 +50,18 @@ test.describe('Admin Models Management', () => {
     await expect(dialog).toBeVisible()
 
     // Select developer
+    // The dialog focuses the developer field on open, which already shows the list, and a click toggles it
+    // closed again. Typing keeps it open and filters it.
     const developerCombo = dialog.locator('[role="combobox"]').first()
-    await developerCombo.click()
-    const developerOption = page
-      .getByRole('option', { name: /Moonshot AI|Moonshot/i })
-      .or(page.getByRole('option', { name: /OpenAI/i }))
-      .first()
-    await developerOption.click()
+    await developerCombo.pressSequentially('Moonshot')
+    await page.getByRole('option', { name: /Moonshot/i }).first().click()
 
     // Select a modelId from provider list
     const modelIdInput = dialog.getByPlaceholder(/model id/i).first()
     await modelIdInput.click()
     await modelIdInput.fill('kimi')
-    const modelOption = page.getByRole('option', { name: /kimi-k2-thinking/i }).first()
+    // Any Kimi model will do: the provider catalog ships new IDs as old ones retire.
+    const modelOption = page.getByRole('option', { name: /^kimi-/i }).first()
     await expect(modelOption).toBeVisible()
     await modelOption.click()
 
