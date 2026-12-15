@@ -347,6 +347,8 @@ export interface ProfitOverview {
 export type RegistrationMode = 'open' | 'invite_only' | 'closed';
 
 export interface AuthConfig {
+  /** Sent with commercial mode off too (false); the only reliable mode flag. */
+  commercial_enabled: boolean;
   registration_mode: RegistrationMode;
   email_verification_required: boolean;
   password_reset_enabled: boolean;
