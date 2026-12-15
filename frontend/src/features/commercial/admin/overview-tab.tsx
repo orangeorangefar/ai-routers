@@ -185,7 +185,8 @@ export function OverviewTab() {
         </CardHeader>
         <CardContent className='h-72'>
           {chart.length === 0 ? (
-            <p className='text-muted-foreground py-24 text-center text-sm'>{t('commercialAdmin.common.noData')}</p>
+            // While loading or after an error the KPI block above already says so.
+            overview.isSuccess && <p className='text-muted-foreground py-24 text-center text-sm'>{t('commercialAdmin.common.noData')}</p>
           ) : (
             <ResponsiveContainer width='100%' height='100%'>
               <BarChart data={chart}>

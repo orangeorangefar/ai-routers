@@ -36,7 +36,8 @@ function ErrorMessage({ query }: { query: QueryLike }) {
   const { describe } = useAdminErrors();
   const { title, detail } = describe(query.error);
   return (
-    <div className='space-y-2 py-6 text-center'>
+    // Left-aligned on phones: a wide table scrolls sideways and its centre is off screen.
+    <div className='space-y-2 py-6 text-left sm:text-center'>
       <p className='text-destructive text-sm font-medium'>{title}</p>
       {detail && <p className='text-muted-foreground text-xs break-words'>{detail}</p>}
       <Button size='sm' variant='outline' onClick={() => void query.refetch()}>
@@ -69,7 +70,7 @@ export function QueryRows({ query, colSpan, count, empty, children }: { query: Q
   if (count === 0) {
     return (
       <TableRow>
-        <TableCell colSpan={colSpan} className='text-muted-foreground py-8 text-center whitespace-normal'>
+        <TableCell colSpan={colSpan} className='text-muted-foreground py-8 text-left whitespace-normal sm:text-center'>
           {empty}
         </TableCell>
       </TableRow>
