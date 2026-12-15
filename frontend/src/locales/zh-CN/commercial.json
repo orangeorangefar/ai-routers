@@ -546,7 +546,7 @@
         "expired": "订单已过期。如果你已经付款，请点「核对付款并关闭」，系统会向支付平台核实后入账。",
         "cancelled": "订单已取消。",
         "failed": "支付失败，请重新下单。",
-        "refunded": "订单已退款 {{amount}}。",
+        "refunded": "订单已全额退款（{{amount}}）。",
         "partiallyRefunded": "订单已部分退款 {{amount}}。"
       },
       "plans": {
@@ -600,7 +600,7 @@
         "empty": "暂无流水。",
         "exportCsv": "导出 CSV",
         "exporting": "正在导出...",
-        "exported": "已导出 {{count}} 条流水。",
+        "exported": "已导出 {{n}} 条流水。",
         "types": {
           "topup": "充值",
           "usage": "调用扣费",

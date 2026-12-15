@@ -546,7 +546,7 @@
         "expired": "This order expired. If you already paid, select Check payment and close and we'll confirm with the payment provider before crediting it.",
         "cancelled": "This order was cancelled.",
         "failed": "The payment failed. Create a new order.",
-        "refunded": "{{amount}} of this order was refunded.",
+        "refunded": "This order was fully refunded ({{amount}}).",
         "partiallyRefunded": "{{amount}} of this order was refunded."
       },
       "plans": {
@@ -600,7 +600,7 @@
         "empty": "No ledger entries yet.",
         "exportCsv": "Export CSV",
         "exporting": "Exporting...",
-        "exported": "Exported {{count}} entries.",
+        "exported": "Exported {{n}} entries.",
         "types": {
           "topup": "Top-up",
           "usage": "API charge",

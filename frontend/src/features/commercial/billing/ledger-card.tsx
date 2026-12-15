@@ -85,7 +85,7 @@ export function LedgerCard() {
           e.note ?? '',
         ])
       );
-      toast.success(t('commercial.billing.ledger.exported', { count: rows.length }));
+      toast.success(t('commercial.billing.ledger.exported', { n: rows.length }));
     } catch (err) {
       toast.error(errorMessage(t, err));
     } finally {
