@@ -7,8 +7,8 @@
 //   frontend/src/locales/zh-CN/account.json
 // 注意事项:
 //   后端在 confirm_forfeit=false 且有余额或套餐时回 409 balance_remaining（带 balance_micro、active_subscription），这时要补勾选再提交。
-//   第三方登录建的账号没有密码（400 password_not_set），只能先通过找回密码设置密码或联系客服。
-//   退款只能由客服处理，页面给客服联系方式，不能编造。
+//   第三方登录建的账号没有密码（400 password_not_set），只能先通过找回密码设置密码。
+//   退款只能由客服处理：运营方配置了客服邮箱或帮助链接才提示先申请退款并给出联系方式；没配置时不提客服，不能编造。
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
@@ -89,7 +89,7 @@ export function DeleteAccount() {
                   ? t('account.delete.planOnly')
                   : t('account.delete.balanceOnly', { amount: formatUSD(balance, 2) })}
             </p>
-            <p>{t('account.delete.refundFirst')}</p>
+            {contact && <p>{t('account.delete.refundFirst')}</p>}
             {contact && (
               <p>
                 {t('account.delete.contact')}{' '}

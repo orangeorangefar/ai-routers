@@ -10,6 +10,7 @@
 // 注意事项:
 //   退出所有设备会吊销当前会话在内的全部令牌，成功后必须清掉本地令牌再去登录页。
 //   数据导出每小时最多 5 次，超出回 429 并带 Retry-After。
+//   系统 Owner 不能自助注销（后端回 400 owner_account），注销区只说明这一点，不给密码框。
 import type { ReactNode } from 'react';
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -45,6 +46,7 @@ export default function AccountPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const resetAuth = useAuthStore((s) => s.auth.reset);
+  const isOwner = useAuthStore((s) => s.auth.user?.isOwner) === true;
   const [confirmLogout, setConfirmLogout] = useState(false);
 
   const logoutAll = useMutation({
@@ -110,7 +112,7 @@ export default function AccountPage() {
           </Section>
 
           <Section danger title={t('account.delete.title')} description={t('account.delete.subtitle')}>
-            <DeleteAccount />
+            {isOwner ? <p className='text-muted-foreground text-sm'>{t('account.delete.ownerAccount')}</p> : <DeleteAccount />}
           </Section>
         </div>
       </Main>
