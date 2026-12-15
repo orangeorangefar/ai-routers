@@ -1,4 +1,4 @@
-// 职责: 测试页脚站点信息设置（默认不带客服邮箱、校验、公开接口省略未配置项）与站内公告的增删改、生效窗口、缓存失效和审计。
+// 职责: 测试页脚站点信息设置（默认不带客服邮箱、校验、公开接口省略未配置项，品牌接口带出文档地址）与站内公告的增删改、生效窗口、缓存失效和审计。
 // 关联文件:
 //   internal/commercial/site.go
 //   internal/commercial/service_settings.go
@@ -57,6 +57,7 @@ func TestSiteInfoSettingsAndPublicSite(t *testing.T) {
 	w := serveJSONValue(t, router, http.MethodGet, "/commercial/public/brand", nil)
 	require.Equal(t, http.StatusOK, w.Code)
 	require.NotContains(t, w.Body.String(), "support_email")
+	require.NotContains(t, w.Body.String(), "docs_url")
 	w = serveJSONValue(t, router, http.MethodGet, "/commercial/public/site", nil)
 	require.Equal(t, http.StatusOK, w.Code)
 	require.JSONEq(t, `{"announcements":[]}`, w.Body.String())
@@ -78,6 +79,7 @@ func TestSiteInfoSettingsAndPublicSite(t *testing.T) {
 		rs.SupportEmail, rs.SupportURL = " help@example.com ", "https://example.com/help"
 		rs.ICPNumber, rs.PoliceRecordNumber = "京ICP备00000000号-1", "京公网安备00000000000000号"
 		rs.PoliceRecordURL = "https://beian.mps.gov.cn/#/query/webSearch?code=00000000000000"
+		rs.DocsURL = "https://docs.example.com/start"
 	})
 	w = serveJSONValue(t, router, http.MethodGet, "/commercial/public/site", nil)
 	require.Equal(t, http.StatusOK, w.Code)
@@ -86,6 +88,7 @@ func TestSiteInfoSettingsAndPublicSite(t *testing.T) {
 		"police_record_url":"https://beian.mps.gov.cn/#/query/webSearch?code=00000000000000","announcements":[]}`, w.Body.String())
 	w = serveJSONValue(t, router, http.MethodGet, "/commercial/public/brand", nil)
 	require.Contains(t, w.Body.String(), `"support_email":"help@example.com"`)
+	require.Contains(t, w.Body.String(), `"docs_url":"https://docs.example.com/start"`, "the console's docs links follow it")
 }
 
 func TestAnnouncementsCRUDWindowAndAudit(t *testing.T) {

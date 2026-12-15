@@ -61,6 +61,7 @@ func (s *Service) GetPublicBrand(ctx context.Context) (*PublicBrandInfo, error) 
 		BrandDescriptionZh:    rs.BrandDescriptionZh,
 		BrandLogoURL:          brandLogo,
 		SupportEmail:          rs.SupportEmail,
+		DocsURL:               strings.TrimSpace(rs.DocsURL),
 		PublicAPIBaseURL:      apiBase,
 		AllowSelfRegistration: s.registrationMode(rs) != RegistrationClosed,
 		DefaultCurrency:       rs.DefaultCurrency,

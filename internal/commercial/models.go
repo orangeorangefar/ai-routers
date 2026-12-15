@@ -167,6 +167,7 @@ type PublicBrandInfo struct {
 	BrandDescriptionZh    string  `json:"brand_description_zh"`
 	BrandLogoURL          string  `json:"brand_logo_url"`
 	SupportEmail          string  `json:"support_email,omitempty"` // left out until the operator sets one
+	DocsURL               string  `json:"docs_url,omitempty"`      // left out until the operator sets one
 	PublicAPIBaseURL      string  `json:"public_api_base_url"`
 	AllowSelfRegistration bool    `json:"allow_self_registration"`
 	DefaultCurrency       string  `json:"default_currency"`

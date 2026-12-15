@@ -49,6 +49,8 @@ export function usePublicBrand() {
   const tagline = isZh ? data.brand_tagline_zh : data.brand_tagline;
   const description = isZh ? data.brand_description_zh : data.brand_description;
   const apiBaseUrl = data.public_api_base_url || (typeof window !== 'undefined' ? window.location.origin : '');
+  // The backend only saves http(s) addresses; checked again because it ends up in an href.
+  const docsUrl = data.docs_url && /^https?:\/\//i.test(data.docs_url) ? data.docs_url : undefined;
 
   return {
     ...query,
@@ -58,5 +60,6 @@ export function usePublicBrand() {
     tagline,
     description,
     apiBaseUrl,
+    docsUrl,
   };
 }

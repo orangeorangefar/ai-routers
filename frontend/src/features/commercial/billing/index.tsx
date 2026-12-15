@@ -31,6 +31,7 @@ import { ChargesTab } from './charges-tab';
 import { LedgerCard } from './ledger-card';
 import { OrderPanel } from './order-panel';
 import { OrdersTab } from './orders-tab';
+import { DocsLink } from '../docs-link';
 import { CopyIconButton, LoadError } from './parts';
 import { invalidateBilling } from './payment';
 import { PlansTab } from './plans-tab';
@@ -120,10 +121,10 @@ export default function BillingConsole() {
                 </Link>
               </Button>
               <Button size='sm' variant='ghost' className='h-8 gap-1.5 text-xs' asChild>
-                <Link to='/portal'>
+                <DocsLink>
                   <BookOpen className='size-3.5' />
                   {t('commercial.billing.quickConnect.viewDocs')}
-                </Link>
+                </DocsLink>
               </Button>
             </div>
           </CardContent>

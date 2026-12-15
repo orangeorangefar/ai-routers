@@ -15,6 +15,7 @@ import { useSearch } from '@/context/search-context';
 import { checkProviderQuotas } from '@/features/system/data/quotas';
 import { useBrandSettings } from '@/features/system/data/system';
 import { commercialUserApi, formatUSD } from '@/features/commercial/api';
+import { DocsLink } from '@/features/commercial/docs-link';
 import { usePublicBrand } from '@/config/brand';
 import { useAuthStore } from '@/stores/authStore';
 import { useTenant } from '@/hooks/use-tenant';
@@ -142,18 +143,24 @@ export function AppHeader({ sidebarData }: { sidebarData: SidebarData }) {
 
           {!isMobile && (
             <>
-              <Link to='/portal'>
-                <Button variant='ghost' size='sm' className='text-muted-foreground hover:text-foreground h-8 gap-1.5 px-2.5 text-xs'>
+              <Button
+                asChild
+                variant='ghost'
+                size='sm'
+                className='text-muted-foreground hover:text-foreground h-8 gap-1.5 px-2.5 text-xs'
+                aria-label={t('commercial.portal.viewDocs')}
+              >
+                <DocsLink>
                   <BookOpen className='size-3.5' />
                   <span className='hidden xl:inline'>{t('commercial.portal.viewDocs')}</span>
-                </Button>
-              </Link>
+                </DocsLink>
+              </Button>
               <PermissionGuard requiredSystemScope='read_settings'>
-                <Link to='/system'>
-                  <Button variant='ghost' size='icon' className='size-8'>
+                <Button asChild variant='ghost' size='icon' className='size-8' aria-label={t('sidebar.items.system')}>
+                  <Link to='/system'>
                     <IconSettings className='h-4 w-4' />
-                  </Button>
-                </Link>
+                  </Link>
+                </Button>
               </PermissionGuard>
               <LanguageSwitch />
               <ThemeSwitch />

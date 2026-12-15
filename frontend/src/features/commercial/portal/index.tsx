@@ -91,7 +91,7 @@ wire_api = "responses"`,
 
 export default function CommercialPortal() {
   const { t } = useTranslation();
-  const { brand, displayName, tagline, description, apiBaseUrl, isZh } = usePublicBrand();
+  const { brand, displayName, tagline, description, apiBaseUrl, docsUrl, isZh } = usePublicBrand();
   const hasToken = Boolean(useAuthStore((s) => s.auth.accessToken));
   const authConfig = useAuthConfig();
   const site = useSiteInfo();
@@ -393,6 +393,13 @@ export default function CommercialPortal() {
                     </a>
                   </li>
                 ))}
+                {docsUrl && (
+                  <li>
+                    <a href={docsUrl} target='_blank' rel='noopener noreferrer' className='hover:text-foreground transition-colors'>
+                      {t('commercial.portal.footer.docs')}
+                    </a>
+                  </li>
+                )}
               </ul>
             </div>
             <div>

@@ -610,7 +610,7 @@
         },
         "docs_url": {
           "label": "Docs URL",
-          "hint": "Blank hides the docs link"
+          "hint": "The console's docs links open this address; blank points them to the integration guide on the portal"
         },
         "public_api_base_url": {
           "label": "Public API base URL",

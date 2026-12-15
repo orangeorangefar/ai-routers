@@ -23,6 +23,8 @@ export interface PublicBrandInfo {
   brand_description_zh: string;
   brand_logo_url: string;
   support_email: string;
+  /** The operator's documentation site; absent until one is set. */
+  docs_url?: string;
   public_api_base_url: string;
   allow_self_registration: boolean;
   default_currency: string;

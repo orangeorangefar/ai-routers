@@ -186,6 +186,7 @@
       },
       "footer": {
         "product": "Product",
+        "docs": "Documentation",
         "console": "Console",
         "support": "Support email",
         "legal": "Legal",
