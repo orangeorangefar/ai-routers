@@ -142,7 +142,12 @@ export function RequestsTable({
   const requestsColumns = useRequestsColumns({
     onBodyClick: handleBodyClick,
     onViewDetail,
-    retailCharges: { data: retailCharges.data, isLoading: retailCharges.isLoading },
+    retailCharges: {
+      data: retailCharges.data,
+      isLoading: retailCharges.isLoading,
+      isError: retailCharges.isError,
+      refetch: () => void retailCharges.refetch(),
+    },
   });
   const [sorting, setSorting] = useState<SortingState>([]);
   const isMobile = useIsMobile();

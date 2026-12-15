@@ -32,6 +32,8 @@
   "requests.columns.retailCharge": "扣费",
   "requests.retailCharge.title": "本次请求扣费",
   "requests.retailCharge.notFound": "没有找到这次请求的扣费记录，全部扣费见账单页。",
+  "requests.retailCharge.loadFailed": "扣费加载失败。",
+  "requests.retailCharge.loadFailedRetry": "扣费加载失败，点击重试。",
   "requests.retailCharge.openBilling": "查看账单",
   "requests.retailCharge.estimatedBadge": "（估算）",
   "requests.retailCharge.estimatedHint": "上游没有返回用量，这笔扣费按估算收取。",

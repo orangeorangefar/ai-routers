@@ -1,4 +1,4 @@
-// 职责: 显示单个请求的零售扣费；查不到扣费时不显示金额，提示用户去账单页查看。
+// 职责: 显示单个请求的零售扣费；查不到扣费时不显示金额，提示用户去账单页查看；扣费查询失败时单独提示并可重试。
 // 关联文件:
 //   frontend/src/features/requests/data/retail-charges.ts
 //   frontend/src/features/requests/components/requests-columns.tsx
@@ -9,16 +9,40 @@
 //   .agents/rules/frontend-i18n.md
 // 注意事项:
 //   扣费金额是微美元（micro-USD），币种固定为 USD，不跟随系统设置的显示币种。
+//   查询失败不能显示成「没有找到扣费记录」：那会让用户以为这些请求没扣费。
 import { Link } from '@tanstack/react-router';
+import { AlertTriangle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type { RetailCharge } from '../data/retail-charges';
 
-export function RetailChargeValue({ charge, loading = false }: { charge?: RetailCharge; loading?: boolean }) {
+interface RetailChargeProps {
+  charge?: RetailCharge;
+  loading?: boolean;
+  /** The charge lookup failed: the charge is unknown, not missing. */
+  failed?: boolean;
+  onRetry?: () => void;
+}
+
+export function RetailChargeValue({ charge, loading = false, failed = false, onRetry }: RetailChargeProps) {
   const { t, i18n } = useTranslation();
 
   if (loading) {
     return <span className='text-muted-foreground font-mono text-xs'>…</span>;
+  }
+  if (failed && !charge) {
+    const label = t('requests.retailCharge.loadFailedRetry');
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button variant='ghost' size='icon' className='text-destructive size-6' aria-label={label} onClick={onRetry}>
+            <AlertTriangle className='size-3.5' />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>{label}</TooltipContent>
+      </Tooltip>
+    );
   }
   if (!charge) {
     return (
@@ -47,7 +71,7 @@ export function RetailChargeValue({ charge, loading = false }: { charge?: Retail
 }
 
 // Detail-page row: the charge, or a pointer to the billing page when none was found.
-export function RetailChargeSummary({ charge, loading = false }: { charge?: RetailCharge; loading?: boolean }) {
+export function RetailChargeSummary({ charge, loading = false, failed = false, onRetry }: RetailChargeProps) {
   const { t } = useTranslation();
 
   return (
@@ -55,6 +79,13 @@ export function RetailChargeSummary({ charge, loading = false }: { charge?: Reta
       <span className='text-muted-foreground text-xs font-medium'>{t('requests.retailCharge.title')}</span>
       {charge || loading ? (
         <RetailChargeValue charge={charge} loading={loading} />
+      ) : failed ? (
+        <span role='alert' className='text-destructive flex items-center gap-2 text-xs'>
+          {t('requests.retailCharge.loadFailed')}
+          <Button variant='outline' size='sm' className='h-6 px-2 text-xs' onClick={onRetry}>
+            {t('common.buttons.retry')}
+          </Button>
+        </span>
       ) : (
         <span className='text-muted-foreground text-xs'>
           {t('requests.retailCharge.notFound')}{' '}

@@ -574,7 +574,14 @@ export function RequestDetailContent({ requestId, projectId, previewRequest, isP
                     </div>
                   </div>
                 </div>
-                {isTenant && <RetailChargeSummary charge={retailCharge} loading={retailCharges.isLoading} />}
+                {isTenant && (
+                  <RetailChargeSummary
+                    charge={retailCharge}
+                    loading={retailCharges.isLoading}
+                    failed={retailCharges.isError}
+                    onRetry={() => void retailCharges.refetch()}
+                  />
+                )}
               </CardContent>
             </Card>
           );
@@ -583,7 +590,12 @@ export function RequestDetailContent({ requestId, projectId, previewRequest, isP
       {isTenant && !(usageLogs && usageLogs.edges.length > 0) && request && (
         <Card className='border-0 shadow-sm'>
           <CardContent className='pt-4'>
-            <RetailChargeSummary charge={retailCharge} loading={retailCharges.isLoading} />
+            <RetailChargeSummary
+              charge={retailCharge}
+              loading={retailCharges.isLoading}
+              failed={retailCharges.isError}
+              onRetry={() => void retailCharges.refetch()}
+            />
           </CardContent>
         </Card>
       )}

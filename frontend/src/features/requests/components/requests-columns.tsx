@@ -47,7 +47,7 @@ interface UseRequestsColumnsOptions {
   onBodyClick?: (requestId: string, index: number) => void;
   onViewDetail?: (requestId: string) => void;
   // Tenants see their retail charge instead of the masked upstream cost.
-  retailCharges?: { data?: Map<number, RetailCharge>; isLoading: boolean };
+  retailCharges?: { data?: Map<number, RetailCharge>; isLoading: boolean; isError: boolean; refetch: () => void };
 }
 
 export const DEFAULT_HIDDEN_COLUMN_IDS = ['status', 'source', 'apiFormat', 'clientIP', 'userAgent', 'tokensPerSecond', 'writeCache'];
@@ -681,6 +681,8 @@ export function useRequestsColumns(options?: UseRequestsColumnsOptions): ColumnD
             <RetailChargeValue
               charge={retailChargeOf(options?.retailCharges?.data, row.original.id)}
               loading={options?.retailCharges?.isLoading}
+              failed={options?.retailCharges?.isError}
+              onRetry={options?.retailCharges?.refetch}
             />
           ),
         }

@@ -32,6 +32,8 @@
   "requests.columns.retailCharge": "Charge",
   "requests.retailCharge.title": "Charged for this request",
   "requests.retailCharge.notFound": "No charge found for this request. All your charges are on the Billing page.",
+  "requests.retailCharge.loadFailed": "Couldn't load the charge.",
+  "requests.retailCharge.loadFailedRetry": "Couldn't load the charge. Click to retry.",
   "requests.retailCharge.openBilling": "Open billing",
   "requests.retailCharge.estimatedBadge": "(est.)",
   "requests.retailCharge.estimatedHint": "The upstream reported no usage, so this charge is an estimate.",
