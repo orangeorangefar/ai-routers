@@ -204,7 +204,7 @@ cd frontend
 pnpm test:e2e
 
 # 方式 2: 直接运行脚本
-./scripts/e2e-test.sh
+./scripts/e2e/e2e-test.sh
 ```
 
 ### 测试数据库迁移
@@ -223,13 +223,13 @@ pnpm test:e2e
 
 ```bash
 # 查看后端日志
-cat scripts/e2e-backend.log
+cat scripts/e2e/e2e-backend.log
 
 # 检查后端状态
-./scripts/e2e-backend.sh status
+./scripts/e2e/e2e-backend.sh status
 
 # 手动重启后端
-./scripts/e2e-backend.sh restart
+./scripts/e2e/e2e-backend.sh restart
 
 # 查看测试报告
 cd frontend
@@ -259,14 +259,14 @@ sqlite3 scripts/migration-test/work/migration-test.db
 lsof -i :8099
 
 # 停止占用端口的进程
-./scripts/e2e-backend.sh stop
+./scripts/e2e/e2e-backend.sh stop
 ```
 
 ### 清理环境
 
 ```bash
 # 清理 E2E 环境
-./scripts/e2e-backend.sh clean
+./scripts/e2e/e2e-backend.sh clean
 
 # 清理迁移测试缓存
 rm -rf scripts/migration-test/

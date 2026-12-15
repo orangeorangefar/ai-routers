@@ -140,19 +140,19 @@ If manual control is needed:
 cd ../..  # Go back to project root
 
 # Start backend
-./scripts/e2e-backend.sh start
+./scripts/e2e/e2e-backend.sh start
 
 # Stop backend
-./scripts/e2e-backend.sh stop
+./scripts/e2e/e2e-backend.sh stop
 
 # Check status
-./scripts/e2e-backend.sh status
+./scripts/e2e/e2e-backend.sh status
 
 # Restart backend
-./scripts/e2e-backend.sh restart
+./scripts/e2e/e2e-backend.sh restart
 
 # Clean all E2E files
-./scripts/e2e-backend.sh clean
+./scripts/e2e/e2e-backend.sh clean
 ```
 
 ## Debugging After Test Failure
@@ -161,11 +161,11 @@ When tests fail, the database is preserved for debugging:
 
 ```bash
 # View backend logs
-cat ../../scripts/e2e-backend.log
+cat ../../scripts/e2e/e2e-backend.log
 
 # Check database (varies by type)
 # SQLite
-sqlite3 ../../scripts/axonhub-e2e.db ".tables"
+sqlite3 ../../scripts/e2e/axonhub-e2e.db ".tables"
 
 # MySQL (if using Docker)
 docker exec axonhub-e2e-mysql mysql -u axonhub -p axonhub_e2e -e "SHOW TABLES;"
@@ -174,15 +174,15 @@ docker exec axonhub-e2e-mysql mysql -u axonhub -p axonhub_e2e -e "SHOW TABLES;"
 docker exec axonhub-e2e-postgres psql -U axonhub -d axonhub_e2e -c "\dt"
 
 # View users (example)
-sqlite3 ../../scripts/axonhub-e2e.db "SELECT * FROM users;"
+sqlite3 ../../scripts/e2e/axonhub-e2e.db "SELECT * FROM users;"
 ```
 
 ## Important Files
 
-- `../../scripts/axonhub-e2e.db` - E2E test database (preserved after tests for debugging)
-- `../../scripts/e2e-backend.log` - Backend service logs
-- `../../scripts/axonhub-e2e` - E2E backend executable
-- `../../scripts/.e2e-backend.pid` - Backend process ID
+- `../../scripts/e2e/axonhub-e2e.db` - E2E test database (preserved after tests for debugging)
+- `../../scripts/e2e/e2e-backend.log` - Backend service logs
+- `../../scripts/e2e/axonhub-e2e` - E2E backend executable
+- `../../scripts/e2e/.e2e-backend.pid` - Backend process ID
 - `playwright-report/` - Test report directory
 
 ## Environment Variables
@@ -237,14 +237,14 @@ AXONHUB_API_URL=http://localhost:8099  # Backend API URL
 ### Backend Start Failed
 ```bash
 # View backend logs
-cat ../../scripts/e2e-backend.log
+cat ../../scripts/e2e/e2e-backend.log
 
 # Check port usage
 lsof -i :8099
 
 # Manually stop and restart
-../../scripts/e2e-backend.sh stop
-../../scripts/e2e-backend.sh start
+../../scripts/e2e/e2e-backend.sh stop
+../../scripts/e2e/e2e-backend.sh start
 ```
 
 ### Test Failed
@@ -257,8 +257,8 @@ pnpm test:e2e:debug
 
 # Check database (varies by type)
 # SQLite
-sqlite3 ../../scripts/axonhub-e2e.db ".tables"
-sqlite3 ../../scripts/axonhub-e2e.db "SELECT * FROM users;"
+sqlite3 ../../scripts/e2e/axonhub-e2e.db ".tables"
+sqlite3 ../../scripts/e2e/axonhub-e2e.db "SELECT * FROM users;"
 
 # MySQL (if using Docker)
 docker exec axonhub-e2e-mysql mysql -u axonhub -p axonhub_e2e -e "SHOW TABLES; SELECT * FROM users;"
@@ -269,9 +269,9 @@ docker exec axonhub-e2e-postgres psql -U axonhub -d axonhub_e2e -c "\dt; SELECT 
 
 ### Test Stuck
 
-1. Check if backend is running: `../../scripts/e2e-backend.sh status`
-2. View backend logs: `cat ../../scripts/e2e-backend.log`
-3. Restart backend: `../../scripts/e2e-backend.sh restart`
+1. Check if backend is running: `../../scripts/e2e/e2e-backend.sh status`
+2. View backend logs: `cat ../../scripts/e2e/e2e-backend.log`
+3. Restart backend: `../../scripts/e2e/e2e-backend.sh restart`
 
 ### Port 8099 Already in Use
 
@@ -281,7 +281,7 @@ lsof -i :8099
 
 # Stop E2E backend
 cd ../..
-./scripts/e2e-backend.sh stop
+./scripts/e2e/e2e-backend.sh stop
 ```
 
 ### Keep Database for Manual Testing
@@ -294,20 +294,20 @@ pnpm test:e2e
 
 # 2. Manually start backend (using same database)
 cd ../..
-./scripts/e2e-backend.sh start
+./scripts/e2e/e2e-backend.sh start
 
 # 3. Now you can access http://localhost:8099 in browser
 # Login with accounts created in tests
 
 # 4. Stop when done
-./scripts/e2e-backend.sh stop
+./scripts/e2e/e2e-backend.sh stop
 ```
 
 ## Cleanup
 
 ```bash
 # Completely clean E2E environment (including database, logs, executables)
-../../scripts/e2e-backend.sh clean
+../../scripts/e2e/e2e-backend.sh clean
 
 # Delete test reports
 rm -rf playwright-report test-results
@@ -386,17 +386,17 @@ E2E 测试套件支持多种数据库类型：
 
 ```bash
 # SQLite (默认)
-./scripts/e2e-test.sh
+./scripts/e2e/e2e-test.sh
 
 # MySQL
-./scripts/e2e-test.sh -d mysql
+./scripts/e2e/e2e-test.sh -d mysql
 
 # PostgreSQL
-./scripts/e2e-test.sh --dbtype postgres
+./scripts/e2e/e2e-test.sh --dbtype postgres
 
 # 结合 Playwright 选项
-./scripts/e2e-test.sh -d mysql --headed
-./scripts/e2e-test.sh --dbtype postgres --grep "user"
+./scripts/e2e/e2e-test.sh -d mysql --headed
+./scripts/e2e/e2e-test.sh --dbtype postgres --grep "user"
 ```
 
 **数据库要求：**
@@ -405,7 +405,7 @@ E2E 测试套件支持多种数据库类型：
 - **SQLite**: 无额外要求
 
 **数据库配置：**
-- SQLite 使用 `scripts/axonhub-e2e.db`
+- SQLite 使用 `scripts/e2e/axonhub-e2e.db`
 - MySQL 使用 Docker 容器 `axonhub-e2e-mysql` 端口 13306
 - PostgreSQL 使用 Docker 容器 `axonhub-e2e-postgres` 端口 15432
 
@@ -488,19 +488,19 @@ pnpm test:e2e:ui
 cd ../..  # 回到项目根目录
 
 # 启动后端
-./scripts/e2e-backend.sh start
+./scripts/e2e/e2e-backend.sh start
 
 # 停止后端
-./scripts/e2e-backend.sh stop
+./scripts/e2e/e2e-backend.sh stop
 
 # 查看状态
-./scripts/e2e-backend.sh status
+./scripts/e2e/e2e-backend.sh status
 
 # 重启后端
-./scripts/e2e-backend.sh restart
+./scripts/e2e/e2e-backend.sh restart
 
 # 清理所有 E2E 文件
-./scripts/e2e-backend.sh clean
+./scripts/e2e/e2e-backend.sh clean
 ```
 
 ## 测试失败后的调试
@@ -509,11 +509,11 @@ cd ../..  # 回到项目根目录
 
 ```bash
 # 查看后端日志
-cat ../../scripts/e2e-backend.log
+cat ../../scripts/e2e/e2e-backend.log
 
 # 检查数据库（根据类型不同）
 # SQLite
-sqlite3 ../../scripts/axonhub-e2e.db ".tables"
+sqlite3 ../../scripts/e2e/axonhub-e2e.db ".tables"
 
 # MySQL (如果使用 Docker)
 docker exec axonhub-e2e-mysql mysql -u axonhub -p axonhub_e2e -e "SHOW TABLES;"
@@ -522,15 +522,15 @@ docker exec axonhub-e2e-mysql mysql -u axonhub -p axonhub_e2e -e "SHOW TABLES;"
 docker exec axonhub-e2e-postgres psql -U axonhub -d axonhub_e2e -c "\dt"
 
 # 查看用户（示例）
-sqlite3 ../../scripts/axonhub-e2e.db "SELECT * FROM users;"
+sqlite3 ../../scripts/e2e/axonhub-e2e.db "SELECT * FROM users;"
 ```
 
 ## 重要文件
 
-- `../../scripts/axonhub-e2e.db` - E2E 测试数据库（测试后保留，用于复现问题）
-- `../../scripts/e2e-backend.log` - 后端服务日志
-- `../../scripts/axonhub-e2e` - E2E 后端可执行文件
-- `../../scripts/.e2e-backend.pid` - 后端进程 ID
+- `../../scripts/e2e/axonhub-e2e.db` - E2E 测试数据库（测试后保留，用于复现问题）
+- `../../scripts/e2e/e2e-backend.log` - 后端服务日志
+- `../../scripts/e2e/axonhub-e2e` - E2E 后端可执行文件
+- `../../scripts/e2e/.e2e-backend.pid` - 后端进程 ID
 - `playwright-report/` - 测试报告目录
 
 ## 环境变量
@@ -585,14 +585,14 @@ AXONHUB_API_URL=http://localhost:8099  # 后端 API 地址
 ### 后端启动失败
 ```bash
 # 查看后端日志
-cat ../../scripts/e2e-backend.log
+cat ../../scripts/e2e/e2e-backend.log
 
 # 检查端口占用
 lsof -i :8099
 
 # 手动停止并重启
-../../scripts/e2e-backend.sh stop
-../../scripts/e2e-backend.sh start
+../../scripts/e2e/e2e-backend.sh stop
+../../scripts/e2e/e2e-backend.sh start
 ```
 
 ### 测试失败
@@ -605,8 +605,8 @@ pnpm test:e2e:debug
 
 # 检查数据库（根据类型不同）
 # SQLite
-sqlite3 ../../scripts/axonhub-e2e.db ".tables"
-sqlite3 ../../scripts/axonhub-e2e.db "SELECT * FROM users;"
+sqlite3 ../../scripts/e2e/axonhub-e2e.db ".tables"
+sqlite3 ../../scripts/e2e/axonhub-e2e.db "SELECT * FROM users;"
 
 # MySQL (如果使用 Docker)
 docker exec axonhub-e2e-mysql mysql -u axonhub -p axonhub_e2e -e "SHOW TABLES; SELECT * FROM users;"
@@ -617,9 +617,9 @@ docker exec axonhub-e2e-postgres psql -U axonhub -d axonhub_e2e -c "\dt; SELECT 
 
 ### 测试卡住不动
 
-1. 检查后端是否正常运行：`../../scripts/e2e-backend.sh status`
-2. 查看后端日志：`cat ../../scripts/e2e-backend.log`
-3. 重启后端：`../../scripts/e2e-backend.sh restart`
+1. 检查后端是否正常运行：`../../scripts/e2e/e2e-backend.sh status`
+2. 查看后端日志：`cat ../../scripts/e2e/e2e-backend.log`
+3. 重启后端：`../../scripts/e2e/e2e-backend.sh restart`
 
 ### 端口 8099 被占用
 
@@ -629,7 +629,7 @@ lsof -i :8099
 
 # 停止 E2E 后端
 cd ../..
-./scripts/e2e-backend.sh stop
+./scripts/e2e/e2e-backend.sh stop
 ```
 
 ### 想保留数据库进行手动测试
@@ -642,20 +642,20 @@ pnpm test:e2e
 
 # 2. 手动启动后端（使用同一个数据库）
 cd ../..
-./scripts/e2e-backend.sh start
+./scripts/e2e/e2e-backend.sh start
 
 # 3. 现在可以在浏览器中访问 http://localhost:8099
 # 使用测试中创建的账户登录
 
 # 4. 完成后停止
-./scripts/e2e-backend.sh stop
+./scripts/e2e/e2e-backend.sh stop
 ```
 
 ## 清理环境
 
 ```bash
 # 完全清理 E2E 环境（包括数据库、日志、可执行文件）
-../../scripts/e2e-backend.sh clean
+../../scripts/e2e/e2e-backend.sh clean
 
 # 删除测试报告
 rm -rf playwright-report test-results
