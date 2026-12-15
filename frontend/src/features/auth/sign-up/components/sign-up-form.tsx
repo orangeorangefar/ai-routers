@@ -345,11 +345,11 @@ function CommercialSignUpForm({
                     <Input
                       inputMode='numeric'
                       autoComplete='one-time-code'
-                      maxLength={6}
                       placeholder={t('commercial.auth.signUp.emailCodePlaceholder')}
                       className='h-10 min-w-0 flex-1 font-mono tracking-widest'
                       data-testid='sign-up-email-code'
                       {...field}
+                      onChange={(e) => field.onChange(e.target.value.replace(/\D/g, '').slice(0, 6))}
                     />
                   </FormControl>
                   <Button

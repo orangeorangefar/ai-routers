@@ -147,11 +147,11 @@ function CodeInput({ id, value, onChange, testId }: { id: string; value: string;
       id={id}
       inputMode='numeric'
       autoComplete='one-time-code'
-      maxLength={6}
       placeholder='000000'
       className='w-40 font-mono tracking-widest'
       value={value}
-      onChange={(e) => onChange(e.target.value.replace(/\D/g, ''))}
+      // Digits first, then the length: maxLength would cut a pasted "123 456" before the space is dropped.
+      onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, 6))}
       data-testid={testId}
     />
   );

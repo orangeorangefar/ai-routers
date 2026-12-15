@@ -161,7 +161,9 @@ test.describe('Commercial tenant journey', () => {
       await page.getByTestId('sign-in-email').fill(email)
       await page.getByTestId('sign-in-password').fill(password)
       await page.getByTestId('sign-in-submit').click()
-      await page.getByTestId('sign-in-mfa-code').fill(await nextTotp(secret))
+      // Pasted the way authenticator apps show it: the space must not cost a digit.
+      const totp = await nextTotp(secret)
+      await page.getByTestId('sign-in-mfa-code').fill(`${totp.slice(0, 3)} ${totp.slice(3)}`)
       await page.getByTestId('sign-in-mfa-submit').click()
       await expect(page).toHaveURL(/\/billing/)
       await expect(page.getByTestId('wallet-available')).toBeVisible()

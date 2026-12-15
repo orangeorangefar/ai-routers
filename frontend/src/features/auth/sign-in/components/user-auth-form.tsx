@@ -152,10 +152,10 @@ export function UserAuthForm({ className, redirect, ...props }: UserAuthFormProp
           <Input
             id='sign-in-mfa-code'
             value={code}
-            onChange={(e) => setCode(e.target.value)}
+            // No maxLength: it would cut a pasted "123 456" before the spaces are dropped.
+            onChange={(e) => setCode(useRecovery ? e.target.value.slice(0, 64) : e.target.value.replace(/\D/g, '').slice(0, 6))}
             autoComplete='one-time-code'
             inputMode={useRecovery ? 'text' : 'numeric'}
-            maxLength={useRecovery ? 24 : 6}
             placeholder={useRecovery ? 'abcd-efgh-ijkl-mnop' : '123456'}
             className='h-10 font-mono tracking-widest'
             autoFocus
