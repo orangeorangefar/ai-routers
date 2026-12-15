@@ -11,6 +11,7 @@
 // 注意事项:
 //   QueryCache 的 401 与 graphqlRequest 使用同一判断。
 //   /oauth/ 或没有 access token 时不能 navigate 到 /sign-in，否则 OIDC exchange 会被取消。
+//   queryKey 以 commercial 开头的查询由页面就地显示加载失败，500 不再弹全局提示，免得同一个错误说两遍。
 import { StrictMode } from 'react';
 import ReactDOM from 'react-dom/client';
 import { QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -89,7 +90,7 @@ const queryClient = new QueryClient({
     },
   },
   queryCache: new QueryCache({
-    onError: (error) => {
+    onError: (error, query) => {
       // For fetch API errors, we check if it's a Response object with status
       const status =
         error instanceof Response ? error.status : error && typeof error === 'object' && 'status' in error ? (error as any).status : 0;
@@ -106,7 +107,7 @@ const queryClient = new QueryClient({
         const redirect = getSafeRedirect(router.history.location.href);
         router.navigate({ to: '/sign-in', search: { redirect } });
       }
-      if (status === 500) {
+      if (status === 500 && !String(query.queryKey[0]).startsWith('commercial')) {
         toast.error(i18n.t('common.errors.internalServerError'));
         // router.navigate({ to: '/500' })
       }
