@@ -39,12 +39,13 @@ export function isAuthError(error: unknown): error is GraphQLRequestError {
 
 // Utility function to extract the operation name from a GraphQL query string
 export function extractOperationName(query: string): string | undefined {
-  // Remove leading whitespace and match the operation name from GraphQL query/mutation/subscription
-  // Pattern: (query|mutation|subscription)\s+Name
-  const trimmedQuery = query.trim();
-  const operationMatch = trimmedQuery.match(/^(query|mutation|subscription)\s+(\w+)/i);
-  if (operationMatch) {
-    return operationMatch[2]; // Return the operation name
+  // Documents may list fragments before the operation, so take the first definition at brace depth 0;
+  // a field named query/mutation inside a selection set is not an operation.
+  let depth = 0;
+  for (const match of query.matchAll(/[{}]|\b(?:query|mutation|subscription)\s+(\w+)/g)) {
+    if (match[0] === '{') depth++;
+    else if (match[0] === '}') depth--;
+    else if (depth === 0) return match[1];
   }
   return undefined;
 }
