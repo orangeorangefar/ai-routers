@@ -182,6 +182,7 @@
   "channels.providers.zenmux": "ZenMux",
   "channels.providers.commandcode": "Command Code",
   "channels.actions.test": "Test",
+  "channels.actions.quickTest": "Test with the default model",
   "channels.actions.bulkTest": "Health Check",
   "channels.actions.bulkManageTags": "Bulk Manage Tags",
   "channels.actions.settings": "Settings",
