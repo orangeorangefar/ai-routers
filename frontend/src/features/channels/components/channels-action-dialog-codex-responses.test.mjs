@@ -103,7 +103,11 @@ test('official and auth.json submit the canonical Base URL, and switching back t
   assert.match(submit, /const baseURL = getDefaultBaseURL\(currentType\);/);
 
   const authTabs = between('value={authMode}', '<TabsList');
-  assert.match(authTabs, /if \(isCodexType && authMode === 'third-party'\) \{\s*codexThirdPartyBaseURLRef\.current = form\.getValues\('baseURL'\)/);
+  // Radix fires onValueChange twice per click, so the canonical URL written by the first call must not replace the saved one.
+  assert.match(
+    authTabs,
+    /if \(isCodexType && authMode === 'third-party'\) \{\s*const currentURL = form\.getValues\('baseURL'\) \?\? '';\s*if \(currentURL !== defaultURL\) codexThirdPartyBaseURLRef\.current = currentURL;/
+  );
   assert.match(authTabs, /getDefaultBaseURL\(selectedType \|\| derivedChannelType\)/);
   assert.match(authTabs, /form\.setValue\('baseURL', codexThirdPartyBaseURLRef\.current\)/);
 });
