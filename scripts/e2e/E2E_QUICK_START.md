@@ -202,6 +202,16 @@ AXONHUB_API_URL=http://localhost:8099  # Backend API URL
 - With the module on, some upstream behaviour changes on purpose (see `docs/commercial/UPGRADE_NOTES.md`). For example, a visitor at `/` lands on the `/portal` storefront instead of `/sign-in`, so `gotoAndEnsureAuth` opens `/sign-in` itself.
 - The commercial specs run `scripts/smoke/mock_upstream.py` on a free local port as the upstream provider.
 - Every spec signs up from the same address, so `e2e-backend.sh` raises the self-registration limit from 5 to 100 per IP per hour (`AXONHUB_COMMERCIAL_REGISTER_RATE_LIMIT_PER_HOUR`). The count is kept in memory; `e2e-backend.sh restart` resets it along with the database.
+- `commercial-journey.spec.ts` walks a tenant from the storefront through sign-up, top-up, a plan, a metered call and two-step sign-in. `commercial-owner.spec.ts` covers refunds, plan edits and the audit log in `/commercial`. Both set up their data through the API (`tests/commercial.utils.ts`).
+- `render-sync-smoke.spec.ts` uses the same helpers to click through the pages whose state syncing moved from effects into render (requests, traces, threads, channel bulk dialogs, model dialogs, system settings, playground). It does not call the commercial API.
+- SQLite in shared-cache mode fails a concurrent write transaction with `database table is locked` instead of waiting. The API helpers retry it; a write made through the UI while another worker writes can still hit it now and then, so rerun the spec before you debug it.
+
+## Skipped and removed cases
+
+- `usage-logs.spec.ts` was removed: upstream merged the Usage Logs page into Requests.
+- `copilot-device-flow.spec.ts` skips two cases. "already connected state with existing credentials" needs an API key field that the Copilot channel form no longer has, and "requires project selection" no longer applies because the Copilot OAuth routes are system-level.
+- The other `test.skip()` calls in upstream specs skip at run time when a precondition is missing (for example no pagination controls).
+- The plugin header action and frame tests are not Playwright specs: run `node --test tests/plugin-actions/browser.test.mjs` from `frontend/`. They start their own Vite server on a free port and mock the backend.
 
 ## Configuration
 
@@ -537,6 +547,16 @@ AXONHUB_API_URL=http://localhost:8099  # 后端 API 地址
 - 商业模块打开后，部分上游行为有意改变（见 `docs/commercial/UPGRADE_NOTES.md`）。例如访客打开 `/` 会进入 `/portal` 官网而不是 `/sign-in`，所以 `gotoAndEnsureAuth` 会自己打开 `/sign-in`。
 - 商业用例在本机空闲端口启动 `scripts/smoke/mock_upstream.py` 作为上游。
 - 所有用例都从同一个地址注册，所以 `e2e-backend.sh` 把每个 IP 每小时的自助注册上限从 5 次调到 100 次（`AXONHUB_COMMERCIAL_REGISTER_RATE_LIMIT_PER_HOUR`）。计数保存在内存里，`e2e-backend.sh restart` 会连同数据库一起重置。
+- `commercial-journey.spec.ts` 带租户从官网走完注册、充值、购买套餐、计费调用和两步验证登录。`commercial-owner.spec.ts` 覆盖 `/commercial` 里的退款、编辑套餐和审计日志。两者都通过 API 准备数据（`tests/commercial.utils.ts`）。
+- `render-sync-smoke.spec.ts` 用同一套工具点一遍把状态同步从 effect 改到渲染期的页面（请求、追踪、会话、渠道批量对话框、模型对话框、系统设置、Playground），不调用商业接口。
+- SQLite 共享缓存模式下，并发的写事务会直接报 `database table is locked`，不会等待。API 工具会重试；通过界面写入时如果正好有别的 worker 在写，偶尔仍会撞上，先重跑这个用例再排查。
+
+## 跳过和移除的用例
+
+- 删除了 `usage-logs.spec.ts`：上游已把用量日志页并入请求页。
+- `copilot-device-flow.spec.ts` 跳过两个用例。「已有凭证时显示已连接」需要 Copilot 渠道表单里的 API Key 输入框，现在表单没有了；「需要选择项目」不再适用，因为 Copilot OAuth 接口是系统级的。
+- 上游用例里其余的 `test.skip()` 是运行时缺少前提条件时跳过（例如没有分页控件）。
+- 插件顶栏动作和插件框架的测试不是 Playwright 用例：在 `frontend/` 下运行 `node --test tests/plugin-actions/browser.test.mjs`。它在空闲端口启动自己的 Vite 服务，并 mock 后端。
 
 ## 配置说明
 
