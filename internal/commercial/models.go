@@ -312,6 +312,7 @@ type RebateRecord struct {
 	OrderID           int64     `json:"order_id"`
 	OrderAmountMicro  int64     `json:"order_amount_micro"`
 	RebateAmountMicro int64     `json:"rebate_amount_micro"`
+	ReversedMicro     int64     `json:"reversed_micro"` // taken back by refunds of the order that have not failed
 	RebateMode        string    `json:"rebate_mode"`
 	CreatedAt         time.Time `json:"created_at"`
 }

@@ -8,6 +8,7 @@
 // 注意事项:
 //   被邀请人邮箱由后端打码（a***@example.com），前端原样显示，不要拼用户 ID 之类的替代标识。
 //   后端只返回最近 50 条返佣记录，列表下方要说明。
+//   累计返佣是扣掉退款扣回后的净额；规则按后端返回的首单、单笔封顶和每人累计上限逐条写明，不写「可能」之类的猜测。
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -18,7 +19,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
-import { commercialUserApi, formatUSD } from '../api';
+import { commercialUserApi, formatUSD, type InviteOverview } from '../api';
 import { formatDateTime } from '../dates';
 import { apiErrorInfo, errorMessage } from '../errors';
 import { CopyIconButton, LoadError, StatusRow } from './parts';
@@ -90,6 +91,21 @@ export function RedeemCard() {
 
 export function InvitesTab() {
   const { t, i18n } = useTranslation();
+  // The same caps the backend applies when it pays a rebate (store_rebates.go payRebateTx).
+  const rebateRule = (d: InviteOverview) => {
+    const amount = formatUSD(d.rebate_fixed_cap_micro > 0 ? Math.min(d.rebate_fixed_micro, d.rebate_fixed_cap_micro) : d.rebate_fixed_micro, 2);
+    const percent = d.rebate_percent;
+    const rule =
+      d.rebate_mode === 'fixed'
+        ? d.rebate_first_order_only
+          ? t('commercial.billing.invites.rebateFixedFirst', { amount })
+          : t('commercial.billing.invites.rebateFixedEvery', { amount })
+        : d.rebate_first_order_only
+          ? t('commercial.billing.invites.rebatePercentFirst', { percent })
+          : t('commercial.billing.invites.rebatePercentEvery', { percent });
+    if (d.rebate_max_per_invitee_micro <= 0) return rule;
+    return `${rule} ${t('commercial.billing.invites.rebateInviteeCap', { amount: formatUSD(d.rebate_max_per_invitee_micro, 2) })}`;
+  };
   const query = useQuery({ queryKey: ['commercial', 'invites'], queryFn: () => commercialUserApi.getInvites() });
   const data = query.data;
   const records = data?.records ?? [];
@@ -127,11 +143,7 @@ export function InvitesTab() {
                 </div>
               </div>
               <p className='text-muted-foreground text-sm'>
-                {!data.rebate_enabled
-                  ? t('commercial.billing.invites.rebateOff')
-                  : data.rebate_mode === 'fixed'
-                    ? t('commercial.billing.invites.rebateFixed', { amount: formatUSD(data.rebate_fixed_micro, 2) })
-                    : t('commercial.billing.invites.rebatePercent', { percent: data.rebate_percent })}
+                {!data.rebate_enabled ? t('commercial.billing.invites.rebateOff') : rebateRule(data)}
               </p>
               {link && (
                 <div className='space-y-1.5'>
@@ -178,6 +190,11 @@ export function InvitesTab() {
                     >
                       {r.rebate_amount_micro > 0 ? '+' : ''}
                       {formatUSD(r.rebate_amount_micro, 4)}
+                      {r.reversed_micro > 0 && (
+                        <div className='text-muted-foreground font-normal'>
+                          {t('commercial.billing.invites.reversed', { amount: formatUSD(r.reversed_micro, 4) })}
+                        </div>
+                      )}
                     </td>
                   </tr>
                 ))}

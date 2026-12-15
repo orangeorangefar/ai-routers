@@ -78,6 +78,12 @@ func TestRefundTakesBackCreditsAndRebateShare(t *testing.T) {
 	require.EqualValues(t, 4_000_000, body["order"].(map[string]any)["refunded_micro"])
 	require.EqualValues(t, 6_000_000, walletBalance(t, store, 2))
 	require.EqualValues(t, 600_000, walletBalance(t, store, 1))
+	_, total, records, err := store.GetInviteStats(ctx, 1)
+	require.NoError(t, err)
+	require.EqualValues(t, 600_000, total, "the inviter's total is net of what the refund took back")
+	require.Len(t, records, 1)
+	require.EqualValues(t, 1_000_000, records[0].RebateAmountMicro)
+	require.EqualValues(t, 400_000, records[0].ReversedMicro)
 
 	code, body = refundCall(t, router, ord.OrderNo, `{"refund_no":"RF-PART-1","amount_micro":4000000,"reason":"partial"}`)
 	require.Equal(t, http.StatusOK, code, body)
@@ -88,7 +94,7 @@ func TestRefundTakesBackCreditsAndRebateShare(t *testing.T) {
 	require.Equal(t, "refund_no_conflict", body["code"])
 
 	// The inviter spent most of the rebate: only what is left comes back.
-	_, err := store.AdjustWallet(ctx, 1, -500_000, LedgerTypeUsage, "", "spent", false, false)
+	_, err = store.AdjustWallet(ctx, 1, -500_000, LedgerTypeUsage, "", "spent", false, false)
 	require.NoError(t, err)
 	code, body = refundCall(t, router, ord.OrderNo, `{"refund_no":"RF-REST-1","reason":"the rest"}`)
 	require.Equal(t, http.StatusOK, code, body)
@@ -100,6 +106,10 @@ func TestRefundTakesBackCreditsAndRebateShare(t *testing.T) {
 	require.Equal(t, OrderStatusRefunded, body["order"].(map[string]any)["status"])
 	require.EqualValues(t, 0, walletBalance(t, store, 2))
 	require.EqualValues(t, 0, walletBalance(t, store, 1), "never below zero for a rebate")
+	_, total, records, err = store.GetInviteStats(ctx, 1)
+	require.NoError(t, err)
+	require.EqualValues(t, 500_000, records[0].ReversedMicro, "the shortfall the inviter had spent is not taken back")
+	require.EqualValues(t, 500_000, total)
 
 	code, body = refundCall(t, router, ord.OrderNo, `{"reason":"again"}`)
 	require.Equal(t, http.StatusConflict, code, body)

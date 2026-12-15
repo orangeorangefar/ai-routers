@@ -245,6 +245,8 @@ export interface RebateRecord {
   order_id: number;
   order_amount_micro: number;
   rebate_amount_micro: number;
+  /** Taken back by refunds of the order. */
+  reversed_micro: number;
   rebate_mode: string;
   created_at: string;
 }
@@ -252,11 +254,17 @@ export interface RebateRecord {
 export interface InviteOverview {
   invite_code: string;
   invited_count: number;
+  /** Net of what refunds took back. */
   total_rebate_micro: number;
   rebate_enabled: boolean;
   rebate_mode: string;
   rebate_percent: number;
   rebate_fixed_micro: number;
+  rebate_first_order_only: boolean;
+  /** 0 means no cap. */
+  rebate_max_per_invitee_micro: number;
+  /** 0 means no cap. */
+  rebate_fixed_cap_micro: number;
   records: RebateRecord[];
 }
 

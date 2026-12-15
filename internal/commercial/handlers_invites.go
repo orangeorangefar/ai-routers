@@ -53,12 +53,16 @@ func (h *Handlers) GetMyInvites(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"invite_code":        wallet.InviteCode,
 		"invited_count":      invitedCount,
-		"total_rebate_micro": totalRebateMicro,
+		"total_rebate_micro": totalRebateMicro, // net of what refunds took back
 		"rebate_enabled":     rs.InviteRebateEnabled,
 		"rebate_mode":        rs.InviteRebateMode,
 		"rebate_percent":     rs.InviteRebatePercent,
 		"rebate_fixed_micro": rs.InviteRebateFixed,
-		"records":            records,
+		// The caps payRebateTx applies, so the page can state the rules instead of hedging.
+		"rebate_first_order_only":      rs.rebateFirstOrderOnly(),
+		"rebate_max_per_invitee_micro": rs.RebateMaxPerInviteeMicro,
+		"rebate_fixed_cap_micro":       rs.RebateFixedCapMicro,
+		"records":                      records,
 	})
 }
 
