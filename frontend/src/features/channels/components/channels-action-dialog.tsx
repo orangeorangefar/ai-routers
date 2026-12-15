@@ -2885,14 +2885,17 @@ export function ChannelsActionDialog({
                                 value={authMode}
                                 onValueChange={(value) => {
                                   const mode = value as 'official' | 'auth-json' | 'third-party';
+                                  const defaultURL = getDefaultBaseURL(selectedType || derivedChannelType);
                                   // Codex official and auth.json always use the canonical HTTPS Base URL;
-                                  // returning to third-party restores the URL entered there.
+                                  // returning to third-party restores the URL entered there. Radix calls this
+                                  // twice per click (mousedown, then focus) before authMode re-renders, so the
+                                  // second call already sees the canonical URL and must keep the saved one.
                                   if (isCodexType && authMode === 'third-party') {
-                                    codexThirdPartyBaseURLRef.current = form.getValues('baseURL') ?? '';
+                                    const currentURL = form.getValues('baseURL') ?? '';
+                                    if (currentURL !== defaultURL) codexThirdPartyBaseURLRef.current = currentURL;
                                   }
                                   setAuthMode(mode);
                                   if (mode !== 'third-party') {
-                                    const defaultURL = getDefaultBaseURL(selectedType || derivedChannelType);
                                     if (defaultURL) {
                                       form.setValue('baseURL', defaultURL);
                                     }
