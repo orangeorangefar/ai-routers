@@ -17,10 +17,6 @@ import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from '@/c
 import { MenuCustomizeDialog } from '@/components/layout/menu-customize-dialog';
 import { useSignOut } from '@/features/auth/data/auth';
 
-// The account & security page (/account) belongs to the commercial account feature; its route is
-// registered there, so this path is typed loosely until both sides share one route tree.
-const ACCOUNT_SECURITY_PATH = '/account' as unknown as '/';
-
 export function NavUser({
   user,
 }: {
@@ -93,7 +89,7 @@ export function NavUser({
                 </DropdownMenuItem>
                 {commercialEnabled && (
                   <DropdownMenuItem asChild>
-                    <Link to={ACCOUNT_SECURITY_PATH} data-testid='user-menu-account-security'>
+                    <Link to='/account' data-testid='user-menu-account-security'>
                       <ShieldCheck />
                       {t('sidebar.userMenu.accountSecurity')}
                     </Link>
