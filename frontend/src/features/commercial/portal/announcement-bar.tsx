@@ -1,8 +1,9 @@
-// 职责: 官网顶部的站内公告条：读取公开接口里正在生效的公告，按语言显示，可逐条关闭并记在 localStorage。
+// 职责: 官网和控制台顶部的站内公告条：读取公开接口里正在生效的公告，按语言显示，可逐条关闭并记在 localStorage。
 // 关联文件:
 //   frontend/src/features/commercial/site.ts
 //   frontend/src/features/commercial/safe-markdown.tsx
 //   frontend/src/features/commercial/portal/index.tsx
+//   frontend/src/authenticated-layout.tsx
 //   frontend/src/locales/en/commercial.json
 //   frontend/src/locales/zh-CN/commercial.json
 // 注意事项:
@@ -58,7 +59,7 @@ export function AnnouncementBar() {
   };
 
   return (
-    <div className='border-border divide-border divide-y border-b' data-testid='announcements'>
+    <div className='border-border divide-border shrink-0 divide-y border-b' data-testid='announcements'>
       {visible.map((a) => {
         const title = isZh ? a.title_zh || a.title_en : a.title_en || a.title_zh;
         const body = isZh ? a.body_zh || a.body_en : a.body_en || a.body_zh;

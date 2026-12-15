@@ -431,7 +431,7 @@
       }
     },
     "announcements": {
-      "desc": "显示在控制台顶部的站内公告，支持 Markdown，不支持 HTML。",
+      "desc": "显示在官网首页和控制台顶部的站内公告，支持 Markdown，不支持 HTML。",
       "create": "新建公告",
       "edit": "编辑公告",
       "empty": "还没有公告",
@@ -452,7 +452,7 @@
       "saved": "公告已保存",
       "deleted": "公告已删除",
       "deleteTitle": "删除公告？",
-      "deleteDesc": "公告会立即从控制台消失。"
+      "deleteDesc": "公告会从官网和控制台撤下。"
     },
     "legal": {
       "desc": "用户在注册页和页脚看到的法律文档，按语言分别维护。",

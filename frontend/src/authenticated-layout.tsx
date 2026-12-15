@@ -4,12 +4,14 @@ import { Outlet, useLocation } from '@tanstack/react-router';
 import { resolveNavModule } from '@/config/nav-items';
 import { useSidebarPrefsStore } from '@/stores/sidebarPrefsStore';
 import { cn } from '@/lib/utils';
+import { useTenant } from '@/hooks/use-tenant';
 import { useVersionCheck } from '@/hooks/use-version-check';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import { AppHeader } from '@/components/layout/app-header';
 import { AppSidebar } from '@/components/layout/app-sidebar';
 import { useEnsureSelectedProject } from '@/components/layout/project-switcher';
 import SkipToMain from '@/components/skip-to-main';
+import { AnnouncementBar } from '@/features/commercial/portal/announcement-bar';
 import { OnboardingProvider } from '@/features/onboarding';
 import { useSidebarData } from './sidebar';
 
@@ -22,6 +24,8 @@ export function AuthenticatedLayout({ children }: Props) {
   const sidebarData = useSidebarData();
   const location = useLocation();
   const recordModuleVisit = useSidebarPrefsStore((state) => state.recordModuleVisit);
+  // Site announcements come from the commercial module; without it the public site endpoint does not exist.
+  const { commercialEnabled } = useTenant();
 
   useEnsureSelectedProject();
 
@@ -54,6 +58,7 @@ export function AuthenticatedLayout({ children }: Props) {
             'has-[main.fixed-main]:group-data-[scroll-locked=1]/body:h-svh'
           )}
         >
+          {commercialEnabled && <AnnouncementBar />}
           <OnboardingProvider>{children ? children : <Outlet />}</OnboardingProvider>
         </div>
       </div>

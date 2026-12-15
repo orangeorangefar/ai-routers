@@ -431,7 +431,7 @@
       }
     },
     "announcements": {
-      "desc": "Notices shown at the top of the console; Markdown is supported, HTML is not.",
+      "desc": "Notices shown at the top of the portal and the console; Markdown is supported, HTML is not.",
       "create": "New announcement",
       "edit": "Edit announcement",
       "empty": "No announcements yet",
@@ -452,7 +452,7 @@
       "saved": "Announcement saved",
       "deleted": "Announcement deleted",
       "deleteTitle": "Delete this announcement?",
-      "deleteDesc": "It disappears from the console right away."
+      "deleteDesc": "It is taken down from the portal and the console."
     },
     "legal": {
       "desc": "The legal documents users see at sign-up and in the footer, one per language.",
