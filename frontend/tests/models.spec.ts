@@ -4,35 +4,18 @@ import { gotoAndEnsureAuth, waitForGraphQLOperation } from './auth.utils'
 test.describe('Admin Models Management', () => {
   test.beforeEach(async ({ page }) => {
     test.setTimeout(60000)
+    // On a fresh database the model settings tour (driver.js, allowClose: false) opens over the table
+    // whenever the onboarding info arrives, which under load can be well after the table renders.
+    // These tests are about the table, so report the tour as done.
+    await page.route('**/admin/graphql', async (route) => {
+      if (route.request().postDataJSON()?.operationName !== 'OnboardingInfo') return route.fallback()
+      const onboardingInfo = { onboarded: true, systemModelSetting: { onboarded: true }, autoDisableChannel: { onboarded: true } }
+      return route.fulfill({ json: { data: { onboardingInfo } } })
+    })
     await gotoAndEnsureAuth(page, '/models')
 
     const modelsTable = page.getByTestId('models-table')
     await modelsTable.waitFor({ state: 'visible', timeout: 20000 })
-
-    // Handle driver.js onboarding overlay (it has allowClose: false, so Escape won't work)
-    // The tour opens about half a second after the table renders, and only until one test completes it.
-    const driverOverlay = page.locator('#driver-popover-content')
-    const tourShown = await driverOverlay.waitFor({ state: 'visible', timeout: 3000 }).then(
-      () => true,
-      () => false
-    )
-    if (tourShown) {
-      // Click the highlighted settings button to dismiss the onboarding
-      const settingsButton = page.locator('[data-settings-button]')
-      if (await settingsButton.isVisible().catch(() => false)) {
-        await settingsButton.click()
-        await page.waitForTimeout(500)
-      }
-      // Wait for driver overlay to disappear
-      await expect(driverOverlay).not.toBeVisible({ timeout: 5000 }).catch(() => {})
-    }
-
-    // Close any dialog that may have opened (e.g., settings dialog from clicking the button)
-    const settingsDialog = page.getByRole('dialog').filter({ hasText: /Model Settings|模型设置/i })
-    if (await settingsDialog.isVisible().catch(() => false)) {
-      await page.keyboard.press('Escape')
-      await expect(settingsDialog).not.toBeVisible({ timeout: 5000 })
-    }
   })
 
   test('can create, edit, filter, toggle status, and delete a model', async ({ page }) => {
