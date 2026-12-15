@@ -397,7 +397,7 @@
       "generateTitle": "Generate redeem codes",
       "generate": "Generate",
       "generated": "Generated codes: {{count}}",
-      "hint": "Count 1–500; value 0.01–100000 USD; 0 days never expires.",
+      "hint": "Count 1–500; value 0.01–100000 USD; valid days 0–3650, where 0 never expires.",
       "copyBatch": "Copy batch ({{count}})",
       "batchCopied": "Codes copied: {{count}}",
       "code": "Code",
@@ -416,6 +416,12 @@
         "max_uses": "Uses per code",
         "expires_in_days": "Valid days",
         "batch_label": "Batch label"
+      },
+      "invalid": {
+        "count": "Enter a whole number from 1 to 500",
+        "value_usd": "Enter an amount from 0.01 to 100000",
+        "max_uses": "Enter a whole number of at least 1",
+        "expires_in_days": "Enter a whole number from 0 to 3650; 0 never expires"
       }
     },
     "announcements": {

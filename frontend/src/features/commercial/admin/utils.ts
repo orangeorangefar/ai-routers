@@ -372,6 +372,39 @@ export function fromLocalInput(value: string): string | null {
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 
+// ---- redeem codes ----
+
+export type RedeemForm = Record<'count' | 'prefix' | 'value_usd' | 'max_uses' | 'expires_in_days' | 'batch_label', string>;
+
+/** The body for POST /redeem-codes/batch within the server's bounds, or the first field that is wrong. */
+export function redeemPayload(form: RedeemForm):
+  | { payload: { count: number; prefix: string; value_usd: number; max_uses: number; expires_in_days: number; batch_label: string } }
+  | { invalid: keyof RedeemForm } {
+  const whole = (s: string, min: number, max: number) => {
+    const n = parseNumber(s);
+    return n !== null && Number.isInteger(n) && n >= min && n <= max ? n : null;
+  };
+  const count = whole(form.count, 1, 500);
+  if (count === null) return { invalid: 'count' };
+  const value = parseNumber(form.value_usd);
+  if (value === null || value < 0.01 || value > 100_000) return { invalid: 'value_usd' };
+  const maxUses = whole(form.max_uses, 1, 1_000_000);
+  if (maxUses === null) return { invalid: 'max_uses' };
+  // 0 never expires; the server caps the rest at 3650 days because MySQL TIMESTAMP ends in 2038.
+  const days = form.expires_in_days.trim() === '' ? 0 : whole(form.expires_in_days, 0, 3650);
+  if (days === null) return { invalid: 'expires_in_days' };
+  return {
+    payload: {
+      count,
+      prefix: form.prefix.trim() || 'RDM-',
+      value_usd: value,
+      max_uses: maxUses,
+      expires_in_days: days,
+      batch_label: form.batch_label.trim(),
+    },
+  };
+}
+
 // ---- CSV ----
 
 /** Splits CSV text into records, keeping quoted line breaks inside their record. */

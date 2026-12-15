@@ -14,6 +14,7 @@ import {
   isAdminTab,
   moderationStats,
   planPayload,
+  redeemPayload,
   refundNoReusable,
   refundableMicro,
   settingsErrorField,
@@ -163,6 +164,19 @@ test('parseCsv unquotes fields and drops the BOM', () => {
     ['t1', 'gpt, 4', 'x\ny'],
     ['t2', 'm', 'say "hi"'],
   ]);
+});
+
+test('redeemPayload keeps to the batch endpoint bounds', () => {
+  const form = { count: '10', prefix: ' ', value_usd: '5', max_uses: '1', expires_in_days: '', batch_label: ' promo ' };
+  assert.deepEqual(redeemPayload(form), {
+    payload: { count: 10, prefix: 'RDM-', value_usd: 5, max_uses: 1, expires_in_days: 0, batch_label: 'promo' },
+  });
+  assert.deepEqual(redeemPayload({ ...form, count: '501' }), { invalid: 'count' });
+  assert.deepEqual(redeemPayload({ ...form, value_usd: 'abc' }), { invalid: 'value_usd' });
+  assert.deepEqual(redeemPayload({ ...form, value_usd: '0.001' }), { invalid: 'value_usd' });
+  assert.deepEqual(redeemPayload({ ...form, max_uses: '1.5' }), { invalid: 'max_uses' });
+  assert.deepEqual(redeemPayload({ ...form, expires_in_days: '3651' }), { invalid: 'expires_in_days' });
+  assert.equal(redeemPayload({ ...form, expires_in_days: '3650' }).payload.expires_in_days, 3650);
 });
 
 test('datetime-local conversion round-trips', () => {

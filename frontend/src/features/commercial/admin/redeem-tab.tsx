@@ -20,10 +20,10 @@ import { formatUSD, type RedeemCode } from '../api';
 import { adminApi } from './admin-api';
 import { formatTime, useAdminErrors, useRefreshAdmin } from './hooks';
 import { CopyButton, FormField, PAGE_SIZE, Pager, QueryRows } from './shared';
-import { parseNumber } from './utils';
+import { redeemPayload, type RedeemForm } from './utils';
 
-const FIELDS = ['count', 'prefix', 'value_usd', 'max_uses', 'expires_in_days', 'batch_label'] as const;
-type Field = (typeof FIELDS)[number];
+type Field = keyof RedeemForm;
+const FIELDS: Field[] = ['count', 'prefix', 'value_usd', 'max_uses', 'expires_in_days', 'batch_label'];
 const NUMERIC: Field[] = ['count', 'value_usd', 'max_uses', 'expires_in_days'];
 
 export function RedeemTab() {
@@ -31,7 +31,7 @@ export function RedeemTab() {
   const { toastError } = useAdminErrors();
   const refresh = useRefreshAdmin();
   const [page, setPage] = useState(0);
-  const [form, setForm] = useState<Record<Field, string>>({
+  const [form, setForm] = useState<RedeemForm>({
     count: '10',
     prefix: 'RDM-',
     value_usd: '5',
@@ -41,6 +41,9 @@ export function RedeemTab() {
   });
   const [lastBatch, setLastBatch] = useState<string[]>([]);
   const [toDelete, setToDelete] = useState<RedeemCode | null>(null);
+  const [showInvalid, setShowInvalid] = useState(false);
+  const checked = redeemPayload(form);
+  const invalid = showInvalid && 'invalid' in checked ? checked.invalid : null;
 
   const codes = useQuery({
     queryKey: ['commercial-admin', 'redeem-codes', page],
@@ -50,15 +53,7 @@ export function RedeemTab() {
   const items = codes.data?.items ?? [];
 
   const generate = useMutation({
-    mutationFn: () =>
-      adminApi.batchCreateRedeemCodes({
-        count: parseInt(form.count, 10) || 1,
-        prefix: form.prefix.trim() || 'RDM-',
-        value_usd: parseNumber(form.value_usd) ?? 1,
-        max_uses: parseInt(form.max_uses, 10) || 1,
-        expires_in_days: parseInt(form.expires_in_days, 10) || 0,
-        batch_label: form.batch_label.trim(),
-      }),
+    mutationFn: adminApi.batchCreateRedeemCodes,
     onSuccess: (res) => {
       setLastBatch(res.items.map((c) => c.code));
       toast.success(t('commercialAdmin.redeem.generated', { count: res.items.length }));
@@ -87,18 +82,33 @@ export function RedeemTab() {
         </CardHeader>
         <CardContent className='grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6'>
           {FIELDS.map((key) => (
-            <FormField key={key} id={`redeem-${key}`} label={t(`commercialAdmin.redeem.fields.${key}`)}>
+            <FormField
+              key={key}
+              id={`redeem-${key}`}
+              label={t(`commercialAdmin.redeem.fields.${key}`)}
+              error={invalid === key ? t(`commercialAdmin.redeem.invalid.${key}`) : undefined}
+            >
               <Input
                 id={`redeem-${key}`}
                 inputMode={NUMERIC.includes(key) ? 'decimal' : undefined}
                 value={form[key]}
+                aria-invalid={invalid === key}
                 onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
               />
             </FormField>
           ))}
           <p className='text-muted-foreground col-span-2 text-xs sm:col-span-3 lg:col-span-6'>{t('commercialAdmin.redeem.hint')}</p>
           <div className='col-span-2 flex flex-wrap items-center gap-2 sm:col-span-3 lg:col-span-6'>
-            <Button disabled={generate.isPending} onClick={() => generate.mutate()}>
+            <Button
+              disabled={generate.isPending}
+              onClick={() => {
+                if ('payload' in checked) generate.mutate(checked.payload);
+                else {
+                  setShowInvalid(true);
+                  document.getElementById(`redeem-${checked.invalid}`)?.focus();
+                }
+              }}
+            >
               {generate.isPending ? t('commercialAdmin.common.processing') : t('commercialAdmin.redeem.generate')}
             </Button>
             {lastBatch.length > 0 && (
