@@ -302,7 +302,8 @@ export interface ModerationHit {
   created_at: string;
   user_id: number;
   user_email?: string;
-  request_id: number;
+  /** The AH-Request-Id response header of the blocked or logged request. */
+  request_id: string;
   rule: string;
   action: string;
 }
