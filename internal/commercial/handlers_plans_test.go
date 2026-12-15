@@ -1,6 +1,8 @@
-// 职责: 测试套餐保存校验：没有日额度和周期额度、价格非正、周期天数越界、slug 过长或重复的套餐都不能创建或更新。
+// 职责: 测试套餐保存校验：没有日额度和周期额度、价格非正、周期天数越界、slug 过长或重复的套餐都不能创建或更新；
+//   停用或删除的套餐无论用钱包买还是下单付款，都回 404 plan_unavailable。
 // 关联文件:
 //   internal/commercial/handlers_plans.go
+//   internal/commercial/handlers_orders.go
 //   internal/commercial/store_plans.go
 
 package commercial
@@ -67,4 +69,27 @@ func TestAdminPlans_RejectPlansThatMeterNothingOrBreakLimits(t *testing.T) {
 	require.Equal(t, http.StatusConflict, w.Code, "slugs are trimmed before the uniqueness check")
 	w = serveJSON(router, http.MethodPut, "/admin/commercial/manage/plans/999", `{"slug":"z","price_micro":1,"duration_days":30,"daily_quota_micro":1}`)
 	require.Equal(t, http.StatusNotFound, w.Code)
+}
+
+func TestPlanPurchase_DisabledOrDeletedPlanIsGoneEitherWay(t *testing.T) {
+	ctx := t.Context()
+	store := newTestStore(t)
+	cfg := DefaultConfig()
+	cfg.EnableSandboxPayment = true
+	svc := NewService(cfg, store, NewMemoryReservationStore(), nil, nil, nil, nil, "")
+	updateSettings(t, svc, func(rs *RuntimeSettings) { rs.Payment.SandboxEnabled = true })
+	router := userRouter(svc, 30)
+	fund(t, store, 30, 5_000_000)
+	p, err := store.CreatePlan(ctx, Plan{Slug: "off", PriceMicro: 1_000_000, DurationDays: 30, DailyQuotaMicro: 1_000_000})
+	require.NoError(t, err)
+
+	for _, id := range []int64{p.ID, p.ID + 100} { // disabled, then never existed
+		w := serveJSON(router, http.MethodPost, fmt.Sprintf("/admin/commercial/plans/%d/subscribe", id), "")
+		require.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
+		require.Contains(t, w.Body.String(), `"code":"plan_unavailable"`)
+		w = serveJSON(router, http.MethodPost, "/admin/commercial/orders", fmt.Sprintf(`{"order_type":"plan","plan_id":%d,"provider":"sandbox"}`, id))
+		require.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
+		require.Contains(t, w.Body.String(), `"code":"plan_unavailable"`)
+	}
+	require.EqualValues(t, 5_000_000, walletBalance(t, store, 30))
 }

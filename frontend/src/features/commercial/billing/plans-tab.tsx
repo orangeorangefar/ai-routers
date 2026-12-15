@@ -8,6 +8,7 @@
 // 注意事项:
 //   持有其他有效套餐时后端拒绝购买（409 plan_switch_blocked），不会替换旧套餐；文案要说清当前套餐与到期时间。
 //   套餐按 period_days 天计，不是自然月。钱包余额不足时后端回 402 且没有 code。
+//   套餐被停用或删除后，钱包购买和下单付款都回 404 plan_unavailable：提示套餐已下架并刷新列表。
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';

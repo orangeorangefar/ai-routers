@@ -94,6 +94,11 @@ func (h *Handlers) CreateOrder(c *gin.Context) {
 		})
 		return
 	}
+	if errors.Is(err, ErrPlanUnavailable) {
+		// Same answer as buying the plan from the wallet, so the page knows to reload the plan list.
+		c.JSON(http.StatusNotFound, gin.H{"error": err.Error(), "code": "plan_unavailable"})
+		return
+	}
 	if err != nil {
 		status := http.StatusBadRequest
 		if errors.Is(err, ErrProviderDisabled) {

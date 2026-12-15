@@ -144,7 +144,7 @@ func (h *Handlers) SubscribePlanFromWallet(c *gin.Context) {
 			return
 		}
 		if errors.Is(err, ErrNotFound) || errors.Is(err, ErrPlanUnavailable) {
-			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+			c.JSON(http.StatusNotFound, gin.H{"error": err.Error(), "code": "plan_unavailable"})
 			return
 		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
