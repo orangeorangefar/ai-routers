@@ -1074,6 +1074,37 @@ test.describe('Admin Channels Management', () => {
       await expect(promptPrice).toHaveValue('0.0000')
     })
 
+    test('keeps unsaved input when a newer channel snapshot arrives while the dialog is open', async ({ page }) => {
+      const name = await createPriceChannel(page)
+      const row = await showChannel(page, name)
+      const dialog = await openModelPriceDialog(page, row)
+      const rate = dialog.getByTestId('price-exchange-rate')
+      await expect(rate).toHaveValue('7.14')
+      await page.keyboard.press('Escape')
+      await expect(dialog).toBeHidden()
+
+      // Reopening shows the cached snapshot and refetches it. Hold the refetch and return a newer snapshot.
+      let releaseDetails!: () => void
+      const details = new Promise<void>(resolve => {
+        releaseDetails = resolve
+      })
+      await page.route('**/admin/graphql', async route => {
+        const request = route.request()
+        if (!isGraphQLOperation(request, 'QueryChannels') || !request.postDataJSON()?.variables?.input?.where?.id) return route.fallback()
+        const response = await route.fetch()
+        const body = await response.json()
+        body.data.queryChannels.edges[0].node.name = `${name}-fresh`
+        await details
+        await route.fulfill({ response, json: body })
+      })
+
+      await openModelPriceDialog(page, row)
+      await rate.fill('6.5')
+      releaseDetails()
+      await expect(dialog.getByText(`${name}-fresh`)).toBeVisible()
+      await expect(rate).toHaveValue('6.5')
+    })
+
     test('does not switch a card to a catalog model while the exchange rate is unknown', async ({ page }) => {
       const channel = await createPriceChannel(page)
       await page.route('**/admin/graphql', async route => {

@@ -1,6 +1,7 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useChannels } from '../context/channels-context';
 import { useChannelDetails } from '../data/channels';
+import { Channel } from '../data/schema';
 import { ChannelsActionDialog } from './channels-action-dialog';
 import { ChannelsAPIKeyManagementDialog } from './channels-api-key-management-dialog';
 import { ChannelsArchiveDialog } from './channels-archive-dialog';
@@ -37,6 +38,13 @@ export function ChannelsDialogs() {
   const detailsQuery = useChannelDetails(partialCurrentRow?.id, {
     enabled: Boolean(partialCurrentRow && open),
   });
+  // A refetch replaces the snapshot before the effect below copies it into the context. Until then the
+  // context holds the previous snapshot, which is just as complete; hiding the dialogs for that render
+  // would remount them and drop unsaved edits.
+  const [snapshots, setSnapshots] = useState<{ latest?: Channel; previous?: Channel }>({ latest: detailsQuery.data });
+  if (snapshots.latest !== detailsQuery.data) {
+    setSnapshots({ latest: detailsQuery.data, previous: snapshots.latest });
+  }
 
   useEffect(() => {
     if (detailsQuery.data && partialCurrentRow?.id === detailsQuery.data.id && partialCurrentRow !== detailsQuery.data) {
@@ -55,7 +63,8 @@ export function ChannelsDialogs() {
   // Delay row-scoped dialogs until the full snapshot has been loaded so hiding
   // a column never removes data from edit/configuration dialogs.
   const currentRow =
-    partialCurrentRow && (!open || detailsQuery.isError || detailsQuery.data === partialCurrentRow)
+    partialCurrentRow &&
+    (!open || detailsQuery.isError || detailsQuery.data === partialCurrentRow || snapshots.previous === partialCurrentRow)
       ? (detailsQuery.data ?? partialCurrentRow)
       : null;
   return (
