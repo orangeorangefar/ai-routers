@@ -14,7 +14,7 @@
 4. 多副本滚动升级：先设 `commercial.encrypt_channel_credentials: false`，所有副本升级完之前不要在后台保存设置（DEPLOYMENT.md 第 8 节）。
 5. 上线前为所有对外模型定价，并为开放的按次端点配置按次价格，否则请求返回 403 `model_not_priced`（DEPLOYMENT.md 第 11 节）。
 6. 系统货币必须是 USD 或 CNY，否则计费请求全部返回 503。
-7. 新增的两步验证、注册邮箱验证码和 Turnstile 目前只有接口，控制台登录页和注册页还没有接入：前端支持之前不要开启，否则网页登录或注册会失败（[COMMERCIAL_GUIDE.md](COMMERCIAL_GUIDE.md) 第五、八节）。
+7. 两步验证、注册邮箱验证码和 Turnstile 已接入控制台：登录页会要求两步验证的验证码或恢复码，「账户与安全」页可以开通两步验证，注册页会先获取邮箱验证码再提交，注册和「忘记密码」页显示 Turnstile。登录接口目前不校验 Turnstile（[COMMERCIAL_GUIDE.md](COMMERCIAL_GUIDE.md) 第五、八节）。
 
 ### 2. 默认值变化
 
@@ -103,7 +103,7 @@ These notes list the default changes, breaking changes and deployment changes of
 4. Rolling upgrades of several replicas: set `commercial.encrypt_channel_credentials: false` first, and do not save settings in the console until every replica is upgraded (section 8 of DEPLOYMENT.md).
 5. Before going live, price every public model and give the per-call endpoints you offer per-call prices, or requests get 403 `model_not_priced` (section 11 of DEPLOYMENT.md).
 6. The system currency must be USD or CNY, or every metered request gets 503.
-7. The new two-factor authentication, sign-up email codes and Turnstile have endpoints only; the console sign-in and sign-up pages do not support them yet. Leave them off until the frontend does, or web sign-in or sign-up fails (sections 5 and 8 of [COMMERCIAL_GUIDE.md](COMMERCIAL_GUIDE.md)).
+7. Two-factor authentication, sign-up email codes and Turnstile are in the console: the sign-in page asks for the two-factor code or a recovery code, the Account & security page turns two-factor on, the sign-up page requests the email code before signing up, and the sign-up and "forgot password" pages show Turnstile. The sign-in endpoint does not check Turnstile yet (sections 5 and 8 of [COMMERCIAL_GUIDE.md](COMMERCIAL_GUIDE.md)).
 
 ### 2. Default changes
 

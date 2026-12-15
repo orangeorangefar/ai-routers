@@ -25,12 +25,12 @@ The Owner endpoints named here live under `/admin/commercial/manage` and need a 
    - 回调验签并核对金额、币种和渠道，同一笔付款只入账一次；回调丢失时后台主动查单补入账。
    - 全额、部分和线下登记的退款，退款结果通知与查询，Stripe 争议告警。
 4. **增长**
-   - 自助注册自动创建用户、个人项目、钱包和邀请码，注册赠金默认 0。注册模式分开放、仅邀请和关闭，可要求邮箱验证码和 Cloudflare Turnstile（注册页还没有接入这两项，见第八节）。
+   - 自助注册自动创建用户、个人项目、钱包和邀请码，注册赠金默认 0。注册模式分开放、仅邀请和关闭，可要求邮箱验证码和 Cloudflare Turnstile（见第八节）。
    - 兑换码批量生成；邀请返佣默认只返被邀请人的第一笔已付订单。
 5. **账户与合规**
    - TOTP 两步验证、会话吊销、找回密码、个人数据导出与注销。
    - Owner 通过接口编辑、按版本保存的服务条款、隐私政策、退款政策和可接受使用政策（中英文），站内公告，ICP 与公安备案信息，关键词审核。
-   - 以上账户与合规功能，以及退款、按次价格、每日消费上限和 SMTP 设置，目前只提供 HTTP 接口：控制台没有对应页面，登录、注册和「忘记密码」页面也还没有接入两步验证、邮箱验证码和 Turnstile。用法见第五至八节。
+   - 以上账户与合规功能，以及退款、按次价格、每日消费上限和 SMTP 设置，都可以在控制台操作（用户在「账户与安全」页，Owner 在运营后台），也可以直接调用 HTTP 接口。登录页支持两步验证，注册页支持邮箱验证码，注册和「忘记密码」页支持 Turnstile；登录接口目前不校验 Turnstile。用法见第五至八节。
 
 English:
 
@@ -47,12 +47,12 @@ English:
    - Callbacks are verified and checked against the order's amount, currency and provider, and a payment is credited once; when a callback is lost, the gateway queries the provider and credits the order.
    - Full, partial and offline-recorded refunds, refund notifications and queries, and alerts for Stripe disputes.
 4. **Growth**
-   - Self sign-up creates the user, a personal project, a wallet and an invite code; the sign-up credit is 0 by default. Registration can be open, invite-only or closed, and can require an email code and Cloudflare Turnstile (the sign-up page does not support either yet; see section 8).
+   - Self sign-up creates the user, a personal project, a wallet and an invite code; the sign-up credit is 0 by default. Registration can be open, invite-only or closed, and can require an email code and Cloudflare Turnstile (see section 8).
    - Redeem codes in batches; invite rebates are paid only for the invitee's first paid order by default.
 5. **Accounts and compliance**
    - TOTP two-factor authentication, session revocation, password reset, personal data export and account deletion.
    - Terms of service, privacy policy, refund policy and acceptable use policy in Chinese and English, edited by the Owner through the API and kept by version; site announcements; ICP and public security filing details; keyword moderation.
-   - These account and compliance features, and refunds, per-call prices, daily spend caps and SMTP settings, have HTTP endpoints only for now: the console has no pages for them, and the sign-in, sign-up and "forgot password" pages do not support two-factor codes, email codes or Turnstile yet. See sections 5 to 8.
+   - These account and compliance features, and refunds, per-call prices, daily spend caps and SMTP settings, can be managed in the console (users on the Account & security page, the Owner in the operations console) or through the HTTP endpoints. The sign-in page supports two-factor codes, the sign-up page email codes, and the sign-up and "forgot password" pages Turnstile; the sign-in endpoint does not check Turnstile yet. See sections 5 to 8.
 
 ---
 
@@ -301,7 +301,7 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 - 发信要先配置 SMTP：`smtp_host`、`smtp_port`、`smtp_username`、`smtp_password`、`smtp_from`、`smtp_tls_mode`（`starttls`、`tls` 或 `none`），只支持 AUTH PLAIN；用 `POST /admin/commercial/manage/smtp/test` 测试。
 - 打开 `email_verification_required` 后，注册前要先用 `POST /commercial/public/email-code`（`purpose` 为 `register`）获取验证码。
 - 找回密码：用 `purpose` 为 `reset_password` 获取验证码，再调用 `POST /commercial/auth/reset-password`；成功后该用户所有会话失效。没有配置 SMTP 时，申请验证码和找回密码都返回 503 `email_not_configured`。
-- 注册页目前不提交验证码，控制台的「忘记密码」页也不会发出请求：打开 `email_verification_required` 后网页注册会返回 400，找回密码只能通过接口完成。
+- 控制台的注册页会先获取验证码再提交注册，「忘记密码」页用上面两个接口找回密码。
 - 验证码 10 分钟有效，最多试 5 次；同一邮箱 60 秒 1 次、每小时 5 次，同一 IP 每小时 20 次。接口对存在和不存在的邮箱回答相同；已注册的邮箱申请注册验证码时会收到「你已有账号」提醒。
 
 ### 人机验证
@@ -348,7 +348,7 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 - Email needs SMTP: `smtp_host`, `smtp_port`, `smtp_username`, `smtp_password`, `smtp_from` and `smtp_tls_mode` (`starttls`, `tls` or `none`); only AUTH PLAIN is supported. Test it with `POST /admin/commercial/manage/smtp/test`.
 - With `email_verification_required` on, sign-up first needs a code from `POST /commercial/public/email-code` (`purpose` `register`).
 - Password reset: request a code with `purpose` `reset_password`, then call `POST /commercial/auth/reset-password`; on success every session of that user ends. Without SMTP, both the code request and the reset answer 503 `email_not_configured`.
-- The sign-up page does not send a code yet, and the console's "forgot password" page sends no request: with `email_verification_required` on, web sign-up answers 400, and passwords can be reset through the endpoints only.
+- The console's sign-up page requests the code before signing up, and its "forgot password" page resets passwords through the two endpoints above.
 - Codes are valid for 10 minutes and allow 5 attempts; an address can request one every 60 seconds and 5 per hour, an IP 20 per hour. The endpoint answers the same for known and unknown addresses; a registered address that asks for a sign-up code gets an "you already have an account" email instead.
 
 ### Bot protection
