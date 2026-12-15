@@ -10,13 +10,13 @@
 // 注意事项:
 //   整条流程是一个用例里的多个步骤：后面的步骤依赖前面注册的租户、钱包余额和两步验证密钥。
 //   开启两步验证后用密码登录 API 也要验证码，所以 API Key 在开启之前创建。
-import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import {
   API_URL,
   commercialEnabled,
+  createAPIKey,
   createPlan,
   enableSandboxPaymentAndSignUp,
-  gql,
   mockCallChargeMicro,
   nextTotp,
   seedPricedModel,
@@ -36,20 +36,6 @@ async function tenantToken(page: Page) {
   return token!
 }
 
-async function createTenantAPIKey(request: APIRequestContext, token: string, suffix: string) {
-  const { myProjects } = await gql<{ myProjects: { id: string }[] }>(request, token, '{ myProjects { id } }')
-  expect(myProjects, 'sign-up provisions a personal project').toHaveLength(1)
-  const projectID = myProjects[0].id
-  const { createAPIKey } = await gql<{ createAPIKey: { key: string } }>(
-    request,
-    token,
-    'mutation($input: CreateAPIKeyInput!) { createAPIKey(input: $input) { key } }',
-    { input: { name: `pw-key-${suffix}`, projectID } },
-    projectID
-  )
-  return createAPIKey.key
-}
-
 test.describe('Commercial tenant journey', () => {
   test.skip(!commercialEnabled, 'The commercial module is off (AXONHUB_COMMERCIAL_ENABLED=false).')
 
@@ -65,7 +51,7 @@ test.describe('Commercial tenant journey', () => {
     const owner = await signInByApi(request)
     await enableSandboxPaymentAndSignUp(request, owner)
     mock = await startMockUpstream()
-    modelId = await seedPricedModel(request, owner, mock.baseURL, suffix)
+    modelId = (await seedPricedModel(request, owner, mock.baseURL, suffix)).modelId
     chargeMicro = mockCallChargeMicro(await waitForPublicPrice(request, modelId))
     plan = await createPlan(request, owner, suffix)
   })
@@ -95,7 +81,7 @@ test.describe('Commercial tenant journey', () => {
       await page.getByTestId('sign-up-submit').click()
       await expect(page).toHaveURL(/\/billing/)
       await expect(page.getByTestId('wallet-available')).toHaveText('$0.0000')
-      apiKey = await createTenantAPIKey(request, await tenantToken(page), suffix)
+      apiKey = await createAPIKey(request, await tenantToken(page), `pw-key-${suffix}`)
     })
 
     await test.step('tops up $10 through the sandbox gateway', async () => {

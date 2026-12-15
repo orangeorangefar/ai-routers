@@ -1,4 +1,4 @@
-// 职责: 商业 E2E 用例的公共工具：商业模块开关、直连后端的 REST 与 GraphQL 调用、Owner 用 API 准备渠道/模型/价格/套餐、启动 mock 上游、RFC 6238 TOTP。
+// 职责: E2E 用例用 API 准备数据的公共工具：商业模块开关、直连后端的 REST 与 GraphQL 调用、准备渠道/模型/价格/套餐/API Key、启动 mock 上游、RFC 6238 TOTP。
 // 关联文件:
 //   scripts/smoke/mock_upstream.py
 //   scripts/e2e/e2e-test.sh
@@ -12,6 +12,7 @@
 //   mock 上游用 --port 0 由系统分配本机端口，用完必须调用 stop()。
 //   服务端不接受已经用过的 TOTP 时间步，所以 nextTotp 记住每个密钥最后用过的时间步。
 //   后端缓存系统币种和路由价格 30 秒，新建模型后先轮询公开价格表，等它出现再打开页面。
+//   SQLite 共享缓存模式下并发写事务会直接报 database table is locked 而不是等待；多个 worker 同时准备数据会撞上，gql 对这个错误重试几次。
 import { spawn } from 'node:child_process'
 import { createHmac } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
@@ -49,13 +50,20 @@ export async function gql<T = any>(
   variables: Record<string, unknown> = {},
   projectId?: string
 ): Promise<T> {
-  const res = await request.post(`${API_URL}/admin/graphql`, {
-    headers: { Authorization: `Bearer ${token}`, ...(projectId ? { 'X-Project-ID': projectId } : {}) },
-    data: { query, variables },
-  })
-  const json = await res.json()
-  expect(json.errors, JSON.stringify(json.errors)).toBeUndefined()
-  return json.data as T
+  for (let attempt = 1; ; attempt++) {
+    const res = await request.post(`${API_URL}/admin/graphql`, {
+      headers: { Authorization: `Bearer ${token}`, ...(projectId ? { 'X-Project-ID': projectId } : {}) },
+      data: { query, variables },
+    })
+    const json = await res.json()
+    // The failed transaction rolled back, so running the same mutation again is safe.
+    if (attempt < 5 && JSON.stringify(json.errors ?? '').includes('database table is locked')) {
+      await new Promise((resolve) => setTimeout(resolve, 200 * attempt))
+      continue
+    }
+    expect(json.errors, JSON.stringify(json.errors)).toBeUndefined()
+    return json.data as T
+  }
 }
 
 export async function signInByApi(request: APIRequestContext, email = OWNER_EMAIL, password = OWNER_PASSWORD): Promise<string> {
@@ -82,12 +90,18 @@ export const MOCK_PROMPT_TOKENS = 1000
 export const MOCK_COMPLETION_TOKENS = 500
 
 // A channel to the mock upstream and an enabled model routed to it, priced at 1 / 4 per 1M tokens in the system currency.
-export async function seedPricedModel(request: APIRequestContext, ownerToken: string, upstreamBaseURL: string, suffix: string): Promise<string> {
+export async function seedPricedModel(
+  request: APIRequestContext,
+  ownerToken: string,
+  upstreamBaseURL: string,
+  suffix: string
+): Promise<{ modelId: string; channelName: string }> {
   const modelId = `pw-chat-${suffix}`
+  const channelName = `pw-mock-${suffix}`
   const { createChannel } = await gql(request, ownerToken, 'mutation($input: CreateChannelInput!) { createChannel(input: $input) { id } }', {
     input: {
       type: 'openai',
-      name: `pw-commercial-${suffix}`,
+      name: channelName,
       baseURL: upstreamBaseURL,
       credentials: { apiKey: 'sk-e2e-placeholder' },
       supportedModels: [modelId],
@@ -128,7 +142,22 @@ export async function seedPricedModel(request: APIRequestContext, ownerToken: st
       ],
     }
   )
-  return modelId
+  return { modelId, channelName }
+}
+
+// An API key in the user's first project (the personal project for a self-registered tenant, Default for the owner).
+export async function createAPIKey(request: APIRequestContext, token: string, name: string): Promise<string> {
+  const { myProjects } = await gql<{ myProjects: { id: string }[] }>(request, token, '{ myProjects { id } }')
+  const projectID = myProjects[0]?.id
+  if (!projectID) throw new Error('the user has no project to create an API key in')
+  const { createAPIKey } = await gql<{ createAPIKey: { key: string } }>(
+    request,
+    token,
+    'mutation($input: CreateAPIKeyInput!) { createAPIKey(input: $input) { key } }',
+    { input: { name, projectID } },
+    projectID
+  )
+  return createAPIKey.key
 }
 
 export interface PublicModelPrice {
