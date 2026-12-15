@@ -57,7 +57,10 @@ export const KNOWN_ERROR_CODES = [
   'model_not_priced',
   'account_disabled',
   'content_blocked',
-  'billing_unavailable',
+  'invalid_request_body',
+  // 503 with type billing_unavailable: the code is what tells the two apart
+  'service_unavailable',
+  'billing_currency_unsupported',
 ] as const;
 
 export type KnownErrorCode = (typeof KNOWN_ERROR_CODES)[number];

@@ -432,7 +432,9 @@
         "model_not_priced": "模型暂未定价：该模型还没有售价，暂时不能调用，请换用已定价的模型。",
         "account_disabled": "账户已停用，请联系客服。",
         "content_blocked": "内容被拦截：请求内容触发了内容安全策略。",
-        "billing_unavailable": "计费服务暂时不可用，请稍后重试。"
+        "invalid_request_body": "请求体读取失败，上传可能中断了，请重新发送请求。",
+        "service_unavailable": "计费服务暂时不可用，请稍后重试。",
+        "billing_currency_unsupported": "站点的币种设置无法计费，计费已暂停，请联系运营方。"
       }
     },
     "billing": {

@@ -432,7 +432,9 @@
         "model_not_priced": "Model not priced: this model has no price yet and can't be called. Use a priced model.",
         "account_disabled": "Account disabled. Please contact support.",
         "content_blocked": "Content blocked: the request triggered the content policy.",
-        "billing_unavailable": "Billing is temporarily unavailable. Try again later."
+        "invalid_request_body": "The request body could not be read; the upload may have been cut off. Send the request again.",
+        "service_unavailable": "Billing is temporarily unavailable. Try again shortly.",
+        "billing_currency_unsupported": "Billing is paused because the site's currency setting can't be billed. Contact the site operator."
       }
     },
     "billing": {

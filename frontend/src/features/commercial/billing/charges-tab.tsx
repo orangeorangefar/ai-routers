@@ -31,7 +31,9 @@ const GATEWAY_ERRORS = [
   [403, 'model_not_priced'],
   [403, 'account_disabled'],
   [400, 'content_blocked'],
-  [503, 'billing_unavailable'],
+  [400, 'invalid_request_body'],
+  [503, 'service_unavailable'],
+  [503, 'billing_currency_unsupported'],
 ] as const;
 
 export function ChargesTab() {

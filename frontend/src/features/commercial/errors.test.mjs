@@ -1,6 +1,8 @@
-// 职责: 验证错误码解析（两种响应体）、Retry-After 文案与每个已知错误码都有中英文文案。
+// 职责: 验证错误码解析（两种响应体）、Retry-After 文案、每个已知错误码都有中英文文案，以及扣费页的网关错误码表与后端一致。
 // 关联文件:
 //   frontend/src/features/commercial/errors.ts
+//   frontend/src/features/commercial/billing/charges-tab.tsx
+//   internal/commercial/billing.go
 //   frontend/src/locales/en/commercial.json
 //   frontend/src/locales/zh-CN/commercial.json
 import assert from 'node:assert/strict';
@@ -50,4 +52,16 @@ test('a 429 says how long to wait', () => {
   assert.equal(errorMessage(en, apiError(429, { code: 'rate_limited' }, 125)), 'Too many attempts. Try again in 3 min.');
   assert.equal(formatWait(en, 3601), '2 h');
   assert.equal(formatWait(en, 0.2), '1s');
+});
+
+test('the gateway error table on the charges tab lists the codes the billing middleware sends', () => {
+  const backend = ['billing.go', 'moderation.go']
+    .map((f) => readFileSync(new URL(`../../../../internal/commercial/${f}`, import.meta.url), 'utf8'))
+    .join('\n');
+  const sent = new Set([...backend.matchAll(/abortBilling\(c, http\.Status\w+, "\w+", "(\w+)"/g)].map((m) => m[1]));
+  for (const m of backend.matchAll(/"code":\s+"(\w+)"/g)) sent.add(m[1]);
+  const table = readFileSync(new URL('./billing/charges-tab.tsx', import.meta.url), 'utf8');
+  const listed = [...table.matchAll(/\[\d{3}, '(\w+)'\]/g)].map((m) => m[1]);
+  assert.deepEqual([...listed].sort(), [...sent].sort());
+  for (const code of listed) assert.ok(KNOWN_ERROR_CODES.includes(code), `${code} has no copy`);
 });
