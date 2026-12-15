@@ -6,13 +6,17 @@
 //   frontend/src/features/auth/data/auth.ts
 //   frontend/src/locales/en/commercialAdmin.json
 //   frontend/src/locales/zh-CN/commercialAdmin.json
+// 注意事项:
+//   调账带 adjust_no：结果未知（断网、超时、5xx）后用同一金额重试只记一次账；改了金额就换新号，当作新的一笔。
 import { useState } from 'react';
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { Download, LogOut, Search } from 'lucide-react';
+import { nanoid } from 'nanoid';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { useDebounce } from '@/hooks/use-debounce';
 import { ConfirmDialog } from '@/components/confirm-dialog';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -25,7 +29,10 @@ import { adminApi } from './admin-api';
 import { useAdminErrors, useRefreshAdmin } from './hooks';
 import { FormField, PAGE_SIZE, Pager, QueryRows } from './shared';
 import { UserDialog } from './user-dialog';
-import { parseNumber } from './utils';
+import { errorInfo, parseNumber } from './utils';
+
+// nanoid, not crypto.randomUUID: the console also runs over plain HTTP on a LAN.
+const newAdjustNo = () => `adj-${nanoid(20)}`;
 
 export function WalletsTab() {
   const { t } = useTranslation();
@@ -176,17 +183,25 @@ function AdjustDialog({ wallet, onClose }: { wallet: CommercialWallet; onClose: 
   const refresh = useRefreshAdmin();
   const [delta, setDelta] = useState('');
   const [note, setNote] = useState('');
+  const [adjustNo, setAdjustNo] = useState(newAdjustNo);
+  // The last attempt got no answer: it may have been applied, and retrying the same amount will not apply it twice.
+  const [unanswered, setUnanswered] = useState(false);
   const value = parseNumber(delta);
   const valid = value !== null && value !== 0 && Math.abs(value) <= 1_000_000;
 
   const adjust = useMutation({
-    mutationFn: () => adminApi.adjustWallet(wallet.user_id, value ?? 0, note.trim()),
+    mutationFn: () => adminApi.adjustWallet(wallet.user_id, value ?? 0, note.trim(), adjustNo),
     onSuccess: () => {
       toast.success(t('commercialAdmin.wallets.adjusted'));
       refresh();
       onClose();
     },
-    onError: (e) => toastError(e, t('commercialAdmin.wallets.adjust')),
+    onError: (e) => {
+      const { status } = errorInfo(e);
+      setUnanswered(status === 0 || status >= 500);
+      if (status === 0 || status >= 500) refresh();
+      toastError(e, t('commercialAdmin.wallets.adjust'));
+    },
   });
 
   return (
@@ -202,11 +217,29 @@ function AdjustDialog({ wallet, onClose }: { wallet: CommercialWallet; onClose: 
             hint={t('commercialAdmin.wallets.deltaHint', { balance: formatUSD(wallet.balance_micro, 4) })}
             error={delta && !valid ? t('commercialAdmin.wallets.deltaInvalid') : undefined}
           >
-            <Input id='adjust-delta' inputMode='decimal' value={delta} aria-invalid={Boolean(delta) && !valid} onChange={(e) => setDelta(e.target.value)} />
+            <Input
+              id='adjust-delta'
+              inputMode='decimal'
+              value={delta}
+              aria-invalid={Boolean(delta) && !valid}
+              onChange={(e) => {
+                setDelta(e.target.value);
+                // A different amount is a new adjustment, not a retry of the one that got no answer.
+                if (parseNumber(e.target.value) !== value) {
+                  setAdjustNo(newAdjustNo());
+                  setUnanswered(false);
+                }
+              }}
+            />
           </FormField>
           <FormField id='adjust-note' label={t('commercialAdmin.common.note')}>
             <Input id='adjust-note' value={note} onChange={(e) => setNote(e.target.value)} />
           </FormField>
+          {unanswered && (
+            <Alert>
+              <AlertDescription>{t('commercialAdmin.wallets.adjustUnanswered')}</AlertDescription>
+            </Alert>
+          )}
         </div>
         <DialogFooter>
           <Button variant='outline' onClick={onClose}>

@@ -258,6 +258,7 @@
       "deltaHint": "Positive adds, negative deducts; balance now {{balance}}",
       "deltaInvalid": "Enter a non-zero amount within ±1,000,000",
       "adjusted": "Balance adjusted",
+      "adjustUnanswered": "The server did not answer, so this adjustment may already have been applied: check the balance in the list. Confirming again with the same amount applies it at most once.",
       "revokeAll": "Sign everyone out",
       "revokeAllTitle": "Make every user sign in again?",
       "revokeAllDesc": "Every login session, yours included, ends now and must sign in again; other server replicas follow within 30 seconds. API key calls are not affected."

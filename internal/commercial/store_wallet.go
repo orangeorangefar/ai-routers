@@ -22,6 +22,8 @@ import (
 
 var (
 	ErrInsufficientBalance = errors.New("insufficient wallet balance")
+	// ErrAdjustConflict: the adjustment number was already used for a different amount.
+	ErrAdjustConflict = errors.New("adjustment number already used for a different amount")
 )
 
 // EnsureWallet returns an existing wallet for userID or atomically creates one with optional welcome credit & inviter.
@@ -199,24 +201,59 @@ func (s *Store) ListWalletsFiltered(ctx context.Context, query string, matchedUs
 
 // AdjustWallet atomically applies deltaMicro (positive credit or negative debit) and appends an immutable ledger entry.
 func (s *Store) AdjustWallet(ctx context.Context, userID int, deltaMicro int64, entryType, refID, note string, isTopup, isBonus bool) (*Wallet, error) {
+	w, _, err := s.adjustWallet(ctx, userID, deltaMicro, entryType, refID, note, isTopup, isBonus, false)
+	return w, err
+}
+
+// AdjustWalletOnce is AdjustWallet for a retried request: when userID's ledger already holds an entryType entry
+// with refID, nothing is applied and the wallet comes back with replayed set; a different amount is ErrAdjustConflict.
+func (s *Store) AdjustWalletOnce(ctx context.Context, userID int, deltaMicro int64, entryType, refID, note string, isBonus bool) (*Wallet, bool, error) {
+	return s.adjustWallet(ctx, userID, deltaMicro, entryType, refID, note, false, isBonus, true)
+}
+
+func (s *Store) adjustWallet(ctx context.Context, userID int, deltaMicro int64, entryType, refID, note string, isTopup, isBonus, once bool) (*Wallet, bool, error) {
 	if _, err := s.EnsureWallet(ctx, userID, 0, nil); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
-	tx, err := s.db.BeginTx(ctx, nil)
+	var opts *sql.TxOptions
+	if once {
+		opts = s.readCommitted() // the ledger check must see what a retry that held the lock first committed
+	}
+	tx, err := s.db.BeginTx(ctx, opts)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	if once {
+		// Locked first, so a concurrent retry waits here and then sees this one's entry.
+		if err := s.lockWalletTx(ctx, tx, userID); err != nil {
+			return nil, false, err
+		}
+		var applied int64
+		err := tx.QueryRowContext(ctx, s.rebind(`
+			SELECT delta_micro FROM commercial_ledger_entries WHERE user_id = ? AND entry_type = ? AND ref_id = ?
+		`), userID, entryType, refID).Scan(&applied)
+		switch {
+		case err == nil && applied != deltaMicro:
+			return nil, false, ErrAdjustConflict
+		case err == nil:
+			w, err := s.getWalletTx(ctx, tx, userID)
+			return w, true, err
+		case !errors.Is(err, sql.ErrNoRows):
+			return nil, false, err
+		}
+	}
+
 	w, err := s.getWalletTx(ctx, tx, userID)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	newBal := w.BalanceMicro + deltaMicro
 	if deltaMicro < 0 && newBal < 0 {
-		return nil, ErrInsufficientBalance
+		return nil, false, ErrInsufficientBalance
 	}
 
 	now := time.Now().UTC()
@@ -242,16 +279,16 @@ func (s *Store) AdjustWallet(ctx context.Context, userID int, deltaMicro int64, 
 		WHERE user_id = ? AND (balance_micro + ?) >= 0
 	`), deltaMicro, addRecharge, addConsumed, addBonus, now, userID, deltaMicro)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	affected, _ := res.RowsAffected()
 	if affected != 1 {
-		return nil, ErrInsufficientBalance
+		return nil, false, ErrInsufficientBalance
 	}
 
 	updatedWallet, err := s.getWalletTx(ctx, tx, userID)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	if err := s.insertLedgerTx(ctx, tx, LedgerEntry{
@@ -264,13 +301,13 @@ func (s *Store) AdjustWallet(ctx context.Context, userID int, deltaMicro int64, 
 		Note:              note,
 		CreatedAt:         now,
 	}); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	if err := tx.Commit(); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return updatedWallet, nil
+	return updatedWallet, false, nil
 }
 
 func (s *Store) insertLedgerTx(ctx context.Context, tx *sql.Tx, e LedgerEntry) error {

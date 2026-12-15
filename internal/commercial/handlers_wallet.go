@@ -3,6 +3,9 @@
 //   internal/commercial/service_wallet.go
 //   internal/commercial/store_wallet.go
 //   internal/commercial/handlers.go
+// 注意事项:
+//   调账可带 adjust_no：同一个号只记一次账（流水 ref_id 为 admin:<操作人>:<adjust_no>），超时后重试拿到同样的应答；
+//   同号换了金额回 409 adjust_no_conflict。不带号的旧调用方照旧每次都记账。
 
 package commercial
 
@@ -78,6 +81,7 @@ func (h *Handlers) AdminAdjustWallet(c *gin.Context) {
 	var req struct {
 		DeltaUSD float64 `json:"delta_usd" binding:"required"`
 		Note     string  `json:"note"`
+		AdjustNo string  `json:"adjust_no"` // optional: the same number is applied once
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -85,6 +89,10 @@ func (h *Handlers) AdminAdjustWallet(c *gin.Context) {
 	}
 	if math.IsNaN(req.DeltaUSD) || math.IsInf(req.DeltaUSD, 0) || req.DeltaUSD == 0 || math.Abs(req.DeltaUSD) > 1_000_000 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "delta_usd must be a finite non-zero amount within ±1,000,000 USD"})
+		return
+	}
+	if req.AdjustNo != "" && !refundNoPattern.MatchString(req.AdjustNo) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "adjust_no must be 6 to 64 letters, digits, _ or -"})
 		return
 	}
 	adminUser, _ := currentUser(c)
@@ -106,16 +114,36 @@ func (h *Handlers) AdminAdjustWallet(c *gin.Context) {
 		return
 	}
 	deltaMicro := USDToMicro(req.DeltaUSD)
-	w, err := h.svc.Store().AdjustWallet(c.Request.Context(), targetUserID, deltaMicro, LedgerTypeAdminAdjust, refID, note, false, deltaMicro > 0)
+	var (
+		w        *Wallet
+		replayed bool
+	)
+	if req.AdjustNo != "" {
+		w, replayed, err = h.svc.Store().AdjustWalletOnce(c.Request.Context(), targetUserID, deltaMicro, LedgerTypeAdminAdjust,
+			refID+":"+req.AdjustNo, note, deltaMicro > 0)
+	} else {
+		w, err = h.svc.Store().AdjustWallet(c.Request.Context(), targetUserID, deltaMicro, LedgerTypeAdminAdjust, refID, note, false, deltaMicro > 0)
+	}
 	if err != nil {
 		if errors.Is(err, ErrInsufficientBalance) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
+		if errors.Is(err, ErrAdjustConflict) {
+			c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "adjust_no_conflict"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	h.svc.Audit(c.Request.Context(), "wallet.adjust", "user", strconv.Itoa(targetUserID),
-		gin.H{"delta_micro": deltaMicro, "balance_after_micro": w.BalanceMicro, "note": note})
+	if replayed { // applied by the earlier attempt: same answer, nothing new to audit
+		c.JSON(http.StatusOK, w)
+		return
+	}
+	detail := gin.H{"delta_micro": deltaMicro, "balance_after_micro": w.BalanceMicro, "note": note}
+	if req.AdjustNo != "" {
+		detail["adjust_no"] = req.AdjustNo
+	}
+	h.svc.Audit(c.Request.Context(), "wallet.adjust", "user", strconv.Itoa(targetUserID), detail)
 	c.JSON(http.StatusOK, w)
 }

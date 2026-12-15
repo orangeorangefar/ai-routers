@@ -1,8 +1,10 @@
-// 职责: 测试审计日志：操作者与 IP 取自上下文、按动作过滤分页、设置变更只记录键名，以及管理端写接口都会留痕。
+// 职责: 测试审计日志：操作者与 IP 取自上下文、按动作过滤分页、设置变更只记录键名，以及管理端写接口都会留痕；
+//   带调账号重试的手工调账只记一次账、只审计一次。
 // 关联文件:
 //   internal/commercial/service_audit.go
 //   internal/commercial/store_audit.go
 //   internal/commercial/handlers_audit.go
+//   internal/commercial/handlers_wallet.go
 
 package commercial
 
@@ -172,4 +174,34 @@ func TestAudit_AdminWritesAreRecorded(t *testing.T) {
 	require.EqualValues(t, 1, resp.Total)
 	require.Equal(t, "7", resp.Items[0].TargetID)
 	require.JSONEq(t, `{"delta_micro":5000000,"balance_after_micro":5000000,"note":"goodwill"}`, string(resp.Items[0].Detail))
+}
+
+func TestAudit_WalletAdjustWithNumberAppliesOnce(t *testing.T) {
+	store := newTestStore(t)
+	router := ownerRouter(NewService(DefaultConfig(), store, nil, nil, nil, nil, nil, ""))
+	adjust := func(body string) (int, string) {
+		w := serveJSON(router, http.MethodPost, "/admin/commercial/manage/wallets/7/adjust", body)
+		return w.Code, w.Body.String()
+	}
+
+	for range 2 { // a retry after a timeout sends the same number
+		code, body := adjust(`{"delta_usd":5,"note":"goodwill","adjust_no":"adj-retry-1"}`)
+		require.Equal(t, http.StatusOK, code, body)
+		require.Contains(t, body, `"balance_micro":5000000`)
+	}
+	code, body := adjust(`{"delta_usd":6,"adjust_no":"adj-retry-1"}`)
+	require.Equal(t, http.StatusConflict, code, body)
+	require.Contains(t, body, `"code":"adjust_no_conflict"`)
+	code, body = adjust(`{"delta_usd":1,"adjust_no":"bad no!"}`)
+	require.Equal(t, http.StatusBadRequest, code, body)
+	code, body = adjust(`{"delta_usd":-2,"adjust_no":"adj-retry-2"}`)
+	require.Equal(t, http.StatusOK, code, body)
+	require.EqualValues(t, 3_000_000, walletBalance(t, store, 7))
+
+	ledger, _, err := store.ListLedger(t.Context(), 7, LedgerTypeAdminAdjust, 10, 0)
+	require.NoError(t, err)
+	require.Len(t, ledger, 2, "one entry per number")
+	logs, _, err := store.ListAuditLogs(t.Context(), "wallet.adjust", 10, 0)
+	require.NoError(t, err)
+	require.Len(t, logs, 2, "the replay is not audited again")
 }

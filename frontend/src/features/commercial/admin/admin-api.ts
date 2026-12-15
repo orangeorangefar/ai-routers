@@ -349,8 +349,9 @@ export const adminApi = {
     manage<RefundOutcome>(`/refunds/${seg(refundNo)}/resolve`, 'POST', { status, note }),
 
   listWallets: (q: string, limit: number, offset: number) => manage<Page<CommercialWallet>>(`/wallets${query({ q: q.trim(), limit, offset })}`),
-  adjustWallet: (userId: number, deltaUsd: number, note: string) =>
-    manage<CommercialWallet>(`/wallets/${userId}/adjust`, 'POST', { delta_usd: deltaUsd, note }),
+  /** The same adjustNo is applied once, so a retry after a timeout cannot adjust twice. */
+  adjustWallet: (userId: number, deltaUsd: number, note: string, adjustNo: string) =>
+    manage<CommercialWallet>(`/wallets/${userId}/adjust`, 'POST', { delta_usd: deltaUsd, note, adjust_no: adjustNo }),
   getSubscription: (userId: number) => manage<AdminSubscription>(`/wallets/${userId}/subscription`),
   cancelSubscription: (userId: number, proratedRefund: boolean) =>
     manage<{ refund_micro: number }>(`/wallets/${userId}/subscription/cancel`, 'POST', { prorated_refund: proratedRefund }),
