@@ -213,124 +213,6 @@
         "rights": "自主品牌高性能 AI 大模型统一路由云。"
       }
     },
-    "billing": {
-      "title": "钱包与计费中心",
-      "subtitle": "查看实时可用余额与在途预扣、通过支付宝 / 微信支付 / Stripe 自助充值、订阅套餐及追踪每一笔账变明细。",
-      "tabs": {
-        "wallet": "钱包与充值",
-        "plans": "订阅套餐",
-        "orders": "充值订单",
-        "redeem": "兑换码充值",
-        "invites": "邀请返佣"
-      },
-      "cards": {
-        "availableBalance": "当前可用余额",
-        "inflightReserved": "并发在途预扣",
-        "totalRecharged": "累计充值",
-        "totalConsumed": "累计消耗",
-        "activePlan": "当前生效套餐",
-        "noActivePlan": "仅按量计费",
-        "planRemaining": "套餐剩余可用额度",
-        "expiresAt": "到期时间"
-      },
-      "topup": {
-        "title": "账户余额充值",
-        "subtitle": "选择快捷档位或自定义充值金额（USD 计价，人民币按实时汇率折算），支付回调后自动秒级入账。",
-        "amountLabel": "充值额度 (USD)",
-        "estimatedCny": "预计实付人民币",
-        "channelLabel": "选择支付方式",
-        "noChannels": "暂未开启任何支付通道，请管理员前往「商业运营后台 → 品牌与支付」配置支付宝、微信支付、易支付、Stripe 或沙箱测试。",
-        "submit": "立即创建订单支付",
-        "creating": "正在下单...",
-        "orderCreated": "订单 {{orderNo}} 创建成功",
-        "openPayUrl": "前往支付页面",
-        "qrHint": "请使用微信扫一扫下方二维码内容或复制测试：",
-        "sandboxConfirm": "确认沙箱测试支付（演示入账）",
-        "sandboxPaid": "沙箱支付已核销入账！余额已实时更新。",
-        "minAmountError": "单次充值金额不能低于 $0.50。"
-      },
-      "ledger": {
-        "title": "账户账变流水",
-        "subtitle": "不可篡改的复式账本明细，记录每一笔充值、API 调用扣费、兑换码与邀请返佣。",
-        "allTypes": "全部类型",
-        "time": "时间",
-        "type": "类型",
-        "delta": "金额变动",
-        "balanceAfter": "变动后余额",
-        "model": "模型 / 关联单号",
-        "note": "备注",
-        "empty": "暂无账变记录。",
-        "types": {
-          "topup": "余额充值",
-          "usage": "API 调用扣费",
-          "welcome_bonus": "新用户赠金",
-          "redeem": "兑换码核销",
-          "invite_rebate": "邀请充值返佣",
-          "plan_purchase": "购买订阅套餐",
-          "admin_adjust": "管理员调账",
-          "refund": "退款"
-        }
-      },
-      "plans": {
-        "subscribeFromWallet": "使用钱包余额订阅",
-        "subscribing": "正在开通...",
-        "subscribedSuccess": "订阅套餐已成功开通。",
-        "insufficientHint": "如钱包余额不足，请先在「钱包与充值」完成充值。",
-        "currentActive": "当前生效中",
-        "dailyUsed": "今日已用",
-        "periodUsed": "本周期已用",
-        "dailyProgress": "今日额度使用进度",
-        "monthlyProgress": "本周期总额度进度"
-      },
-      "quickConnect": {
-        "title": "API 快速接入",
-        "manageKeys": "管理 API Key",
-        "viewDocs": "查看接入文档",
-        "exportCsv": "导出 CSV 账单",
-        "exported": "账户账变 CSV 已下载。"
-      },
-      "orders": {
-        "title": "我的充值订单",
-        "orderNo": "订单号",
-        "type": "类型",
-        "provider": "支付渠道",
-        "amount": "到账额度 (USD)",
-        "payable": "实付金额",
-        "status": "状态",
-        "createdAt": "创建时间",
-        "action": "操作",
-        "empty": "暂无充值订单。",
-        "statuses": {
-          "pending": "待支付",
-          "paid": "已支付",
-          "expired": "已过期",
-          "failed": "支付失败",
-          "refunded": "已退款"
-        }
-      },
-      "redeem": {
-        "title": "兑换码核销充值",
-        "subtitle": "输入管理员发放的兑换码，核销成功后额度立即计入账户钱包。",
-        "placeholder": "例如：RDM-A1B2C3D4E5F6",
-        "submit": "立即兑换",
-        "success": "兑换成功！已向您的钱包入账 {{amount}}。"
-      },
-      "invites": {
-        "title": "邀请好友赚取充值返佣",
-        "subtitle": "分享您的专属邀请链接，好友通过链接注册并每次成功充值时，系统将自动发放返佣至您的钱包。",
-        "yourCode": "我的邀请码",
-        "yourLink": "专属注册链接",
-        "invitedUsers": "累计邀请人数",
-        "totalRebates": "累计返佣收入",
-        "rebateRate": "当前返佣比例",
-        "rebateDisabled": "已关闭",
-        "historyTitle": "返佣明细记录",
-        "invitee": "被邀请用户",
-        "orderAmount": "订单金额",
-        "rebateAmount": "返佣入账",
-        "empty": "暂无返佣记录，快分享您的专属链接吧！"
-      }
-    },
     "admin": {
       "title": "商业运营后台",
       "subtitle": "实时查看上游成本与零售收入毛利对账、管理订单、用户钱包、订阅套餐、兑换码及品牌/支付配置。",
@@ -586,6 +468,237 @@
         "account_disabled": "账户已停用，请联系客服。",
         "content_blocked": "内容被拦截：请求内容触发了内容安全策略。",
         "billing_unavailable": "计费服务暂时不可用，请稍后重试。"
+      }
+    },
+    "billing": {
+      "title": "钱包与计费",
+      "subtitle": "查看余额与套餐额度，充值或购买套餐，核对每一笔扣费与订单。",
+      "loadFailed": "加载失败。",
+      "copy": "复制",
+      "tabs": {
+        "wallet": "充值与流水",
+        "plans": "套餐",
+        "orders": "订单",
+        "charges": "调用明细",
+        "redeem": "兑换码",
+        "invites": "邀请返佣"
+      },
+      "debt": {
+        "title": "钱包已欠费 {{amount}}"
+      },
+      "cards": {
+        "availableBalance": "可用余额",
+        "inflightReserved": "进行中的请求预扣 {{amount}}，结束后按实际用量结算。",
+        "totalRecharged": "累计充值",
+        "totalConsumed": "累计消费",
+        "totalBonus": "累计赠送",
+        "activePlan": "当前套餐",
+        "noActivePlan": "未订阅套餐",
+        "payAsYouGo": "调用按用量从钱包余额扣费。",
+        "planRemaining": "套餐剩余额度",
+        "expiresAt": "{{date}} 到期"
+      },
+      "quickConnect": {
+        "title": "API 接入地址",
+        "manageKeys": "管理 API Key",
+        "viewDocs": "接入文档"
+      },
+      "topup": {
+        "title": "充值",
+        "subtitle": "按美元充值到钱包。用人民币支付时按管理员设置的汇率折算，实付金额以订单为准。",
+        "amountLabel": "充值金额 (USD)",
+        "amountRange": "单笔 {{min}} – {{max}}。",
+        "channelLabel": "支付方式",
+        "noChannels": "暂未开放在线支付。可以用兑换码充值，或联系客服。",
+        "estimatedPay": "预计支付",
+        "rateNote": "按 1 USD = {{rate}} CNY 折算",
+        "submit": "创建订单",
+        "creating": "正在创建订单...",
+        "openPayUrl": "前往支付",
+        "sandboxConfirm": "确认沙箱支付",
+        "newAccountLimit": "新注册账户单笔充值上限为 {{max}}，{{time}} 后解除。请减少金额后重试。",
+        "channelUnavailable": "该支付方式暂不可用，请换一种支付方式。"
+      },
+      "order": {
+        "topupTitle": "充值订单",
+        "planTitle": "套餐订单",
+        "qrLabel": "支付二维码",
+        "scanWechat": "请用微信扫一扫，支付 {{amount}}。",
+        "scanAlipay": "请用支付宝扫一扫，支付 {{amount}}。",
+        "scanGeneric": "请扫码支付 {{amount}}。",
+        "newTabHint": "支付页会在新标签页打开，付款后回到这里查看结果。",
+        "noPayment": "支付方式还没有返回，请稍后点「刷新状态」。",
+        "sandboxHint": "沙箱支付只用于测试，不会真实扣款。",
+        "payBefore": "请在 {{time}} 前完成支付。",
+        "autoRefresh": "付款后这里会自动更新。",
+        "checkNow": "刷新状态",
+        "cancel": "取消订单",
+        "verifyAndClose": "核对付款并关闭",
+        "badPaymentLink": "支付链接无效，请取消订单后重新下单。",
+        "cancelConflict": "订单状态已经变化，已为你刷新。",
+        "cancelResult": {
+          "cancelled": "订单已取消。",
+          "credited": "支付平台确认已收到付款，金额已入账。",
+          "already_paid": "这笔订单已经支付完成。"
+        },
+        "paidTopup": "支付成功，{{amount}} 已计入钱包。",
+        "paidPlan": "支付成功，套餐已开通。",
+        "expired": "订单已过期。如果你已经付款，请点「核对付款并关闭」，系统会向支付平台核实后入账。",
+        "cancelled": "订单已取消。",
+        "failed": "支付失败，请重新下单。",
+        "refunded": "订单已退款 {{amount}}。",
+        "partiallyRefunded": "订单已部分退款 {{amount}}。"
+      },
+      "plans": {
+        "empty": "暂无可购买的套餐。",
+        "current": "当前套餐",
+        "perDays": "/ {{days}} 天",
+        "days": "{{days}} 天",
+        "dailyQuota": "每日额度",
+        "periodQuota": "{{days}} 天总额度",
+        "noLimit": "不限",
+        "models": "可用模型",
+        "allModels": "全部已定价模型",
+        "blockedUntil": "当前套餐 {{date}} 到期后才能购买其他套餐。",
+        "renewUntil": "续费后有效期延长至 {{date}}。",
+        "startsNow": "购买后立即生效，有效期 {{days}} 天。",
+        "unavailableNow": "暂不可购买",
+        "renew": "续费",
+        "buy": "购买",
+        "confirmTitle": "确认购买套餐",
+        "confirmRenewTitle": "确认续费套餐",
+        "plan": "套餐",
+        "price": "价格",
+        "period": "有效期",
+        "payWith": "支付方式",
+        "walletOption": "钱包余额",
+        "walletShort": "余额不足（{{amount}}）",
+        "payFromWallet": "用余额支付",
+        "payOnline": "去支付",
+        "switchBlocked": "你当前的套餐「{{plan}}」{{date}} 到期，到期前不能购买其他套餐。",
+        "insufficient": "钱包余额不足，请先充值或改用在线支付。",
+        "gone": "该套餐已下架，请刷新页面。",
+        "subscribed": "套餐已开通，有效期至 {{date}}。",
+        "renewed": "续费成功，有效期至 {{date}}。",
+        "dailyUsed": "今日已用",
+        "periodUsed": "本期已用"
+      },
+      "ledger": {
+        "title": "钱包流水",
+        "subtitle": "每一笔充值、调用扣费、套餐购买、兑换、返佣、退款与调账。",
+        "allTypes": "全部类型",
+        "time": "时间",
+        "type": "类型",
+        "delta": "变动金额",
+        "balanceAfter": "变动后余额",
+        "deltaUsd": "变动金额 (USD)",
+        "balanceAfterUsd": "变动后余额 (USD)",
+        "model": "模型",
+        "reference": "关联单号",
+        "modelOrRef": "模型 / 关联单号",
+        "note": "备注",
+        "empty": "暂无流水。",
+        "exportCsv": "导出 CSV",
+        "exporting": "正在导出...",
+        "exported": "已导出 {{count}} 条流水。",
+        "types": {
+          "topup": "充值",
+          "usage": "调用扣费",
+          "plan_purchase": "购买套餐",
+          "redeem": "兑换码",
+          "welcome_bonus": "新用户赠送",
+          "invite_rebate": "邀请返佣",
+          "admin_adjust": "管理员调账",
+          "refund": "退款",
+          "plan_refund": "套餐退款",
+          "rebate_reversal": "返佣扣回",
+          "account_closure": "注销清零"
+        }
+      },
+      "orders": {
+        "title": "我的订单",
+        "orderNo": "订单号",
+        "type": "类型",
+        "provider": "支付方式",
+        "amount": "订单金额 (USD)",
+        "payable": "实付金额",
+        "status": "状态",
+        "createdAt": "创建时间",
+        "action": "操作",
+        "empty": "暂无订单。",
+        "refundedAmount": "已退 {{amount}}",
+        "continuePay": "继续支付",
+        "verify": "核对",
+        "details": "详情",
+        "types": {
+          "topup": "充值",
+          "plan": "套餐"
+        },
+        "statuses": {
+          "pending": "待支付",
+          "paid": "已支付",
+          "expired": "已过期",
+          "cancelled": "已取消",
+          "failed": "支付失败",
+          "refunded": "已退款",
+          "partially_refunded": "部分退款"
+        }
+      },
+      "charges": {
+        "title": "调用扣费明细",
+        "subtitle": "每次 API 调用按零售价扣费：先用套餐额度，不够的部分从钱包余额扣。",
+        "range": "统计区间 {{from}} 至 {{to}}（{{zone}}）。",
+        "rangeLabel": "统计区间",
+        "lastDays": "最近 {{days}} 天",
+        "time": "时间",
+        "model": "模型",
+        "kind": "计费方式",
+        "charge": "扣费",
+        "fromPlan": "套餐支付",
+        "fromWallet": "余额支付",
+        "empty": "这段时间没有调用扣费。",
+        "estimated": "预估",
+        "estimatedHint": "上游没有返回用量，按预估扣费。",
+        "kinds": {
+          "usage": "按用量",
+          "per_call": "按次",
+          "estimate": "预估扣费"
+        }
+      },
+      "gatewayErrors": {
+        "title": "调用被拒时",
+        "subtitle": "API 网关拒绝请求时，会返回下面的 HTTP 状态码和错误码（error.code）。"
+      },
+      "redeem": {
+        "title": "兑换码",
+        "subtitle": "输入兑换码，额度会立即计入钱包。",
+        "placeholder": "输入兑换码",
+        "submit": "兑换",
+        "success": "兑换成功，{{amount}} 已计入钱包。",
+        "alreadyClaimed": "你已经兑换过这个兑换码。",
+        "invalid": "兑换码无效、已过期或已被用完。"
+      },
+      "invites": {
+        "title": "邀请返佣",
+        "subtitle": "好友通过你的邀请链接注册并付款后，你可以获得返佣。订单退款时，对应的返佣会扣回。",
+        "yourCode": "我的邀请码",
+        "yourLink": "邀请注册链接",
+        "invitedUsers": "已邀请人数",
+        "totalRebates": "累计返佣",
+        "rebateOff": "站点当前没有开启邀请返佣。",
+        "rebatePercent": "返佣为好友订单金额的 {{percent}}%，具体以站点规则为准（可能只计首单，并设有上限）。",
+        "rebateFixed": "每笔返佣 {{amount}}，具体以站点规则为准（可能只计首单，并设有上限）。",
+        "historyTitle": "返佣记录",
+        "historyNote": "显示最近 50 条。",
+        "invitee": "被邀请人",
+        "orderAmount": "订单金额",
+        "rebateAmount": "返佣",
+        "empty": "暂无返佣记录。"
+      },
+      "pagination": {
+        "showing": "第 {{from}}–{{to}} 条，共 {{total}} 条",
+        "prev": "上一页",
+        "next": "下一页"
       }
     }
   }

@@ -213,124 +213,6 @@
         "rights": "Unified AI model routing & commercial API cloud."
       }
     },
-    "billing": {
-      "title": "Billing & Wallet",
-      "subtitle": "Manage your account balance, recharge via Alipay / WeChat Pay / Stripe, subscribe to plans, and track every API charge.",
-      "tabs": {
-        "wallet": "Wallet & Top-Up",
-        "plans": "Plans",
-        "orders": "Orders",
-        "redeem": "Redeem Code",
-        "invites": "Invite & Rebates"
-      },
-      "cards": {
-        "availableBalance": "Available Balance",
-        "inflightReserved": "In-Flight Reserved",
-        "totalRecharged": "Total Recharged",
-        "totalConsumed": "Total Consumed",
-        "activePlan": "Active Plan",
-        "noActivePlan": "Pay-As-You-Go Only",
-        "planRemaining": "Remaining Plan Quota",
-        "expiresAt": "Expires"
-      },
-      "topup": {
-        "title": "Top Up Balance",
-        "subtitle": "Select a credit pack or enter a custom USD amount. Instant credit upon payment confirmation.",
-        "amountLabel": "Amount (USD)",
-        "estimatedCny": "Estimated CNY payable",
-        "channelLabel": "Payment Method",
-        "noChannels": "No payment channels enabled yet. Ask the administrator to configure Alipay, WeChat Pay, EasyPay, Stripe, or Sandbox.",
-        "submit": "Proceed to Pay",
-        "creating": "Creating order...",
-        "orderCreated": "Order {{orderNo}} created",
-        "openPayUrl": "Open Payment Page",
-        "qrHint": "Scan this QR code string in WeChat Pay or copy to test:",
-        "sandboxConfirm": "Confirm Sandbox Payment (Test)",
-        "sandboxPaid": "Sandbox payment settled! Balance updated.",
-        "minAmountError": "Top-up amount must be at least $0.50."
-      },
-      "ledger": {
-        "title": "Account Ledger",
-        "subtitle": "Immutable double-entry audit log of every recharge, API charge, voucher, and rebate.",
-        "allTypes": "All Types",
-        "time": "Time",
-        "type": "Type",
-        "delta": "Change",
-        "balanceAfter": "Balance After",
-        "model": "Model / Ref",
-        "note": "Note",
-        "empty": "No ledger records yet.",
-        "types": {
-          "topup": "Top-Up",
-          "usage": "API Usage",
-          "welcome_bonus": "Welcome Credit",
-          "redeem": "Redeem Code",
-          "invite_rebate": "Invite Rebate",
-          "plan_purchase": "Plan Purchase",
-          "admin_adjust": "Admin Adjust",
-          "refund": "Refund"
-        }
-      },
-      "plans": {
-        "subscribeFromWallet": "Subscribe with Wallet",
-        "subscribing": "Activating...",
-        "subscribedSuccess": "Subscription activated.",
-        "insufficientHint": "Top up your wallet first if balance is insufficient.",
-        "currentActive": "Current Active Plan",
-        "dailyUsed": "Daily Used",
-        "periodUsed": "Period Used",
-        "dailyProgress": "Daily quota usage",
-        "monthlyProgress": "Cycle pool usage"
-      },
-      "quickConnect": {
-        "title": "Quick API Connection",
-        "manageKeys": "Manage API Keys",
-        "viewDocs": "Integration Docs",
-        "exportCsv": "Export CSV",
-        "exported": "Ledger CSV downloaded."
-      },
-      "orders": {
-        "title": "Recharge Orders",
-        "orderNo": "Order No",
-        "type": "Type",
-        "provider": "Gateway",
-        "amount": "Credit (USD)",
-        "payable": "Payable",
-        "status": "Status",
-        "createdAt": "Created",
-        "action": "Action",
-        "empty": "No orders yet.",
-        "statuses": {
-          "pending": "Pending",
-          "paid": "Paid",
-          "expired": "Expired",
-          "failed": "Failed",
-          "refunded": "Refunded"
-        }
-      },
-      "redeem": {
-        "title": "Redeem Prepaid Voucher",
-        "subtitle": "Enter a voucher code to instantly credit USD balance to your wallet.",
-        "placeholder": "e.g. RDM-A1B2C3D4E5F6",
-        "submit": "Redeem Now",
-        "success": "Redeemed successfully! Credited {{amount}} to your wallet."
-      },
-      "invites": {
-        "title": "Invite Developers & Earn Rebates",
-        "subtitle": "Share your personal referral link. Earn automatic wallet rebates whenever invited users recharge.",
-        "yourCode": "Your Invite Code",
-        "yourLink": "Referral Sign-Up Link",
-        "invitedUsers": "Invited Users",
-        "totalRebates": "Total Rebates Earned",
-        "rebateRate": "Current Rebate Policy",
-        "rebateDisabled": "Disabled",
-        "historyTitle": "Rebate Payout History",
-        "invitee": "Invitee",
-        "orderAmount": "Order Amount",
-        "rebateAmount": "Rebate Earned",
-        "empty": "No referral rebates yet. Share your link to start earning!"
-      }
-    },
     "admin": {
       "title": "Commercial Operations",
       "subtitle": "Real-time gross profit reconciliation, order management, payment gateways, plans, vouchers, and white-label brand settings.",
@@ -586,6 +468,237 @@
         "account_disabled": "Account disabled. Please contact support.",
         "content_blocked": "Content blocked: the request triggered the content policy.",
         "billing_unavailable": "Billing is temporarily unavailable. Try again later."
+      }
+    },
+    "billing": {
+      "title": "Wallet & Billing",
+      "subtitle": "Check your balance and plan quota, top up or buy a plan, and review every charge and order.",
+      "loadFailed": "Couldn't load this.",
+      "copy": "Copy",
+      "tabs": {
+        "wallet": "Top up & ledger",
+        "plans": "Plans",
+        "orders": "Orders",
+        "charges": "API charges",
+        "redeem": "Redeem code",
+        "invites": "Referrals"
+      },
+      "debt": {
+        "title": "Your wallet is {{amount}} in debt"
+      },
+      "cards": {
+        "availableBalance": "Available balance",
+        "inflightReserved": "{{amount}} is held for requests in progress and settled at actual usage when they finish.",
+        "totalRecharged": "Total topped up",
+        "totalConsumed": "Total spent",
+        "totalBonus": "Total bonus",
+        "activePlan": "Current plan",
+        "noActivePlan": "No plan",
+        "payAsYouGo": "Calls are charged to your wallet balance by usage.",
+        "planRemaining": "Plan quota left",
+        "expiresAt": "Expires {{date}}"
+      },
+      "quickConnect": {
+        "title": "API base URL",
+        "manageKeys": "Manage API keys",
+        "viewDocs": "Docs"
+      },
+      "topup": {
+        "title": "Top up",
+        "subtitle": "Top up your wallet in USD. CNY payments use the exchange rate set by the administrator; the order shows the exact amount.",
+        "amountLabel": "Amount (USD)",
+        "amountRange": "{{min}} – {{max}} per order.",
+        "channelLabel": "Payment method",
+        "noChannels": "Online payment isn't available yet. Use a redeem code or contact support.",
+        "estimatedPay": "Estimated payment",
+        "rateNote": "at 1 USD = {{rate}} CNY",
+        "submit": "Create order",
+        "creating": "Creating order...",
+        "openPayUrl": "Go to payment",
+        "sandboxConfirm": "Confirm sandbox payment",
+        "newAccountLimit": "New accounts can top up at most {{max}} per order until {{time}}. Lower the amount and try again.",
+        "channelUnavailable": "This payment method isn't available right now. Choose another one."
+      },
+      "order": {
+        "topupTitle": "Top-up order",
+        "planTitle": "Plan order",
+        "qrLabel": "Payment QR code",
+        "scanWechat": "Scan with WeChat to pay {{amount}}.",
+        "scanAlipay": "Scan with Alipay to pay {{amount}}.",
+        "scanGeneric": "Scan the code to pay {{amount}}.",
+        "newTabHint": "The payment page opens in a new tab. Come back here after paying.",
+        "noPayment": "The payment method hasn't arrived yet. Select Check status in a moment.",
+        "sandboxHint": "Sandbox payments are for testing and never charge real money.",
+        "payBefore": "Pay before {{time}}.",
+        "autoRefresh": "This updates on its own once you've paid.",
+        "checkNow": "Check status",
+        "cancel": "Cancel order",
+        "verifyAndClose": "Check payment and close",
+        "badPaymentLink": "The payment link is invalid. Cancel this order and create a new one.",
+        "cancelConflict": "The order changed in the meantime and has been refreshed.",
+        "cancelResult": {
+          "cancelled": "Order cancelled.",
+          "credited": "The payment provider confirmed your payment, and it has been credited.",
+          "already_paid": "This order is already paid."
+        },
+        "paidTopup": "Payment received. {{amount}} was added to your wallet.",
+        "paidPlan": "Payment received. Your plan is active.",
+        "expired": "This order expired. If you already paid, select Check payment and close and we'll confirm with the payment provider before crediting it.",
+        "cancelled": "This order was cancelled.",
+        "failed": "The payment failed. Create a new order.",
+        "refunded": "{{amount}} of this order was refunded.",
+        "partiallyRefunded": "{{amount}} of this order was refunded."
+      },
+      "plans": {
+        "empty": "No plans are for sale right now.",
+        "current": "Current plan",
+        "perDays": "/ {{days}} days",
+        "days": "{{days}} days",
+        "dailyQuota": "Daily quota",
+        "periodQuota": "Quota for {{days}} days",
+        "noLimit": "No limit",
+        "models": "Models",
+        "allModels": "All priced models",
+        "blockedUntil": "You can buy another plan after your current one ends on {{date}}.",
+        "renewUntil": "Renewing extends it to {{date}}.",
+        "startsNow": "Starts right away and lasts {{days}} days.",
+        "unavailableNow": "Not available now",
+        "renew": "Renew",
+        "buy": "Buy",
+        "confirmTitle": "Buy this plan?",
+        "confirmRenewTitle": "Renew this plan?",
+        "plan": "Plan",
+        "price": "Price",
+        "period": "Duration",
+        "payWith": "Pay with",
+        "walletOption": "Wallet balance",
+        "walletShort": "Not enough ({{amount}})",
+        "payFromWallet": "Pay from balance",
+        "payOnline": "Continue to payment",
+        "switchBlocked": "Your current plan \"{{plan}}\" runs until {{date}}. You can't buy another plan before then.",
+        "insufficient": "Your wallet balance isn't enough. Top up first or pay online.",
+        "gone": "This plan is no longer for sale. Refresh the page.",
+        "subscribed": "Plan active until {{date}}.",
+        "renewed": "Plan renewed until {{date}}.",
+        "dailyUsed": "Used today",
+        "periodUsed": "Used this period"
+      },
+      "ledger": {
+        "title": "Wallet ledger",
+        "subtitle": "Every top-up, API charge, plan purchase, redemption, referral rebate, refund and adjustment.",
+        "allTypes": "All types",
+        "time": "Time",
+        "type": "Type",
+        "delta": "Change",
+        "balanceAfter": "Balance after",
+        "deltaUsd": "Change (USD)",
+        "balanceAfterUsd": "Balance after (USD)",
+        "model": "Model",
+        "reference": "Reference",
+        "modelOrRef": "Model / reference",
+        "note": "Note",
+        "empty": "No ledger entries yet.",
+        "exportCsv": "Export CSV",
+        "exporting": "Exporting...",
+        "exported": "Exported {{count}} entries.",
+        "types": {
+          "topup": "Top-up",
+          "usage": "API charge",
+          "plan_purchase": "Plan purchase",
+          "redeem": "Redeem code",
+          "welcome_bonus": "Welcome bonus",
+          "invite_rebate": "Referral rebate",
+          "admin_adjust": "Admin adjustment",
+          "refund": "Refund",
+          "plan_refund": "Plan refund",
+          "rebate_reversal": "Rebate reversal",
+          "account_closure": "Account closure"
+        }
+      },
+      "orders": {
+        "title": "My orders",
+        "orderNo": "Order no.",
+        "type": "Type",
+        "provider": "Payment method",
+        "amount": "Order amount (USD)",
+        "payable": "Paid amount",
+        "status": "Status",
+        "createdAt": "Created",
+        "action": "Action",
+        "empty": "No orders yet.",
+        "refundedAmount": "{{amount}} refunded",
+        "continuePay": "Pay now",
+        "verify": "Check",
+        "details": "Details",
+        "types": {
+          "topup": "Top-up",
+          "plan": "Plan"
+        },
+        "statuses": {
+          "pending": "Pending",
+          "paid": "Paid",
+          "expired": "Expired",
+          "cancelled": "Cancelled",
+          "failed": "Failed",
+          "refunded": "Refunded",
+          "partially_refunded": "Partly refunded"
+        }
+      },
+      "charges": {
+        "title": "API charges",
+        "subtitle": "Each API call is charged at retail price: plan quota first, then your wallet balance for the rest.",
+        "range": "From {{from}} to {{to}} ({{zone}}).",
+        "rangeLabel": "Date range",
+        "lastDays": "Last {{days}} days",
+        "time": "Time",
+        "model": "Model",
+        "kind": "Billing",
+        "charge": "Charge",
+        "fromPlan": "From plan",
+        "fromWallet": "From wallet",
+        "empty": "No charges in this period.",
+        "estimated": "Estimated",
+        "estimatedHint": "The upstream reported no usage, so the call was charged an estimate.",
+        "kinds": {
+          "usage": "By usage",
+          "per_call": "Per call",
+          "estimate": "Estimate"
+        }
+      },
+      "gatewayErrors": {
+        "title": "When a call is refused",
+        "subtitle": "When the API gateway refuses a request, it answers with one of these HTTP statuses and error codes (error.code)."
+      },
+      "redeem": {
+        "title": "Redeem code",
+        "subtitle": "Enter a redeem code to add its credit to your wallet right away.",
+        "placeholder": "Enter a redeem code",
+        "submit": "Redeem",
+        "success": "Redeemed. {{amount}} was added to your wallet.",
+        "alreadyClaimed": "You've already redeemed this code.",
+        "invalid": "This code is invalid, expired or used up."
+      },
+      "invites": {
+        "title": "Referrals",
+        "subtitle": "When friends sign up with your link and pay, you can earn a rebate. Rebates are taken back if the order is refunded.",
+        "yourCode": "Your invite code",
+        "yourLink": "Your invite link",
+        "invitedUsers": "People invited",
+        "totalRebates": "Total rebates",
+        "rebateOff": "Referral rebates are off on this site.",
+        "rebatePercent": "Rebates are {{percent}}% of the friend's order, subject to the site's rules (often first order only, with a cap).",
+        "rebateFixed": "Each rebate is {{amount}}, subject to the site's rules (often first order only, with a cap).",
+        "historyTitle": "Rebate history",
+        "historyNote": "Showing the latest 50.",
+        "invitee": "Invitee",
+        "orderAmount": "Order amount",
+        "rebateAmount": "Rebate",
+        "empty": "No rebates yet."
+      },
+      "pagination": {
+        "showing": "{{from}}–{{to}} of {{total}}",
+        "prev": "Previous",
+        "next": "Next"
       }
     }
   }

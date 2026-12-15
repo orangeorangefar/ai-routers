@@ -1,6 +1,6 @@
 // 职责: 提供防 CSV 公式注入 (CWE-1236) 的单元格转义与 UTF-8 BOM CSV 文件导出工具。
 // 关联文件:
-//   frontend/src/features/commercial/billing/index.tsx
+//   frontend/src/features/commercial/billing/ledger-card.tsx
 //   frontend/src/features/commercial/admin/index.tsx
 //   frontend/src/features/commercial/csv.test.mjs
 // 注意事项:
