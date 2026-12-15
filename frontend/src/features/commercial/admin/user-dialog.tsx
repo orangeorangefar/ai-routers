@@ -25,7 +25,7 @@ import { formatUSD, type CommercialWallet } from '../api';
 import { adminApi } from './admin-api';
 import { downloadBlob, formatTime, useAdminErrors, useRefreshAdmin } from './hooks';
 import { FormField, QueryBlock, StatusBadge } from './shared';
-import { filterCsvByColumn, microToUsdInput, parseCsv, usdToMicro } from './utils';
+import { errorInfo, filterCsvByColumn, microToUsdInput, parseCsv, usdToMicro } from './utils';
 
 function Section({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
   return (
@@ -165,8 +165,10 @@ function SubscriptionSection({ userId }: { userId: number }) {
       refresh();
     },
     onError: (e) => {
-      setConfirming(false);
       toastError(e, t('commercialAdmin.user.subCancel'));
+      // The plan's payment went back through the gateway: leave the dialog open on a cancel without a refund.
+      if (errorInfo(e).code === 'plan_payment_refunded') setProrated(false);
+      else setConfirming(false);
     },
   });
 
