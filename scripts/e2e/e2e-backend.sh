@@ -7,6 +7,8 @@ set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+# Absolute path for restart and clean: the script cds into SCRIPT_DIR, so a relative $0 stops resolving.
+SELF="$SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")"
 E2E_DB="${SCRIPT_DIR}/axonhub-e2e.db"
 E2E_PORT=8099
 BINARY_NAME="axonhub-e2e"
@@ -310,9 +312,9 @@ case "${1:-}" in
     ;;
     
   restart)
-    "$0" stop
+    "$SELF" stop
     sleep 2
-    "$0" start
+    "$SELF" start
     ;;
     
   status)
@@ -333,7 +335,7 @@ case "${1:-}" in
     
   clean)
     echo "Cleaning E2E artifacts..."
-    "$0" stop
+    "$SELF" stop
     load_db_type
     cleanup_database "$DB_TYPE"
     rm -f "$E2E_DB" "$E2E_DB-wal" "$E2E_DB-shm" "$LOG_FILE" "$BINARY_PATH" "$DB_TYPE_FILE"
