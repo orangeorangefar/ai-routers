@@ -19,6 +19,12 @@ test('formatUSD never prints a negative zero', () => {
   assert.equal(formatUSD(null), '$0.0000');
 });
 
+test('formatUSD and formatCNY group thousands', () => {
+  assert.equal(formatUSD(1_234_567_890_000, 2), '$1,234,567.89');
+  assert.equal(formatUSD(-1_234_000_000), '-$1,234.00');
+  assert.equal(formatCNY(123_456_78), '¥123,456.78');
+});
+
 test('formatCNY formats cents with the same sign rule', () => {
   assert.equal(formatCNY(-100), '-¥1.00');
   assert.equal(formatCNY(72_00), '¥72.00');

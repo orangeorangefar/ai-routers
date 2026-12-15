@@ -18,7 +18,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { formatUSD, microToUSD } from '../api';
+import { formatUSD, MICRO_USD_PER_USD, microToUSD } from '../api';
 import { adminApi, type ReportRange } from './admin-api';
 import { downloadBlob, useAdminErrors } from './hooks';
 import { QueryBlock, QueryRows } from './shared';
@@ -35,7 +35,8 @@ const tooltipStyle = {
 
 const axisTick = { fontSize: 11, fill: 'var(--muted-foreground)' };
 
-const formatTooltipValue = (value: TooltipValueType | undefined) => `$${Number(value ?? 0).toFixed(2)}`;
+// The chart plots dollars; formatUSD takes micro-USD.
+const formatTooltipValue = (value: TooltipValueType | undefined) => formatUSD(Number(value ?? 0) * MICRO_USD_PER_USD, 2);
 
 export function OverviewTab() {
   const { t } = useTranslation();

@@ -29,6 +29,7 @@ import { commercialPublicApi, formatUSD, microToUSD } from '../api';
 import { useSiteInfo } from '../site';
 import { AnnouncementBar } from './announcement-bar';
 import { CopyTextButton } from './copy-text-button';
+import { formatAmount } from './prices';
 import { PricingSection } from './pricing-section';
 
 const SNIPPET_TABS = ['openai', 'anthropic', 'claudecode', 'codex', 'gemini', 'curl'] as const;
@@ -300,7 +301,7 @@ export default function CommercialPortal() {
                       </div>
                       {cnyPerUsd > 0 && (
                         <div className='text-muted-foreground mt-1 font-mono text-xs tabular-nums'>
-                          ≈ ¥{(microToUSD(plan.price_micro) * cnyPerUsd).toFixed(2)}
+                          ≈ {formatAmount(microToUSD(plan.price_micro), 'CNY', cnyPerUsd)}
                         </div>
                       )}
                       <dl className='border-border mt-6 space-y-3 border-t pt-6 text-sm'>

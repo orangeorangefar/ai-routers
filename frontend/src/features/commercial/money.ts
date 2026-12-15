@@ -5,6 +5,7 @@
 // 注意事项:
 //   不 import 任何模块，money.test.mjs 用 Node 直接加载。
 //   负数写成 -$0.0012 / -¥1.00；四舍五入后为 0 的负数不带负号。
+//   整数部分按 en-US 千分位分组（$1,234.56），与官网价格表 portal/prices.ts 一致。
 
 export const MICRO_USD_PER_USD = 1_000_000;
 
@@ -13,8 +14,9 @@ export function microToUSD(micro: number | undefined | null): number {
 }
 
 function signed(symbol: string, value: number, digits: number): string {
-  const text = Math.abs(value).toFixed(digits);
-  return `${value < 0 && Number(text) !== 0 ? '-' : ''}${symbol}${text}`;
+  const abs = Math.abs(value);
+  const text = abs.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return `${value < 0 && Number(abs.toFixed(digits)) !== 0 ? '-' : ''}${symbol}${text}`;
 }
 
 /** Amounts of a dollar or more keep at most two decimals; smaller ones show `digits`. */
