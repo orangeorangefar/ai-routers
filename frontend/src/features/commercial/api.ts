@@ -56,6 +56,15 @@ export interface PublicModelPricing {
   highest_of_channels: boolean;
 }
 
+/** Retail prices of the enabled models and the plans on sale. */
+export interface PublicPricing {
+  models: PublicModelPricing[];
+  plans: CommercialPlan[];
+  currency: string;
+  /** Exchange rate the operator set, used for CNY payments and estimates. */
+  cny_per_usd: number;
+}
+
 export interface CommercialPlan {
   id: number;
   slug: string;
@@ -396,13 +405,7 @@ export interface RegisterPayload {
 
 export const commercialPublicApi = {
   getBrand: () => apiRequest<PublicBrandInfo>('/commercial/public/brand'),
-  getPricing: () =>
-    apiRequest<{
-      models: PublicModelPricing[];
-      plans: CommercialPlan[];
-      currency: string;
-      cny_per_usd: number;
-    }>('/commercial/public/pricing'),
+  getPricing: () => apiRequest<PublicPricing>('/commercial/public/pricing'),
   getAuthConfig: () => apiRequest<AuthConfig>('/commercial/public/auth-config'),
   getSite: () => apiRequest<PublicSiteInfo>('/commercial/public/site'),
   getLegalDoc: (slug: LegalSlug, locale: 'zh' | 'en') =>
