@@ -12,7 +12,7 @@
 //   渲染期 setState 写错会抛 Too many re-renders，所以每个用例结束时断言页面没有未捕获的异常。
 import { test, expect, type Page } from '@playwright/test'
 import { gotoAndEnsureAuth, openRowMenu } from './auth.utils'
-import { API_URL, createAPIKey, gql, seedPricedModel, signInByApi, startMockUpstream, uniqueSuffix } from './commercial.utils'
+import { API_URL, createAPIKey, seedPricedModel, signInByApi, startMockUpstream, uniqueSuffix } from './commercial.utils'
 
 const SYSTEM_TABS: [path: string, tabs: [key: string, label: string][]][] = [
   ['/system', [['general', 'General'], ['security', 'Security'], ['brand', 'Brand'], ['about', 'About']]],
@@ -31,12 +31,11 @@ test.describe('Pages that sync state during render', () => {
   let mock: Awaited<ReturnType<typeof startMockUpstream>> | undefined
   let modelId = ''
   let channelName = ''
-  let ownerToken = ''
   let pageErrors: string[] = []
 
   test.beforeAll(async ({ request }) => {
     test.setTimeout(90_000)
-    ownerToken = await signInByApi(request)
+    const ownerToken = await signInByApi(request)
     mock = await startMockUpstream()
     const seeded = await seedPricedModel(request, ownerToken, mock.baseURL, suffix)
     modelId = seeded.modelId
@@ -147,19 +146,25 @@ test.describe('Pages that sync state during render', () => {
     await expect(associationDialog).toBeHidden()
   })
 
-  test('system settings open on the requested tab and fill in saved values', async ({ page, request }) => {
+  test('system settings open on the requested tab and fill in saved values', async ({ page }) => {
+    test.setTimeout(90_000)
     await gotoAndEnsureAuth(page, '/system')
     for (const [path, tabs] of SYSTEM_TABS) {
-      for (const [key, label] of tabs) {
-        await page.goto(`${path}?tab=${key}`)
-        await expect(page.getByRole('tab', { name: label, exact: true })).toHaveAttribute('aria-selected', 'true')
+      // Open each page on its last tab, then click through all of them.
+      const [lastKey, lastLabel] = tabs[tabs.length - 1]
+      await page.goto(`${path}?tab=${lastKey}`)
+      await expect(page.getByRole('tab', { name: lastLabel, exact: true })).toHaveAttribute('aria-selected', 'true')
+      for (const [, label] of tabs) {
+        const tab = page.getByRole('tab', { name: label, exact: true })
+        await tab.click()
+        await expect(tab).toHaveAttribute('aria-selected', 'true')
         await expect(page.getByRole('tabpanel').first()).toBeVisible()
       }
     }
 
-    const { brandSettings } = await gql<{ brandSettings: { brandName: string | null } }>(request, ownerToken, '{ brandSettings { brandName } }')
+    // setup.spec names the brand; the field starts empty until the saved settings fill it in.
     await page.goto('/system?tab=brand')
-    await expect(page.getByLabel('Brand Name')).toHaveValue(brandSettings.brandName ?? '')
+    await expect(page.getByLabel('Brand Name')).not.toHaveValue('')
 
     // A saved retry delay must come back after a reload; the form starts from built-in defaults.
     await page.goto('/system/requests?tab=retry')

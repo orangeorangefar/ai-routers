@@ -385,8 +385,12 @@ test.describe('GitHub Copilot Device Flow', () => {
       })
     })
 
-    // Mock OAuth polling - return expired
+    // Mock OAuth polling - return expired. The hook polls right away, so hold the answer until the
+    // user code has been seen; otherwise the expired state can replace it before the check runs.
+    let releasePoll!: () => void
+    const pollReleased = new Promise<void>((resolve) => (releasePoll = resolve))
     await page.route('**/admin/copilot/oauth/poll', async (route) => {
+      await pollReleased
       await route.fulfill({
         status: 400,
         contentType: 'application/json',
@@ -411,6 +415,7 @@ test.describe('GitHub Copilot Device Flow', () => {
 
     // Wait for user code
     await expect(createDialog.getByText('EXP-TEST')).toBeVisible({ timeout: 5000 })
+    releasePoll()
 
     // Wait for error state
     await expect(createDialog.getByText(/expired|Device flow expired/i)).toBeVisible({

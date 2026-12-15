@@ -414,11 +414,14 @@ const NameCell = memo(({ row, globalDefaultMode }: { row: Row<Channel>; globalDe
       rel='noopener noreferrer'
       className={cn('truncate font-medium hover:underline', hasError ? 'text-destructive' : '')}
       onClick={(e) => e.stopPropagation()}
+      data-testid='channel-name'
     >
       {row.getValue('name')}
     </a>
   ) : (
-    <div className={cn('truncate font-medium', hasError && 'text-destructive')}>{row.getValue('name')}</div>
+    <div className={cn('truncate font-medium', hasError && 'text-destructive')} data-testid='channel-name'>
+      {row.getValue('name')}
+    </div>
   );
 
   const content = (

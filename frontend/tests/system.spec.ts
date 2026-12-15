@@ -17,6 +17,8 @@ test.describe('Admin System Management', () => {
 
     const brandInput = page.getByLabel(/Brand Name|品牌名称/i)
     await expect(brandInput).toBeVisible()
+    // setup.spec names the brand, so an empty field means the saved settings have not filled the form yet.
+    await expect(brandInput).not.toHaveValue('')
 
     const originalValue = await brandInput.inputValue()
     const newValue = originalValue.includes('pw-test')
@@ -33,6 +35,8 @@ test.describe('Admin System Management', () => {
     ])
 
     await expect(brandInput).toHaveValue(newValue)
+    // The save refetches the settings and their arrival refills the form, so edit again only after that.
+    await expect(saveButton).toBeHidden()
 
     if (newValue !== originalValue) {
       await brandInput.fill(originalValue)

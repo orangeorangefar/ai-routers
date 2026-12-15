@@ -782,8 +782,13 @@ test.describe('Admin Channels Management', () => {
 
     await expect(firstRow).toBeVisible()
 
+    // Other workers add channels while this test runs, so pin the row by name instead of position.
+    const channelName = (await firstRow.getByTestId('channel-name').textContent())!.trim()
+    const exactName = new RegExp(`^${channelName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`)
+    const channelRow = channelsTable.locator('tbody tr').filter({ has: page.getByTestId('channel-name').filter({ hasText: exactName }) })
+
     // Click actions menu
-    const actionsTrigger = firstRow.locator('[data-testid="row-actions"]')
+    const actionsTrigger = channelRow.locator('[data-testid="row-actions"]')
 
     // Check if actions button exists (user may not have permission)
     const actionsCount = await actionsTrigger.count()
