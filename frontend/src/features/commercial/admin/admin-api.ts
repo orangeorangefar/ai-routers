@@ -360,6 +360,8 @@ export const adminApi = {
   clearDailySpendCap: (userId: number) => manage<DailySpendCap>(`/wallets/${userId}/daily-spend-cap`, 'DELETE'),
   resetMfa: (userId: number) => manage<{ user_id: number; reset: boolean }>(`/mfa/${userId}`, 'DELETE'),
   revokeSessions: (userId: number) => manage<{ ok: boolean }>(`/users/${userId}/sessions/revoke`, 'POST'),
+  /** Signs every user out, the calling Owner included. */
+  revokeAllSessions: () => manage<{ ok: boolean }>('/sessions/revoke-all', 'POST'),
 
   listPlans: () => manage<{ items: AdminPlan[] }>('/plans'),
   createPlan: (plan: PlanInput) => manage<AdminPlan>('/plans', 'POST', plan),

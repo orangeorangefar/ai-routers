@@ -252,7 +252,10 @@
       "delta": "Amount (USD)",
       "deltaHint": "Positive adds, negative deducts; balance now {{balance}}",
       "deltaInvalid": "Enter a non-zero amount within ±1,000,000",
-      "adjusted": "Balance adjusted"
+      "adjusted": "Balance adjusted",
+      "revokeAll": "Sign everyone out",
+      "revokeAllTitle": "Make every user sign in again?",
+      "revokeAllDesc": "Every login session, yours included, ends now and must sign in again; other server replicas follow within 30 seconds. API key calls are not affected."
     },
     "user": {
       "capTitle": "Daily spend cap",

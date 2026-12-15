@@ -252,7 +252,10 @@
       "delta": "调整金额 (USD)",
       "deltaHint": "正数增加、负数扣减；当前余额 {{balance}}",
       "deltaInvalid": "请输入非 0 金额，绝对值不超过 1,000,000",
-      "adjusted": "余额已调整"
+      "adjusted": "余额已调整",
+      "revokeAll": "全员下线",
+      "revokeAllTitle": "让所有用户重新登录？",
+      "revokeAllDesc": "所有用户（包括你自己）的登录会话立即失效，需要重新登录；其他服务器副本最多 30 秒后生效。API Key 调用不受影响。"
     },
     "user": {
       "capTitle": "每日消费上限",

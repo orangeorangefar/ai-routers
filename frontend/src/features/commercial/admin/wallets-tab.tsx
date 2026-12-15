@@ -1,21 +1,24 @@
-// 职责: 用户钱包列表：防抖搜索、分页、导出当前页 CSV、手工调账，并打开单个用户的管理对话框。
+// 职责: 用户钱包列表：防抖搜索、分页、导出当前页 CSV、手工调账、全员下线，并打开单个用户的管理对话框。
 // 关联文件:
 //   frontend/src/features/commercial/admin/admin-api.ts
 //   frontend/src/features/commercial/admin/user-dialog.tsx
 //   frontend/src/hooks/use-debounce.ts
+//   frontend/src/features/auth/data/auth.ts
 //   frontend/src/locales/en/commercialAdmin.json
 //   frontend/src/locales/zh-CN/commercialAdmin.json
 import { useState } from 'react';
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
-import { Download, Search } from 'lucide-react';
+import { Download, LogOut, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { useDebounce } from '@/hooks/use-debounce';
+import { ConfirmDialog } from '@/components/confirm-dialog';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { useSignOut } from '@/features/auth/data/auth';
 import { formatUSD, microToUSD, type CommercialWallet } from '../api';
 import { downloadSafeCsv } from '../csv';
 import { adminApi } from './admin-api';
@@ -76,6 +79,7 @@ export function WalletsTab() {
             <Download className='size-3.5' />
             {t('commercialAdmin.wallets.exportPage')}
           </Button>
+          <RevokeAllButton />
         </div>
       </CardHeader>
       <CardContent>
@@ -128,6 +132,41 @@ export function WalletsTab() {
       {adjustTarget && <AdjustDialog wallet={adjustTarget} onClose={() => setAdjustTarget(null)} />}
       {manageTarget && <UserDialog wallet={manageTarget} onClose={() => setManageTarget(null)} />}
     </Card>
+  );
+}
+
+function RevokeAllButton() {
+  const { t } = useTranslation();
+  const { toastError } = useAdminErrors();
+  const signOut = useSignOut();
+  const [open, setOpen] = useState(false);
+  const revoke = useMutation({
+    mutationFn: () => adminApi.revokeAllSessions(),
+    // The Owner's own session is revoked too: leave before the next request fails with 401.
+    onSuccess: () => signOut(),
+    onError: (e) => {
+      setOpen(false);
+      toastError(e, t('commercialAdmin.wallets.revokeAll'));
+    },
+  });
+  return (
+    <>
+      <Button size='sm' variant='outline' className='text-destructive h-9 gap-1.5' onClick={() => setOpen(true)}>
+        <LogOut className='size-3.5' />
+        {t('commercialAdmin.wallets.revokeAll')}
+      </Button>
+      <ConfirmDialog
+        open={open}
+        onOpenChange={setOpen}
+        title={t('commercialAdmin.wallets.revokeAllTitle')}
+        desc={t('commercialAdmin.wallets.revokeAllDesc')}
+        cancelBtnText={t('common.buttons.cancel')}
+        confirmText={t('commercialAdmin.wallets.revokeAll')}
+        destructive
+        isLoading={revoke.isPending}
+        handleConfirm={() => revoke.mutate()}
+      />
+    </>
   );
 }
 
