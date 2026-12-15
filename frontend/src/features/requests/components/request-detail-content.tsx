@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { appPath } from '@/lib/app-path';
 import { copyTextToClipboard } from '@/lib/clipboard';
-import { extractNumberID } from '@/lib/utils';
+import { cn, extractNumberID } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -15,14 +15,18 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { JsonViewer } from '@/components/json-tree-view';
 import { useGeneralSettings } from '@/features/system/data/system';
+import { useTenant } from '@/hooks/use-tenant';
+import { useRequestPermissions } from '@/hooks/useRequestPermissions';
 import { ensureFreshAccessToken } from '@/lib/auth-session';
 import { useUsageLogs } from '../data/usage-logs';
+import { retailChargeOf, useRetailCharges } from '../data/retail-charges';
 import { type Request, useRequest, useRequestExecutions } from '../data';
 import { ChunksDialog } from './chunks-dialog';
 import { CurlPreviewDialog } from './curl-preview-dialog';
 import { getStatusColor } from './help';
 import { RequestConversationViewer } from './request-conversation-viewer';
 import { ResponseFlow } from './response-flow';
+import { RetailChargeSummary } from './retail-charge';
 import { parseResponse } from '../utils/response-parser';
 import { parseRequestConversation } from '../utils/request-conversation';
 import { generateRequestCurl, generateExecutionCurl } from '../utils/curl-generator';
@@ -62,6 +66,12 @@ export function RequestDetailContent({ requestId, projectId, previewRequest, isP
   const { data: settings } = useGeneralSettings();
   const { data: requestData, isLoading } = useRequest(requestId, { projectId, disableAutoRefresh: isPreviewStreaming });
   const request = previewRequest ?? requestData;
+  // Tenants get their retail charge in place of the upstream cost the backend masks for them.
+  const { isTenant } = useTenant();
+  // Without system channel access the backend returns no channel, so the overview leaves the field out.
+  const { canViewChannels } = useRequestPermissions();
+  const retailCharges = useRetailCharges(request ? [request] : [], isTenant && !previewRequest);
+  const retailCharge = request ? retailChargeOf(retailCharges.data, request.id) : undefined;
 
   // Auto-select the appropriate request-body view once data is available:
   // use the conversation view only when the body actually parses as a conversation.
@@ -409,16 +419,18 @@ export function RequestDetailContent({ requestId, projectId, previewRequest, isP
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <div className='grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3'>
-            <div className='bg-muted/30 flex items-center justify-between gap-2 rounded-lg border px-3 py-2'>
-              <div className='flex items-center gap-2'>
-                <Database className='text-primary h-3.5 w-3.5' />
-                <span className='text-xs font-medium'>{t('requests.columns.channel')}</span>
+          <div className={cn('grid grid-cols-1 gap-2 sm:grid-cols-2', canViewChannels && 'lg:grid-cols-3')}>
+            {canViewChannels && (
+              <div className='bg-muted/30 flex items-center justify-between gap-2 rounded-lg border px-3 py-2'>
+                <div className='flex items-center gap-2'>
+                  <Database className='text-primary h-3.5 w-3.5' />
+                  <span className='text-xs font-medium'>{t('requests.columns.channel')}</span>
+                </div>
+                <p className='bg-background rounded border px-2 py-0.5 font-mono text-xs'>
+                  {request.channel?.name || executions?.edges?.[0]?.node?.channel?.name || t('requests.columns.unknown')}
+                </p>
               </div>
-              <p className='bg-background rounded border px-2 py-0.5 font-mono text-xs'>
-                {request.channel?.name || executions?.edges?.[0]?.node?.channel?.name || t('requests.columns.unknown')}
-              </p>
-            </div>
+            )}
 
             <div className='bg-muted/30 flex items-center justify-between gap-2 rounded-lg border px-3 py-2'>
               <div className='flex items-center gap-2'>
@@ -515,7 +527,7 @@ export function RequestDetailContent({ requestId, projectId, previewRequest, isP
                     <span className='text-muted-foreground text-xs font-medium'>{t('usageLogs.columns.inputLabel')}</span>
                     <div className='mt-1'>
                       <p className='text-sm font-semibold'>{usage.promptTokens.toLocaleString()}</p>
-                      <p className='text-muted-foreground text-xs'>{renderCost(promptCost)}</p>
+                      {!isTenant && <p className='text-muted-foreground text-xs'>{renderCost(promptCost)}</p>}
                     </div>
                   </div>
                   <div className='bg-muted/30 flex flex-col justify-center rounded-lg border px-2.5 py-2'>
@@ -527,7 +539,7 @@ export function RequestDetailContent({ requestId, projectId, previewRequest, isP
                           {t('requests.columns.reasoning')}: {reasoningTokens.toLocaleString()}
                         </p>
                       )}
-                      <p className='text-muted-foreground text-xs'>{renderCost(completionCost)}</p>
+                      {!isTenant && <p className='text-muted-foreground text-xs'>{renderCost(completionCost)}</p>}
                     </div>
                   </div>
                   <div className='bg-muted/30 flex flex-col justify-center rounded-lg border px-2.5 py-2'>
@@ -551,21 +563,30 @@ export function RequestDetailContent({ requestId, projectId, previewRequest, isP
                           {t('requests.columns.writeCache')}: {writeCachedTokens.toLocaleString()}
                         </p>
                       )}
-                      <p className='text-muted-foreground text-xs'>{renderCost(cost > 0 ? (cacheReadCost || 0) + (cacheWriteCost || 0) : null)}</p>
+                      {!isTenant && <p className='text-muted-foreground text-xs'>{renderCost(cost > 0 ? (cacheReadCost || 0) + (cacheWriteCost || 0) : null)}</p>}
                     </div>
                   </div>
                   <div className='bg-muted/30 flex flex-col justify-center rounded-lg border px-2.5 py-2'>
                     <span className='text-muted-foreground text-xs font-medium'>{t('usageLogs.columns.totalTokens')}</span>
                     <div className='mt-1'>
                       <p className='text-sm font-semibold'>{usage.totalTokens.toLocaleString()}</p>
-                      <p className='text-muted-foreground text-xs'>{renderCost(cost)}</p>
+                      {!isTenant && <p className='text-muted-foreground text-xs'>{renderCost(cost)}</p>}
                     </div>
                   </div>
                 </div>
+                {isTenant && <RetailChargeSummary charge={retailCharge} loading={retailCharges.isLoading} />}
               </CardContent>
             </Card>
           );
         })()}
+
+      {isTenant && !(usageLogs && usageLogs.edges.length > 0) && request && (
+        <Card className='border-0 shadow-sm'>
+          <CardContent className='pt-4'>
+            <RetailChargeSummary charge={retailCharge} loading={retailCharges.isLoading} />
+          </CardContent>
+        </Card>
+      )}
 
       <Card className='border-0 shadow-sm'>
         <CardContent className='p-0'>

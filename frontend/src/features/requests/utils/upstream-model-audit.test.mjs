@@ -92,8 +92,9 @@ test('Realtime request audit uses the recorded routed model while other formats 
   assert.match(requestColumns, /realtimeRouteModel \? \(/);
   assert.match(requestColumns, /<IconInfoCircle className='h-3\.5 w-3\.5' \/>/);
   for (const locale of ['en', 'zh-CN']) {
-    const tooltip = i18n.getFixedT(locale)('requests.tooltips.realtimeRoutedModel', { model: 'gpt-realtime-2.1-mini' });
+    const tooltip = i18n.getFixedT(locale)('requests.tooltips.realtimeRoutedModel', { model: 'gpt-realtime-2.1-mini', brand: 'AI Routers' });
     assert.ok(tooltip.includes('gpt-realtime-2.1-mini'));
+    assert.ok(tooltip.includes('AI Routers'));
     assert.ok(!tooltip.includes('{{'));
   }
 });

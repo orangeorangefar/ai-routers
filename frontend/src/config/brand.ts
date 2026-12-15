@@ -4,6 +4,8 @@
 //   frontend/src/components/layout/app-header.tsx
 //   frontend/src/features/auth/auth-layout.tsx
 //   frontend/src/routes/__root.tsx
+// 注意事项:
+//   默认值只在后端品牌接口返回前顶替显示：不要在这里写客服邮箱、域名或赠送额度，免得加载期间展示不存在的承诺。
 
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -13,18 +15,19 @@ export const DEFAULT_BRAND: PublicBrandInfo = {
   brand_name: 'AI Routers',
   brand_name_zh: 'AI Routers',
   brand_tagline: 'Route every AI model on one unified cloud.',
-  brand_tagline_zh: '统一路由全球大模型，毫秒级生产交付。',
+  brand_tagline_zh: '一个统一入口，路由所有主流 AI 模型。',
   brand_description:
     'One API key for OpenAI, Claude, Gemini, and DeepSeek — built with adaptive latency routing, three-state circuit breaking, atomic billing, and full observability.',
   brand_description_zh:
-    '一个 API Key 畅连 OpenAI、Claude、Gemini 与 DeepSeek 全系模型——内置自适应延迟评分路由、三态熔断隔离、并发防刷穿计费与全链路观测。',
+    '一个 API Key 接入 OpenAI、Claude、Gemini 与 DeepSeek 全系模型，内置自适应延迟路由、三态熔断、原子计费与全链路观测。',
   brand_logo_url: '',
-  support_email: 'support@airouters.dev',
+  // Contact details and the welcome credit are shown only once the backend reports them.
+  support_email: '',
   public_api_base_url: '',
   allow_self_registration: true,
   default_currency: 'CNY',
   cny_per_usd: 7.2,
-  welcome_credit_usd: 1.0,
+  welcome_credit_usd: 0,
 };
 
 export function usePublicBrand() {

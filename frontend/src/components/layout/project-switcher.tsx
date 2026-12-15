@@ -12,6 +12,10 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { useMyProjects } from '@/features/projects/data/projects';
 
+// Self-registered users own a project named "Personal-{userId}" (internal/commercial/service_register.go);
+// show it as their personal workspace instead of the internal name.
+const PERSONAL_PROJECT_NAME = /^Personal-\d+$/;
+
 // Keeps the selected project valid against the user's project list. Called from
 // the layout so it runs even while the switcher is hidden outside the project module.
 export function useEnsureSelectedProject() {
@@ -72,7 +76,8 @@ export function ProjectSwitcher() {
     return null;
   }
 
-  const displayName = selectedProject?.name || t('sidebar.projectSwitcher.selectProject');
+  const projectLabel = (name: string) => (PERSONAL_PROJECT_NAME.test(name) ? t('sidebar.projectSwitcher.personal') : name);
+  const displayName = selectedProject?.name ? projectLabel(selectedProject.name) : t('sidebar.projectSwitcher.selectProject');
 
   return (
     <DropdownMenu>
@@ -90,7 +95,7 @@ export function ProjectSwitcher() {
               <FolderKanban className='size-4 shrink-0' />
             </div>
             <div className='flex flex-col'>
-              <span className='text-sm font-medium'>{project.name}</span>
+              <span className='text-sm font-medium'>{projectLabel(project.name)}</span>
             </div>
             {selectedProjectId === project.id && <DropdownMenuShortcut>✓</DropdownMenuShortcut>}
           </DropdownMenuItem>

@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react';
+import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { Search, Loader2 } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -9,6 +10,7 @@ import { DateRangePicker, type DateTimeRangeValue } from '@/components/date-rang
 import { buildDateRangeWhereClause } from '@/utils/date-range';
 import { formatNumber } from '@/utils/format-number';
 import { useGeneralSettings } from '@/features/system/data/system';
+import { useTenant } from '@/hooks/use-tenant';
 import { useUsageStatsByUser } from './data/usage-stats';
 import { Input } from '@/components/ui/input';
 import {
@@ -36,6 +38,8 @@ export default function UsageStatisticsPage() {
 
   const { data, isLoading, isFetching, error } = useUsageStatsByUser(timeWindowParam);
   const { data: generalSettings, isLoading: isSettingsLoading } = useGeneralSettings();
+  // The backend reports 0 cost to tenants (upstream cost is masked); their charges live on the billing page.
+  const { isTenant } = useTenant();
 
   const currencyCode = generalSettings?.currencyCode || 'USD';
   const locale = i18n.language.startsWith('zh') ? 'zh-CN' : 'en-US';
@@ -74,20 +78,23 @@ export default function UsageStatisticsPage() {
   if (error) {
     return (
       <div className='flex-1 space-y-4 p-8 pt-6'>
-        <div className='text-red-500'>{t('common.loadError')} {error.message}</div>
+        <div className='text-destructive text-sm'>{t('common.loadError')} {error.message}</div>
       </div>
     );
   }
 
   return (
     <>
-      <PageHeader title={t('sidebar.items.usageStats')} description={t('usageStats.description')} />
+      <PageHeader
+        title={t('sidebar.items.usageStats')}
+        description={isTenant ? t('usageStats.tenantDescription') : t('usageStats.description')}
+      />
 
       <Main fixed className='flex flex-col'>
-        <div className='flex items-center justify-between gap-4 mb-4 flex-shrink-0'>
-          <div className='flex items-center gap-2'>
-            <div className='relative w-72'>
-              <Search className='absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground' />
+        <div className='mb-4 flex flex-shrink-0 flex-wrap items-center justify-between gap-2'>
+          <div className='flex flex-wrap items-center gap-2'>
+            <div className='relative w-full sm:w-72'>
+              <Search className='text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2' />
               <Input
                 type='search'
                 placeholder={t('search.placeholder')}
@@ -108,6 +115,14 @@ export default function UsageStatisticsPage() {
               </Button>
             )}
           </div>
+          {isTenant && (
+            <p className='text-muted-foreground text-xs'>
+              {t('usageStats.chargesOnBilling')}{' '}
+              <Link to='/billing' className='text-foreground font-medium underline underline-offset-2'>
+                {t('requests.retailCharge.openBilling')}
+              </Link>
+            </p>
+          )}
         </div>
 
         <div className='shadow-soft relative flex-1 overflow-auto overflow-x-hidden rounded-2xl border border-[var(--table-border)]'>
@@ -125,7 +140,9 @@ export default function UsageStatisticsPage() {
                   <TableHead className='text-muted-foreground border-0 text-xs font-semibold tracking-wider uppercase'>{t('dashboard.stats.user')}</TableHead>
                   <TableHead className='text-right text-muted-foreground border-0 text-xs font-semibold tracking-wider uppercase'>{t('dashboard.stats.requestCount')}</TableHead>
                   <TableHead className='text-right text-muted-foreground border-0 text-xs font-semibold tracking-wider uppercase'>{t('dashboard.stats.tokenCount')}</TableHead>
-                  <TableHead className='text-right text-muted-foreground border-0 text-xs font-semibold tracking-wider uppercase'>{t('dashboard.stats.userCost')}</TableHead>
+                  {!isTenant && (
+                    <TableHead className='text-right text-muted-foreground border-0 text-xs font-semibold tracking-wider uppercase'>{t('dashboard.stats.userCost')}</TableHead>
+                  )}
                 </TableRow>
               </TableHeader>
               <TableBody className='space-y-1 !bg-[var(--table-background)] p-2'>
@@ -138,7 +155,9 @@ export default function UsageStatisticsPage() {
                     <TableCell className='font-medium border-0 bg-inherit px-4 py-3'>{item.userName}</TableCell>
                     <TableCell className='text-right font-mono text-sm border-0 bg-inherit px-4 py-3'>{formatNumber(item.requestCount)}</TableCell>
                     <TableCell className='text-right font-mono text-sm border-0 bg-inherit px-4 py-3'>{formatNumber(item.totalTokens)}</TableCell>
-                    <TableCell className='text-right font-mono text-sm border-0 bg-inherit px-4 py-3'>{formatCurrency(item.totalCost)}</TableCell>
+                    {!isTenant && (
+                      <TableCell className='text-right font-mono text-sm border-0 bg-inherit px-4 py-3'>{formatCurrency(item.totalCost)}</TableCell>
+                    )}
                   </TableRow>
                 ))}
               </TableBody>

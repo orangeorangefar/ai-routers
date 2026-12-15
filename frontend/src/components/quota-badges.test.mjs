@@ -1211,9 +1211,9 @@ test('period quota hint keys are aligned between en and zh-CN locales', () => {
   }
   // The generic key is the log-derived wording again; the provider explanation
   // no longer lives in it.
-  assert.match(enSystem['quota.label.period_quota_hint'], /Estimated from the cost AxonHub logged/);
+  assert.match(enSystem['quota.label.period_quota_hint'], /Estimated from the cost the gateway logged/);
   assert.doesNotMatch(enSystem['quota.label.period_quota_hint'], /reports the window's money/);
-  assert.match(zhSystem['quota.label.period_quota_hint'], /AxonHub 记录/);
+  assert.match(zhSystem['quota.label.period_quota_hint'], /网关记录/);
 });
 
 // Compile the production account list, bars and the affected QuotaRow branches.
