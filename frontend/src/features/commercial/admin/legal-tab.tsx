@@ -8,11 +8,13 @@
 // 注意事项:
 //   内容有变化的保存会让版本号 +1，内容不变则返回原版本。注册时只记录服务条款与隐私政策的同意：
 //   新版本会让停在旧版本上的注册提交失败 (legal_outdated)，已注册用户不会被要求重新同意，旧版本保留。
+//   正文只在编辑器里：有未保存的修改时，换文档或语言、切后台标签页和离开页面前都要先确认。
 import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { ConfirmDialog } from '@/components/confirm-dialog';
+import { LeaveGuard } from '@/components/leave-guard';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -30,8 +32,20 @@ export function LegalTab() {
   const { t } = useTranslation();
   const [slug, setSlug] = useState<string>(LEGAL_SLUGS[0]);
   const [locale, setLocale] = useState<string>('zh');
+  const [dirty, setDirty] = useState(false);
+  // A document or language picked while the editor has unsaved changes, until the Owner confirms.
+  const [pending, setPending] = useState<{ slug: string; locale: string } | null>(null);
   const docs = useQuery({ queryKey: ['commercial-admin', 'legal-docs'], queryFn: () => adminApi.listLegalDocs() });
   const doc = docs.data?.items.find((d) => d.slug === slug && d.locale === locale) ?? null;
+
+  const open = (next: { slug: string; locale: string }) => {
+    if (dirty) {
+      setPending(next);
+      return;
+    }
+    setSlug(next.slug);
+    setLocale(next.locale);
+  };
 
   return (
     <Card>
@@ -41,7 +55,7 @@ export function LegalTab() {
           <CardDescription>{t('commercialAdmin.legal.desc')}</CardDescription>
         </div>
         <div className='flex flex-wrap gap-2'>
-          <Select value={slug} onValueChange={setSlug}>
+          <Select value={slug} onValueChange={(v) => open({ slug: v, locale })}>
             <SelectTrigger size='sm' className='w-44' aria-label={t('commercialAdmin.legal.document')}>
               <SelectValue />
             </SelectTrigger>
@@ -53,7 +67,7 @@ export function LegalTab() {
               ))}
             </SelectContent>
           </Select>
-          <Select value={locale} onValueChange={setLocale}>
+          <Select value={locale} onValueChange={(v) => open({ slug, locale: v })}>
             <SelectTrigger size='sm' className='w-32' aria-label={t('commercialAdmin.legal.language')}>
               <SelectValue />
             </SelectTrigger>
@@ -69,14 +83,39 @@ export function LegalTab() {
       </CardHeader>
       <CardContent>
         <QueryBlock query={docs} count={docs.data ? 1 : 0} empty={t('commercialAdmin.common.noData')}>
-          <LegalEditor key={`${slug}/${locale}/${doc?.version ?? 0}`} slug={slug} locale={locale} doc={doc} />
+          <LegalEditor key={`${slug}/${locale}/${doc?.version ?? 0}`} slug={slug} locale={locale} doc={doc} onDirtyChange={setDirty} />
         </QueryBlock>
+        <ConfirmDialog
+          open={pending !== null}
+          onOpenChange={(v) => !v && setPending(null)}
+          title={t('commercialAdmin.common.discardTitle')}
+          desc={t('commercialAdmin.common.discardDesc')}
+          cancelBtnText={t('common.buttons.cancel')}
+          confirmText={t('commercialAdmin.common.discard')}
+          destructive
+          handleConfirm={() => {
+            if (pending) {
+              setSlug(pending.slug);
+              setLocale(pending.locale);
+            }
+            setDirty(false);
+            setPending(null);
+          }}
+        />
+        <LeaveGuard when={dirty} title={t('commercialAdmin.common.discardTitle')} desc={t('commercialAdmin.common.discardDesc')} />
       </CardContent>
     </Card>
   );
 }
 
-function LegalEditor({ slug, locale, doc }: { slug: string; locale: string; doc: LegalDoc | null }) {
+interface LegalEditorProps {
+  slug: string;
+  locale: string;
+  doc: LegalDoc | null;
+  onDirtyChange: (dirty: boolean) => void;
+}
+
+function LegalEditor({ slug, locale, doc, onDirtyChange }: LegalEditorProps) {
   const { t } = useTranslation();
   const { toastError } = useAdminErrors();
   const refresh = useRefreshAdmin();
@@ -89,12 +128,20 @@ function LegalEditor({ slug, locale, doc }: { slug: string; locale: string; doc:
   const titleError = titleLength > TITLE_MAX ? t('commercialAdmin.common.tooLong', { max: TITLE_MAX }) : undefined;
   const bodyError = bodyBytes > BODY_MAX_BYTES ? t('commercialAdmin.legal.bodyTooLarge') : undefined;
   const changed = title !== (doc?.title ?? '') || body !== (doc?.body_markdown ?? '');
+  const edit = (next: { title?: string; body?: string }) => {
+    const nextTitle = next.title ?? title;
+    const nextBody = next.body ?? body;
+    setTitle(nextTitle);
+    setBody(nextBody);
+    onDirtyChange(nextTitle !== (doc?.title ?? '') || nextBody !== (doc?.body_markdown ?? ''));
+  };
   const valid = titleLength > 0 && body.trim() !== '' && !titleError && !bodyError;
 
   const save = useMutation({
     mutationFn: () => adminApi.saveLegalDoc(slug, locale, title.trim(), body),
     onSuccess: (saved) => {
       setConfirming(false);
+      onDirtyChange(false);
       if (doc && saved.version === doc.version) toast.info(t('commercialAdmin.legal.unchanged'));
       else toast.success(t('commercialAdmin.legal.saved', { version: saved.version }));
       refresh();
@@ -113,7 +160,7 @@ function LegalEditor({ slug, locale, doc }: { slug: string; locale: string; doc:
           : t('commercialAdmin.legal.none')}
       </p>
       <FormField id='legal-title' label={t('commercialAdmin.legal.titleField')} error={titleError}>
-        <Input id='legal-title' value={title} aria-invalid={Boolean(titleError)} onChange={(e) => setTitle(e.target.value)} />
+        <Input id='legal-title' value={title} aria-invalid={Boolean(titleError)} onChange={(e) => edit({ title: e.target.value })} />
       </FormField>
       <div className='grid gap-4 lg:grid-cols-2'>
         <FormField
@@ -128,7 +175,7 @@ function LegalEditor({ slug, locale, doc }: { slug: string; locale: string; doc:
             className='h-[28rem] font-mono text-xs field-sizing-fixed'
             value={body}
             aria-invalid={Boolean(bodyError)}
-            onChange={(e) => setBody(e.target.value)}
+            onChange={(e) => edit({ body: e.target.value })}
           />
         </FormField>
         <div className='min-w-0 space-y-1.5'>

@@ -42,6 +42,8 @@
       "codesTitle": "保存恢复码",
       "codesWarning": "这些恢复码只显示这一次。手机丢失或无法使用验证器时，每个恢复码可以代替验证码登录一次。请保存在安全的地方。",
       "codesFileTitle": "{{brand}} 两步验证恢复码",
+      "codesLeaveTitle": "还没保存恢复码，确定离开？",
+      "codesLeaveBody": "恢复码只显示这一次。丢了验证器时，只能用恢复码登录。离开后如果还能登录，可以回到本页重新生成恢复码。",
       "codesSaved": "我已经保存好这些恢复码",
       "regenerate": "重新生成恢复码",
       "regenerateTitle": "重新生成恢复码",

@@ -9,6 +9,7 @@
 // 注意事项:
 //   PUT 整体替换：表单之外的字段从 GET 结果原样带回（formToSettings），locked_by_server 里的字段只读。
 //   查询数据换新时用渲染期比对重设表单；TanStack Query 的结构共享保证内容不变时引用不变，不会冲掉未保存的修改。
+//   有未保存的修改时，切换后台标签页（改 ?tab= 的跳转）、离开页面或刷新前要先确认。
 import { Fragment, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -17,6 +18,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { LeaveGuard } from '@/components/leave-guard';
 import { adminApi, type AdminSettings } from './admin-api';
 import { useAdminErrors } from './hooks';
 import { QueryBlock } from './shared';
@@ -283,6 +285,12 @@ export function SettingsTab() {
               {save.isPending ? t('common.buttons.saving') : t('common.buttons.save')}
             </Button>
           </div>
+          <LeaveGuard
+            when={dirty}
+            title={t('commercialAdmin.common.discardTitle')}
+            desc={t('commercialAdmin.common.discardDesc')}
+            confirmText={t('commercialAdmin.settings.discard')}
+          />
         </div>
       </SettingsContext>
     </QueryBlock>

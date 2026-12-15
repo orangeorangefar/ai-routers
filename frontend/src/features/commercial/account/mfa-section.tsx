@@ -6,7 +6,7 @@
 //   frontend/src/locales/en/account.json
 //   frontend/src/locales/zh-CN/account.json
 // 注意事项:
-//   恢复码只在开通和重新生成时返回一次，用户确认已保存前不能收起。
+//   恢复码只在开通和重新生成时返回一次，用户确认已保存前不能收起；站内跳转、刷新和关闭页面也要先确认。
 //   密码或验证码错误回 400（invalid_password / mfa_invalid），不是 401；401 才表示会话失效。
 //   商业功能关闭时接口回 404 mfa_unavailable，只显示不可用说明，不给开通入口。
 import { type ReactNode, useState } from 'react';
@@ -23,6 +23,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
+import { LeaveGuard } from '@/components/leave-guard';
 import { PasswordInput } from '@/components/password-input';
 import { commercialAccountApi } from '../api';
 import { CopyIconButton, LoadError } from '../billing/parts';
@@ -310,6 +311,7 @@ function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void 
       <Button disabled={!saved} onClick={onDone} data-testid='mfa-codes-done'>
         {t('account.actions.done')}
       </Button>
+      <LeaveGuard when={!saved} title={t('account.mfa.codesLeaveTitle')} desc={t('account.mfa.codesLeaveBody')} />
     </div>
   );
 }

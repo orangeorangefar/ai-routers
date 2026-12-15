@@ -42,6 +42,8 @@
       "codesTitle": "Save your recovery codes",
       "codesWarning": "These codes are shown only once. If you lose your phone or can't use your authenticator, each code signs you in once instead of a code. Keep them somewhere safe.",
       "codesFileTitle": "{{brand}} two-factor recovery codes",
+      "codesLeaveTitle": "Leave without saving your recovery codes?",
+      "codesLeaveBody": "These codes are shown only this once. If you lose your authenticator app, a recovery code is the only way to sign in. While you can still sign in, you can generate new codes on this page.",
       "codesSaved": "I've saved these recovery codes",
       "regenerate": "Generate new recovery codes",
       "regenerateTitle": "Generate new recovery codes",

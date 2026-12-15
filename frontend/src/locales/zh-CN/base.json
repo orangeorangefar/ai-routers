@@ -239,6 +239,8 @@
   "common.buttons.openMenu": "打开菜单",
   "common.buttons.close": "关闭",
   "common.buttons.retry": "重试",
+  "common.leaveGuard.stay": "留在此页",
+  "common.leaveGuard.leave": "离开",
   "common.status.inactiveRetry": "连接失败 - 点击重试",
   "common.actions.openMenu": "打开菜单",
   "common.actions.edit": "编辑",

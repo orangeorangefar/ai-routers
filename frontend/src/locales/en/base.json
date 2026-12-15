@@ -149,6 +149,8 @@
   "common.buttons.openMenu": "Open menu",
   "common.buttons.close": "Close",
   "common.buttons.retry": "Retry",
+  "common.leaveGuard.stay": "Stay",
+  "common.leaveGuard.leave": "Leave",
   "common.status.inactiveRetry": "Inactive - click to retry",
   "common.actions.openMenu": "Open menu",
   "common.actions.edit": "Edit",
