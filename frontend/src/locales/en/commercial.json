@@ -212,6 +212,9 @@
     "errors": {
       "notFoundTitle": "Page Not Found",
       "notFoundSubtitle": "The page you requested does not exist or has been moved.",
+      "generalTitle": "Something went wrong",
+      "generalSubtitle": "Try again in a moment. If it keeps happening, reload the page.",
+      "goHome": "Back to Home",
       "goBack": "Go Back",
       "goPortal": "Go to Portal",
       "goConsole": "Open Console",

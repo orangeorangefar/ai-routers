@@ -165,12 +165,11 @@ export function useOIDCAuthorize(redirect?: string) {
         storeOIDCRedirect(redirect);
         window.location.href = response.data.url;
       } else {
-        toast.error('Invalid authorization URL received');
+        toast.error(i18n.t('auth.signIn.oidc.invalidUrl'));
       }
     },
     onError: (error: unknown) => {
-      const errorMessage = error instanceof Error ? error.message : 'Failed to initialize SSO login';
-      toast.error(errorMessage);
+      toast.error(i18n.t('auth.signIn.oidc.startFailed'), { description: error instanceof Error ? error.message : undefined });
     },
   });
 }
@@ -217,8 +216,7 @@ export function useOIDCExchange() {
       void landingPathAfterSignIn(data.user).then((redirectPath) => router.navigate({ to: redirectPath }));
     },
     onError: (error: unknown) => {
-      const errorMessage = error instanceof Error ? error.message : 'SSO login failed';
-      toast.error(errorMessage);
+      toast.error(i18n.t('auth.signIn.oidc.failed'), { description: error instanceof Error ? error.message : undefined });
       router.navigate({ to: '/sign-in', search: { redirect: consumeOIDCRedirect() } });
     },
   });
