@@ -147,14 +147,14 @@ function ModelRow({ m, currency, cnyPerUsd }: { m: PublicModelPricing; currency:
       : m.price_source === 'model_library'
         ? t('commercial.portal.pricing.sourceLibrary')
         : undefined;
-  const cell = 'px-4 py-3 font-mono text-xs tabular-nums whitespace-nowrap';
+  const cell = 'px-4 py-3 align-top font-mono text-xs tabular-nums whitespace-nowrap';
   return (
     <tr className='hover:bg-secondary/50 transition-colors'>
-      <td className='px-4 py-3 align-top'>
+      <td className='min-w-48 px-4 py-3 align-top'>
         <CopyTextButton
           text={m.model_id}
           label={t('commercial.portal.pricing.copyModel', { model: m.model_id })}
-          className='text-left font-mono text-xs font-medium break-all hover:underline'
+          className='text-left font-mono text-xs font-medium break-words hover:underline'
         >
           {m.model_id}
         </CopyTextButton>
@@ -165,7 +165,7 @@ function ModelRow({ m, currency, cnyPerUsd }: { m: PublicModelPricing; currency:
           </div>
         )}
       </td>
-      <td className='px-4 py-3 align-top text-xs capitalize'>{m.developer || '—'}</td>
+      <td className='px-4 py-3 align-top text-xs'>{m.developer || '—'}</td>
       {m.priced ? (
         <>
           <td className={cell} title={source}>
@@ -191,7 +191,7 @@ function ModelRow({ m, currency, cnyPerUsd }: { m: PublicModelPricing; currency:
       )}
       <td className={cell}>{formatContext(m.context_window)}</td>
       <td className='px-4 py-3 align-top'>
-        <div className='flex flex-wrap gap-1'>
+        <div className='flex min-w-max gap-1'>
           {m.reasoning && (
             <Badge variant='secondary' className='text-[10px]'>
               {t('commercial.portal.pricing.filterReasoning')}
@@ -345,7 +345,7 @@ export function PricingSection({ pricing }: { pricing: UseQueryResult<PublicPric
             {t('commercial.portal.pricing.allDevelopers')}
           </Pill>
           {developers.map((d) => (
-            <Pill key={d} active={developer === d} onClick={() => setDeveloper(d)} className='capitalize'>
+            <Pill key={d} active={developer === d} onClick={() => setDeveloper(d)}>
               {d}
             </Pill>
           ))}

@@ -316,7 +316,7 @@ export default function CommercialPortal() {
                         </div>
                         <div className='flex items-start justify-between gap-3'>
                           <dt className='text-muted-foreground shrink-0'>{t('commercial.billing.plans.models')}</dt>
-                          <dd className='text-right font-mono text-xs break-all'>
+                          <dd className='text-right font-mono text-xs break-words'>
                             {plan.allowed_models?.length ? plan.allowed_models.join(', ') : t('commercial.billing.plans.allModels')}
                           </dd>
                         </div>

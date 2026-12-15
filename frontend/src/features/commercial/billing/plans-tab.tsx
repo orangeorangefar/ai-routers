@@ -95,7 +95,7 @@ export function PlansTab({
                   </div>
                   <div className='flex justify-between gap-3'>
                     <dt className='text-muted-foreground shrink-0'>{t('commercial.billing.plans.models')}</dt>
-                    <dd className='truncate text-right' title={plan.allowed_models?.join(', ')}>
+                    <dd className='min-w-0 text-right break-words'>
                       {plan.allowed_models?.length ? plan.allowed_models.join(', ') : t('commercial.billing.plans.allModels')}
                     </dd>
                   </div>

@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { AxonHubLogo } from '@/components/axonhub-logo';
 import { usePublicBrand } from '@/config/brand';
 
@@ -6,11 +7,12 @@ import { usePublicBrand } from '@/config/brand';
  * Uses CSS variables so it renders crisply in both Light and Dark themes.
  */
 export default function AutoRouterDiagram() {
+  const { t } = useTranslation();
   const { displayName } = usePublicBrand();
   return (
     <div className='text-foreground w-full select-none'>
       <svg viewBox='60 10 546 330' role='img' aria-labelledby='auto-router-title' className='h-auto w-full' preserveAspectRatio='xMinYMid meet'>
-        <title id='auto-router-title'>{displayName} Routing Topology</title>
+        <title id='auto-router-title'>{t('commercial.auth.diagramTitle', { brand: displayName })}</title>
 
         <style>{`
           .ar-dash {

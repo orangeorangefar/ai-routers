@@ -21,7 +21,7 @@
       "initDescription": "欢迎部署 {{brand}}！请设置首位系统管理员账号与站点品牌名称，完成后即可启用网关与商业化计费。",
       "signInTitle": "登录到 {{brand}}",
       "signInSubtitle": "登录您的 {{brand}} 控制台，管理 API 密钥、额度与用量",
-      "signInAgreement": "登录即表示您同意遵守 {{brand}} 服务条款与 API 合理使用规范。",
+      "signInAgreement": "登录即表示你同意 {{brand}} 的<terms>服务条款</terms>与<aup>合理使用政策</aup>。",
       "signInLink": "立即登录",
       "registerSubmit": "创建账号",
       "signIn": {
@@ -94,7 +94,8 @@
         "confirmPassword": "确认新密码",
         "submit": "重设密码",
         "success": "密码已重设，所有设备都已退出登录，请用新密码登录。"
-      }
+      },
+      "diagramTitle": "{{brand}} 路由示意图"
     },
     "portal": {
       "badge": "AI 统一路由云",
@@ -120,7 +121,7 @@
       },
       "features": {
         "eyebrow": "产品能力",
-        "title": "一个 API Key，调用多家模型",
+        "title": "接入一次，调用多家模型",
         "subtitle": "兼容主流 SDK 与 AI 编程工具，按量计费，也可以购买套餐。",
         "billing": "预扣式计费",
         "billingDesc": "调用前按估算预留额度，完成后按实际用量结算。余额不足时新请求会被拒绝；每次调用的扣费明细都能在控制台查到。",

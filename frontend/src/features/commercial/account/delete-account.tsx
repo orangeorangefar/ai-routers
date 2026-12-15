@@ -87,9 +87,9 @@ export function DeleteAccount() {
                 ? t('account.delete.balanceAndPlan', { amount: formatUSD(balance, 2) })
                 : hasPlan
                   ? t('account.delete.planOnly')
-                  : t('account.delete.balanceOnly', { amount: formatUSD(balance, 2) })}{' '}
-              {t('account.delete.refundFirst')}
+                  : t('account.delete.balanceOnly', { amount: formatUSD(balance, 2) })}
             </p>
+            <p>{t('account.delete.refundFirst')}</p>
             {contact && (
               <p>
                 {t('account.delete.contact')}{' '}

@@ -21,7 +21,7 @@
       "initDescription": "Welcome to {{brand}}! Configure the initial System Owner account and platform brand name to activate your gateway.",
       "signInTitle": "Log in to {{brand}}",
       "signInSubtitle": "Sign in to your {{brand}} console to manage API keys, balance & usage",
-      "signInAgreement": "By signing in, you agree to the {{brand}} Terms of Service and Acceptable API Use Policy.",
+      "signInAgreement": "By signing in, you agree to the {{brand}} <terms>Terms of Service</terms> and <aup>Acceptable Use Policy</aup>.",
       "signInLink": "Sign in",
       "registerSubmit": "Create Account",
       "signIn": {
@@ -94,7 +94,8 @@
         "confirmPassword": "Confirm new password",
         "submit": "Reset password",
         "success": "Password reset. Every device was signed out; sign in with the new password."
-      }
+      },
+      "diagramTitle": "{{brand}} routing diagram"
     },
     "portal": {
       "badge": "AI Routing Cloud",
@@ -120,7 +121,7 @@
       },
       "features": {
         "eyebrow": "Features",
-        "title": "One API key for many model providers",
+        "title": "Integrate once, call many providers",
         "subtitle": "Works with popular SDKs and AI coding tools. Pay as you go, or buy a plan.",
         "billing": "Pre-authorized billing",
         "billingDesc": "Each call reserves an estimated amount first and is settled on actual usage when it finishes. New calls are refused when your balance runs out, and every charge is itemized in the console.",
