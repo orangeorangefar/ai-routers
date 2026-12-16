@@ -72,7 +72,7 @@ func (p *EasyPayProvider) CreateCheckout(_ context.Context, req CheckoutRequest)
 		"notify_url":   req.NotifyURL,
 		"return_url":   req.ReturnURL,
 		"name":         req.Subject,
-		"money":        fmt.Sprintf("%.2f", float64(req.AmountCNYCents)/100.0),
+		"money":        yuan(req.AmountCNYCents),
 	}
 	sign := SignEasyPay(params, p.Key)
 
@@ -186,7 +186,7 @@ func (p *EasyPayProvider) QueryOrder(ctx context.Context, orderNo, _ string) (*N
 		return nil, fmt.Errorf("easypay order query: unexpected answer (HTTP %d)", status)
 	}
 	switch {
-	case ans.Code == "-1": // order not found: the buyer never opened the payment page
+	case ans.Code == "-1" && isEasyPayOrderNotFound(ans.Msg): // order not found (some forks also use -1 for auth errors)
 		return &NotifyResult{OrderNo: orderNo, Currency: "CNY", TradeStatus: "NOT_FOUND"}, nil
 	case ans.Code != "1":
 		return nil, fmt.Errorf("easypay order query failed: code %s: %s", ans.Code, ans.Msg)
@@ -224,7 +224,9 @@ func (p *EasyPayProvider) CloseOrder(context.Context, string, string) (*NotifyRe
 func (p *EasyPayProvider) apiURL() string {
 	base := strings.TrimRight(strings.TrimSpace(p.BaseURL), "/")
 	if strings.HasSuffix(base, ".php") { // configured as the submit.php URL itself
-		base = base[:strings.LastIndex(base, "/")]
+		if idx := strings.LastIndex(base, "/"); idx >= 0 {
+			base = base[:idx]
+		}
 	}
 	return base + "/api.php"
 }
@@ -246,14 +248,15 @@ func (p *EasyPayProvider) Refund(ctx context.Context, req RefundRequest) (*Refun
 	if err != nil {
 		return nil, fmt.Errorf("easypay refund: %w", err)
 	}
-	if status >= http.StatusInternalServerError {
+	if status == http.StatusTooManyRequests || status >= http.StatusInternalServerError {
 		return nil, fmt.Errorf("easypay refund: HTTP %d", status)
 	}
 	var ans struct {
 		Code json.Number `json:"code"`
 		Msg  string      `json:"msg"`
 	}
-	if status != http.StatusOK || json.Unmarshal(body, &ans) != nil || ans.Code == "" || ans.Code == "-5" {
+	if status != http.StatusOK || json.Unmarshal(body, &ans) != nil || ans.Code == "" || ans.Code == "-5" ||
+		(ans.Code == "-1" && isEasyPayRefundUnsupported(ans.Msg)) {
 		return nil, ErrRefundNotSupported
 	}
 	res := &RefundResult{OrderNo: req.OrderNo, RefundNo: req.RefundNo, GatewayStatus: "code=" + string(ans.Code)}
@@ -268,4 +271,32 @@ func (p *EasyPayProvider) Refund(ctx context.Context, req RefundRequest) (*Refun
 // QueryRefund is not supported: the EasyPay protocol has no refund query.
 func (p *EasyPayProvider) QueryRefund(context.Context, RefundRequest) (*RefundResult, error) {
 	return nil, ErrQueryNotSupported
+}
+
+func isEasyPayOrderNotFound(msg string) bool {
+	m := strings.ToLower(strings.TrimSpace(msg))
+	if m == "" {
+		return false
+	}
+	for _, bad := range []string{"商户", "key", "pid", "签名", "sign", "密钥", "秘钥", "禁用", "封禁"} {
+		if strings.Contains(m, bad) {
+			return false
+		}
+	}
+	for _, ok := range []string{"不存在", "未找到", "not found", "not exist", "no order"} {
+		if strings.Contains(m, ok) {
+			return true
+		}
+	}
+	return false
+}
+
+func isEasyPayRefundUnsupported(msg string) bool {
+	m := strings.ToLower(strings.TrimSpace(msg))
+	for _, kw := range []string{"不支持退款", "未开启退款", "未开通", "接口不存在", "无此接口", "not support", "disabled", "no act"} {
+		if strings.Contains(m, kw) {
+			return true
+		}
+	}
+	return false
 }

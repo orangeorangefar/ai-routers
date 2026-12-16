@@ -151,6 +151,9 @@ func (s *Service) loadSettings(ctx context.Context) (*RuntimeSettings, error) {
 		if merged.BrandNameZh == "" {
 			merged.BrandNameZh = s.cfg.BrandNameZh
 		}
+		if merged.PublicWebBaseURL == "" {
+			merged.PublicWebBaseURL = s.publicURL
+		}
 	} else {
 		merged = s.defaultRuntimeSettings()
 	}
@@ -366,6 +369,9 @@ func (s *Service) UpdateSettings(ctx context.Context, incoming RuntimeSettings) 
 
 	s.settingsMu.Lock()
 	cp := incoming
+	if cp.PublicWebBaseURL == "" {
+		cp.PublicWebBaseURL = s.publicURL
+	}
 	s.cachedSettings = &cp
 	s.settingsLoaded = time.Now()
 	s.settingsMu.Unlock()

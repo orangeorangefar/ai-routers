@@ -131,7 +131,7 @@ func (s *Service) CreateRefund(ctx context.Context, actorUserID int, orderNo str
 		detail["offline"] = true
 		s.recordPaymentEvent(ctx, PaymentEvent{OrderNo: orderNo, Provider: r.Provider, EventType: paymentEventRefund, Result: paymentResultRefunded}, detail)
 	default:
-		res, callErr := provider.Refund(ctx, refundRequest(ord, r, refundNotifyURL(rs, requestOrigin, ord.Provider)))
+		res, callErr := provider.Refund(ctx, refundRequest(ord, r, refundNotifyURL(rs, s.publicURL, requestOrigin, ord.Provider)))
 		r, err = s.applyRefundAnswer(ctx, r, paymentEventRefund, res, callErr, detail)
 	}
 	out := &RefundOutcome{Refund: r, Replayed: replayed, Result: refundResult(r.Status)}
@@ -151,8 +151,8 @@ func (s *Service) CreateRefund(ctx context.Context, actorUserID int, orderNo str
 
 // refundNotifyURL is where WeChat Pay posts the outcome of a refund: the order's webhook. Without a known
 // public address it is left out, and WeChat Pay falls back to the merchant platform's setting.
-func refundNotifyURL(rs *RuntimeSettings, requestOrigin, provider string) string {
-	base := publicBaseURL(rs, requestOrigin)
+func refundNotifyURL(rs *RuntimeSettings, configuredPublicURL, requestOrigin, provider string) string {
+	base := publicBaseURL(rs, configuredPublicURL, requestOrigin)
 	if base == "" {
 		return ""
 	}
@@ -291,7 +291,7 @@ func (s *Service) syncRefund(ctx context.Context, rs *RuntimeSettings, r *Refund
 	if err != nil {
 		return nil, err
 	}
-	req := refundRequest(ord, r, refundNotifyURL(rs, "", r.Provider))
+	req := refundRequest(ord, r, refundNotifyURL(rs, s.publicURL, "", r.Provider))
 	res, err := provider.QueryRefund(ctx, req)
 	if errors.Is(err, payment.ErrQueryNotSupported) {
 		return r, err

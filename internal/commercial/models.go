@@ -48,6 +48,7 @@ type PaymentProviderSettings struct {
 
 	AlipayEnabled    bool   `json:"alipay_enabled"`
 	AlipayAppID      string `json:"alipay_app_id"`
+	AlipaySellerID   string `json:"alipay_seller_id"`
 	AlipayPrivateKey string `json:"alipay_private_key,omitempty"`
 	AlipayPublicKey  string `json:"alipay_public_key,omitempty"`
 	AlipayGatewayURL string `json:"alipay_gateway_url"`
@@ -401,8 +402,8 @@ type ReportFigures struct {
 	TopupMicro             int64 `json:"topup_micro"`         // paid orders, top-ups and plans alike
 	TopupRefundsMicro      int64 `json:"topup_refunds_micro"` // credits refunded (top-ups, plan orders paid into the wallet), unless the refund failed
 	ForfeitedMicro         int64 `json:"forfeited_micro"`     // balances given up when accounts were deleted
-	RebatesMicro           int64 `json:"rebates_micro"`
-	BonusMicro             int64 `json:"bonus_micro"` // free credit granted: welcome bonus, redeem codes, invite rebates less reversals, admin credits
+	RebatesMicro           int64 `json:"rebates_micro"`       // invite rebates earned, net of rebate reversals
+	BonusMicro             int64 `json:"bonus_micro"`         // free credit granted: welcome bonus, redeem codes, invite rebates less reversals, admin credits
 }
 
 func (f *ReportFigures) add(o ReportFigures) {

@@ -31,7 +31,10 @@ import (
 	"github.com/looplj/axonhub/internal/log"
 )
 
-var ErrProviderDisabled = errors.New("selected payment provider is not enabled")
+var (
+	ErrProviderDisabled = errors.New("selected payment provider is not enabled")
+	ErrGatewayCheckout  = errors.New("payment gateway failed to create checkout")
+)
 
 func (s *Service) ListEnabledPaymentChannels(ctx context.Context) ([]PaymentChannelInfo, error) {
 	rs, err := s.GetSettings(ctx)
@@ -109,7 +112,7 @@ func paymentProvider(rs *RuntimeSettings, providerName string) (payment.Provider
 		return &payment.EasyPayProvider{BaseURL: p.EasyPayBaseURL, PID: p.EasyPayPID, Key: p.EasyPayKey}, nil
 	case "alipay":
 		return &payment.AlipayProvider{
-			AppID: p.AlipayAppID, PrivateKey: p.AlipayPrivateKey,
+			AppID: p.AlipayAppID, SellerID: p.AlipaySellerID, PrivateKey: p.AlipayPrivateKey,
 			PublicKey: p.AlipayPublicKey, GatewayURL: p.AlipayGatewayURL,
 		}, nil
 	case "wechat":
@@ -219,7 +222,7 @@ func (s *Service) CreateOrder(ctx context.Context, userID int, input CreateOrder
 	cnyCents := MicroUSDToCNYCents(amountMicro, rs.CNYPerUSD)
 	usdCents := MicroUSDToUSDCents(amountMicro)
 
-	payChannel := strings.TrimSpace(input.PayChannel)
+	payChannel := strings.ToLower(strings.TrimSpace(input.PayChannel))
 	if payChannel == "" {
 		switch provider.Name() {
 		case "alipay":
@@ -230,8 +233,28 @@ func (s *Service) CreateOrder(ctx context.Context, userID int, input CreateOrder
 			payChannel = "card"
 		case "sandbox":
 			payChannel = "sandbox"
+		case "easypay":
+			if rs.Payment.EasyPayAlipay {
+				payChannel = "alipay"
+			} else if rs.Payment.EasyPayWechat {
+				payChannel = "wxpay"
+			}
 		default:
 			payChannel = "alipay"
+		}
+	}
+	if provider.Name() == "easypay" {
+		switch payChannel {
+		case "alipay":
+			if !rs.Payment.EasyPayAlipay {
+				return nil, ErrProviderDisabled
+			}
+		case "wxpay":
+			if !rs.Payment.EasyPayWechat {
+				return nil, ErrProviderDisabled
+			}
+		default:
+			return nil, ErrProviderDisabled
 		}
 	}
 
@@ -253,7 +276,7 @@ func (s *Service) CreateOrder(ctx context.Context, userID int, input CreateOrder
 		return nil, err
 	}
 
-	baseURL := publicBaseURL(rs, requestOrigin)
+	baseURL := publicBaseURL(rs, s.publicURL, requestOrigin)
 	notifyURL := baseURL + "/commercial/payments/webhook/" + provider.Name()
 	returnURL := baseURL + "/billing?order=" + orderNo
 
@@ -271,7 +294,14 @@ func (s *Service) CreateOrder(ctx context.Context, userID int, input CreateOrder
 		Mobile:         input.Client == ClientMobile && mobileCheckout(rs, provider.Name()),
 	})
 	if err != nil {
-		return nil, err
+		log.Error(ctx, "commercial payment checkout failed", log.String("order_no", orderNo), log.String("provider", provider.Name()), log.Cause(err))
+		if failErr := s.store.FailOrder(ctx, orderNo, time.Now().UTC()); failErr != nil {
+			log.Warn(ctx, "mark failed checkout order failed", log.String("order_no", orderNo), log.Cause(failErr))
+		}
+		s.recordPaymentEvent(ctx, PaymentEvent{
+			OrderNo: orderNo, Provider: provider.Name(), EventType: "checkout", Result: paymentResultError,
+		}, map[string]any{"error": err.Error()})
+		return nil, fmt.Errorf("%w: %w", ErrGatewayCheckout, err)
 	}
 
 	if err := s.store.UpdateOrderCheckout(ctx, orderNo, checkout.PayURL, checkout.QRCode, checkout.ProviderTradeNo); err != nil {
@@ -283,12 +313,14 @@ func (s *Service) CreateOrder(ctx context.Context, userID int, input CreateOrder
 	return order, nil
 }
 
-// publicBaseURL is where gateways reach this site: public_web_base_url, else the origin of the request.
-func publicBaseURL(rs *RuntimeSettings, requestOrigin string) string {
-	if base := strings.TrimRight(strings.TrimSpace(rs.PublicWebBaseURL), "/"); base != "" {
-		return base
+// publicBaseURL is where gateways reach this site: public_web_base_url, else server.public_url, else the request origin.
+func publicBaseURL(rs *RuntimeSettings, configuredPublicURL, requestOrigin string) string {
+	for _, candidate := range []string{rs.PublicWebBaseURL, configuredPublicURL, requestOrigin} {
+		if base := strings.TrimRight(strings.TrimSpace(candidate), "/"); base != "" {
+			return base
+		}
 	}
-	return strings.TrimRight(strings.TrimSpace(requestOrigin), "/")
+	return ""
 }
 
 // HandlePaymentWebhook verifies an incoming gateway notification, validates order provider/currency/amount,

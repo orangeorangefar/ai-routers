@@ -36,7 +36,11 @@ func (h *Handlers) GetMyInvites(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	invitedCount, totalRebateMicro, records, err := h.svc.Store().GetInviteStats(c.Request.Context(), u.ID)
+	limit, offset := parsePage(c)
+	if c.Query("limit") == "" {
+		limit = 50
+	}
+	invitedCount, totalRebateMicro, recordsTotal, records, err := h.svc.Store().GetInviteStatsPage(c.Request.Context(), u.ID, limit, offset)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -63,6 +67,7 @@ func (h *Handlers) GetMyInvites(c *gin.Context) {
 		"rebate_max_per_invitee_micro": rs.RebateMaxPerInviteeMicro,
 		"rebate_fixed_cap_micro":       rs.RebateFixedCapMicro,
 		"records":                      records,
+		"records_total":                recordsTotal,
 	})
 }
 

@@ -54,8 +54,14 @@ func (p *StripeProvider) CreateCheckout(ctx context.Context, req CheckoutRequest
 	form.Set("client_reference_id", req.OrderNo)
 	form.Set("metadata[order_no]", req.OrderNo)
 	form.Set("payment_intent_data[metadata][order_no]", req.OrderNo)
+	cancelURL := req.ReturnURL
+	if strings.Contains(cancelURL, "?") {
+		cancelURL += "&cancelled=1"
+	} else {
+		cancelURL += "?cancelled=1"
+	}
 	form.Set("success_url", req.ReturnURL)
-	form.Set("cancel_url", req.ReturnURL)
+	form.Set("cancel_url", cancelURL)
 	form.Set("line_items[0][quantity]", "1")
 	form.Set("line_items[0][price_data][currency]", "usd")
 	form.Set("line_items[0][price_data][unit_amount]", strconv.FormatInt(req.AmountUSDCents, 10))
@@ -209,7 +215,7 @@ func (p *StripeProvider) eventResult(ctx context.Context, eventType string, obje
 			Kind: NotifyChargeRefunded, OrderNo: orderNo, ProviderTradeNo: charge.ID,
 			RefundedCents: charge.AmountRefunded, Currency: strings.ToUpper(charge.Currency),
 		}, nil
-	case "charge.dispute.created":
+	case "charge.dispute.created", "charge.dispute.updated", "charge.dispute.closed":
 		var d stripeDispute
 		if err := json.Unmarshal(object, &d); err != nil {
 			return nil, fmt.Errorf("parse stripe dispute: %w", err)

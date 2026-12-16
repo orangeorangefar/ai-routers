@@ -180,12 +180,14 @@ func (s *Store) GetProfitOverview(ctx context.Context, r reportRange) (*ProfitOv
 			fmt.Sprintf(`entry_type IN (%s, %s, %s, %s)`, lit(LedgerTypePlanPurchase), lit(LedgerTypePlanRefund), lit(LedgerTypeAccountClosure), bonusLedgerTypes),
 			fmt.Sprintf(`COALESCE(SUM(CASE WHEN entry_type = %s THEN retail_charge_micro WHEN entry_type = %s THEN -delta_micro ELSE 0 END), 0),
 				COALESCE(SUM(CASE WHEN entry_type = %s THEN -delta_micro ELSE 0 END), 0),
-				COALESCE(SUM(CASE WHEN entry_type IN (%s) AND (entry_type <> %s OR delta_micro > 0) THEN delta_micro ELSE 0 END), 0)`,
-				lit(LedgerTypePlanPurchase), lit(LedgerTypePlanRefund), lit(LedgerTypeAccountClosure), bonusLedgerTypes, lit(LedgerTypeAdminAdjust)),
+				COALESCE(SUM(CASE WHEN entry_type IN (%s) AND (entry_type <> %s OR delta_micro > 0) THEN delta_micro ELSE 0 END), 0),
+				COALESCE(SUM(CASE WHEN entry_type = %s THEN delta_micro ELSE 0 END), 0)`,
+				lit(LedgerTypePlanPurchase), lit(LedgerTypePlanRefund), lit(LedgerTypeAccountClosure), bonusLedgerTypes, lit(LedgerTypeAdminAdjust), lit(LedgerTypeRebateReversal)),
 			func(f *ReportFigures, v []int64) {
 				f.PlanSalesMicro += v[0]
 				f.ForfeitedMicro += v[1]
 				f.BonusMicro += v[2]
+				f.RebatesMicro += v[3]
 			},
 		},
 		// A refund of an order that started a plan deducted no wallet: it takes back plan sales. The rest gave back

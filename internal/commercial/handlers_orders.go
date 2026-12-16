@@ -99,6 +99,13 @@ func (h *Handlers) CreateOrder(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": err.Error(), "code": "plan_unavailable"})
 		return
 	}
+	if errors.Is(err, ErrGatewayCheckout) {
+		c.JSON(http.StatusBadGateway, gin.H{
+			"error": "Payment gateway failed to create checkout. Please retry or choose another method.",
+			"code":  "gateway_checkout_failed",
+		})
+		return
+	}
 	if err != nil {
 		status := http.StatusBadRequest
 		if errors.Is(err, ErrProviderDisabled) {

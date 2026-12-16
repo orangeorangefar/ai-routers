@@ -51,6 +51,47 @@ func migrateJobState(ctx context.Context, tx *sql.Tx, d dialect) error {
 	return err
 }
 
+func migrateReconcileFailures(ctx context.Context, tx *sql.Tx, _ dialect) error {
+	_, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS commercial_reconcile_failures (
+		usage_log_id BIGINT PRIMARY KEY,
+		failures INTEGER NOT NULL DEFAULT 0,
+		skipped BOOLEAN NOT NULL DEFAULT FALSE,
+		last_error TEXT NOT NULL,
+		updated_at TIMESTAMP NOT NULL
+	)`)
+	return err
+}
+
+func (s *Store) recordReconcileFailure(ctx context.Context, usageLogID int, errMsg string, now time.Time) (int, bool, error) {
+	if len(errMsg) > 1000 {
+		errMsg = errMsg[:1000]
+	}
+	now = now.UTC()
+	var count int
+	if err := s.db.QueryRowContext(ctx, s.rebind(`SELECT failures FROM commercial_reconcile_failures WHERE usage_log_id = ?`), usageLogID).Scan(&count); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return 0, false, err
+	}
+	count++
+	skipped := count >= reconcileMaxFailures
+	q := s.rebind(`INSERT INTO commercial_reconcile_failures (usage_log_id, failures, skipped, last_error, updated_at)
+		VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT(usage_log_id) DO UPDATE SET failures = excluded.failures, skipped = excluded.skipped, last_error = excluded.last_error, updated_at = excluded.updated_at`)
+	if s.dialect == "mysql" {
+		q = `INSERT INTO commercial_reconcile_failures (usage_log_id, failures, skipped, last_error, updated_at)
+			VALUES (?, ?, ?, ?, ?)
+			ON DUPLICATE KEY UPDATE failures = VALUES(failures), skipped = VALUES(skipped), last_error = VALUES(last_error), updated_at = VALUES(updated_at)`
+	}
+	if _, err := s.db.ExecContext(ctx, q, usageLogID, count, skipped, errMsg, now); err != nil {
+		return 0, false, err
+	}
+	return count, skipped, nil
+}
+
+func (s *Store) clearReconcileFailure(ctx context.Context, usageLogID int) error {
+	_, err := s.db.ExecContext(ctx, s.rebind(`DELETE FROM commercial_reconcile_failures WHERE usage_log_id = ?`), usageLogID)
+	return err
+}
+
 // acquireJobLease takes or renews holder's lease on job name until leaseUntil and returns the job's watermark;
 // ok is false while another holder's lease runs.
 func (s *Store) acquireJobLease(ctx context.Context, name, holder string, now, leaseUntil time.Time) (watermark int64, ok bool, err error) {
@@ -105,7 +146,8 @@ func (s *Store) unsettledUsageLogIDs(ctx context.Context, after, upTo int64, sin
 		SELECT u.id FROM usage_logs u
 		WHERE u.id > ? AND u.id <= ? AND u.created_at >= ? AND (u.total_cost > 0 OR (u.total_cost IS NULL AND u.total_tokens > 0))
 		  AND NOT EXISTS (SELECT 1 FROM commercial_usage_settlements st WHERE st.usage_log_id = u.id)
-		ORDER BY u.id LIMIT ?`), after, upTo, since, limit)
+		  AND NOT EXISTS (SELECT 1 FROM commercial_reconcile_failures rf WHERE rf.usage_log_id = u.id AND rf.skipped = ?)
+		ORDER BY u.id LIMIT ?`), after, upTo, since, true, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -144,14 +186,13 @@ func (s *Store) dueEstimateIDs(ctx context.Context, now time.Time, limit int) ([
 type reconciler struct {
 	svc        *Service
 	holder     string
-	failures   map[int]int // consecutive failures per usage log
 	failedRuns int
 	cancel     context.CancelFunc
 	done       chan struct{}
 }
 
 func newReconciler(svc *Service) *reconciler {
-	return &reconciler{svc: svc, holder: uuid.NewString(), failures: map[int]int{}}
+	return &reconciler{svc: svc, holder: uuid.NewString()}
 }
 
 func (r *reconciler) start(context.Context) error {
@@ -193,6 +234,11 @@ func (r *reconciler) stop(ctx context.Context) error {
 }
 
 func (r *reconciler) runOnce(ctx context.Context) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			log.Error(ctx, "commercial reconcile panicked", log.Any("panic", rec))
+		}
+	}()
 	err := r.reconcile(ctx)
 	if err == nil {
 		r.failedRuns = 0
@@ -315,17 +361,22 @@ func (r *reconciler) reconcile(ctx context.Context) error {
 func (r *reconciler) settle(ctx context.Context, ul *ent.UsageLog) (done bool, gaveUp error) {
 	err := r.svc.settleUsageLog(ctx, ul)
 	if err == nil {
-		delete(r.failures, ul.ID)
+		if clrErr := r.svc.store.clearReconcileFailure(ctx, ul.ID); clrErr != nil {
+			log.Warn(ctx, "clear commercial reconcile failure failed", log.Int("usage_log_id", ul.ID), log.Cause(clrErr))
+		}
 		return true, nil
 	}
 	if errors.Is(err, ErrUnsupportedCurrency) || ctx.Err() != nil {
 		return false, nil //nolint:nilerr // hold row until currency config is fixed or context resumes
 	}
-	r.failures[ul.ID]++
-	if r.failures[ul.ID] < reconcileMaxFailures {
+	_, skipped, recErr := r.svc.store.recordReconcileFailure(ctx, ul.ID, err.Error(), time.Now())
+	if recErr != nil {
+		log.Warn(ctx, "record commercial reconcile failure failed", log.Int("usage_log_id", ul.ID), log.Cause(recErr))
 		return false, nil
 	}
-	delete(r.failures, ul.ID)
+	if !skipped {
+		return false, nil
+	}
 	log.Error(ctx, "commercial reconcile gave up on a usage log", log.Int("usage_log_id", ul.ID), log.Cause(err))
 	return true, err
 }

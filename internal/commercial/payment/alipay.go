@@ -27,6 +27,7 @@ const defaultAlipayGateway = "https://openapi.alipay.com/gateway.do"
 
 type AlipayProvider struct {
 	AppID      string
+	SellerID   string
 	PrivateKey string
 	PublicKey  string
 	GatewayURL string
@@ -343,6 +344,11 @@ func (p *AlipayProvider) VerifyNotify(r *http.Request, body []byte) (*NotifyResu
 	if expectedAppID := strings.TrimSpace(p.AppID); expectedAppID != "" {
 		if gotAppID := strings.TrimSpace(params["app_id"]); gotAppID != expectedAppID {
 			return nil, fmt.Errorf("alipay app_id mismatch: expected %s, got %s", expectedAppID, gotAppID)
+		}
+	}
+	if expectedSellerID := strings.TrimSpace(p.SellerID); expectedSellerID != "" {
+		if gotSellerID := strings.TrimSpace(params["seller_id"]); gotSellerID != expectedSellerID {
+			return nil, fmt.Errorf("alipay seller_id mismatch: expected %s, got %s", expectedSellerID, gotSellerID)
 		}
 	}
 

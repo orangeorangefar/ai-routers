@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 )
 
 type SandboxProvider struct{}
@@ -19,8 +20,12 @@ type SandboxProvider struct{}
 func (p *SandboxProvider) Name() string { return "sandbox" }
 
 func (p *SandboxProvider) CreateCheckout(_ context.Context, req CheckoutRequest) (*CheckoutResult, error) {
+	sep := "?"
+	if strings.Contains(req.ReturnURL, "?") {
+		sep = "&"
+	}
 	return &CheckoutResult{
-		PayURL:          fmt.Sprintf("%s?sandbox_order=%s", req.ReturnURL, req.OrderNo),
+		PayURL:          fmt.Sprintf("%s%ssandbox_order=%s", req.ReturnURL, sep, req.OrderNo),
 		QRCode:          fmt.Sprintf("sandbox://pay/%s", req.OrderNo),
 		ProviderTradeNo: "SBX-" + req.OrderNo,
 	}, nil

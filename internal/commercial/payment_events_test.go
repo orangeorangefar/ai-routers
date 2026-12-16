@@ -47,6 +47,8 @@ func newEasyPayService(t *testing.T, store *Store, alertURL string) *Service {
 	in := *rs
 	in.AlertWebhookURL = alertURL
 	in.Payment.EasyPayEnabled = true
+	in.Payment.EasyPayAlipay = true
+	in.Payment.EasyPayWechat = true
 	in.Payment.EasyPayBaseURL = "https://pay.example.com"
 	in.Payment.EasyPayPID = "10088"
 	in.Payment.EasyPayKey = testEasyPayKey

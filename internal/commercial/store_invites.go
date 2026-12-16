@@ -30,16 +30,28 @@ func (s *Store) FindUserIDByInviteCode(ctx context.Context, inviteCode string) (
 }
 
 func (s *Store) GetInviteStats(ctx context.Context, userID int) (int64, int64, []RebateRecord, error) {
+	invited, totalRebate, _, records, err := s.GetInviteStatsPage(ctx, userID, 50, 0)
+	return invited, totalRebate, records, err
+}
+
+func (s *Store) GetInviteStatsPage(ctx context.Context, userID, limit, offset int) (int64, int64, int64, []RebateRecord, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
+	}
 	var (
 		invitedCount     int64
 		totalRebateMicro int64
+		recordsTotal     int64
 		records          []RebateRecord
 	)
 	if err := s.db.QueryRowContext(ctx, s.rebind(`SELECT COUNT(*) FROM commercial_wallets WHERE invited_by_user_id = ?`), userID).Scan(&invitedCount); err != nil {
-		return 0, 0, nil, err
+		return 0, 0, 0, nil, err
 	}
-	if err := s.db.QueryRowContext(ctx, s.rebind(`SELECT COALESCE(SUM(rebate_amount_micro), 0) FROM commercial_rebates WHERE inviter_user_id = ?`), userID).Scan(&totalRebateMicro); err != nil {
-		return 0, 0, nil, err
+	if err := s.db.QueryRowContext(ctx, s.rebind(`SELECT COUNT(*), COALESCE(SUM(rebate_amount_micro), 0) FROM commercial_rebates WHERE inviter_user_id = ?`), userID).Scan(&recordsTotal, &totalRebateMicro); err != nil {
+		return 0, 0, 0, nil, err
 	}
 	// What refunds took back from this inviter: the total and each record are net of it.
 	var reversed int64
@@ -50,7 +62,7 @@ func (s *Store) GetInviteStats(ctx context.Context, userID int) (int64, int64, [
 		JOIN commercial_refunds rf ON rf.order_no = o.order_no
 		WHERE rb.inviter_user_id = ? AND rf.status <> ?
 	`), userID, RefundStatusFailed).Scan(&reversed); err != nil {
-		return 0, 0, nil, err
+		return 0, 0, 0, nil, err
 	}
 	totalRebateMicro -= reversed
 	rows, err := s.db.QueryContext(ctx, s.rebind(`
@@ -60,22 +72,22 @@ func (s *Store) GetInviteStats(ctx context.Context, userID int) (int64, int64, [
 				JOIN commercial_orders o ON o.order_no = rf.order_no
 				WHERE o.id = rb.order_id AND rf.status <> ?
 			), 0)
-		FROM commercial_rebates rb WHERE rb.inviter_user_id = ? ORDER BY rb.id DESC LIMIT 50
-	`), RefundStatusFailed, userID)
+		FROM commercial_rebates rb WHERE rb.inviter_user_id = ? ORDER BY rb.id DESC LIMIT ? OFFSET ?
+	`), RefundStatusFailed, userID, limit, offset)
 	if err != nil {
-		return 0, 0, nil, err
+		return 0, 0, 0, nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var r RebateRecord
 		if scanErr := rows.Scan(&r.ID, &r.InviterUserID, &r.InviteeUserID, &r.OrderID, &r.OrderAmountMicro, &r.RebateAmountMicro, &r.RebateMode,
 			&r.CreatedAt, &r.ReversedMicro); scanErr != nil {
-			return 0, 0, nil, scanErr
+			return 0, 0, 0, nil, scanErr
 		}
 		records = append(records, r)
 	}
 	if err := rows.Err(); err != nil {
-		return 0, 0, nil, err
+		return 0, 0, 0, nil, err
 	}
-	return invitedCount, totalRebateMicro, records, nil
+	return invitedCount, totalRebateMicro, recordsTotal, records, nil
 }

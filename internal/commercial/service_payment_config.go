@@ -18,6 +18,7 @@ import (
 	"crypto/rsa"
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -80,6 +81,11 @@ func validatePaymentSettings(p *PaymentProviderSettings) error {
 			return &settingError{"payment." + f.name, err.Error()}
 		}
 	}
+	if raw := strings.TrimSpace(p.EasyPayBaseURL); raw != "" {
+		if u, err := url.Parse(raw); err == nil && strings.EqualFold(u.Scheme, "http") && !isLoopbackHost(u.Hostname()) {
+			return &settingError{"payment.easypay_base_url", "must use https (http is only allowed for loopback addresses)"}
+		}
+	}
 	if err := checkKeyPair("alipay_private_key", p.AlipayPrivateKey, "alipay_public_key", p.AlipayPublicKey,
 		"paste the Alipay public key from the open platform, not the app public key"); err != nil {
 		return err
@@ -120,6 +126,11 @@ func validatePaymentSettings(p *PaymentProviderSettings) error {
 		return &settingError{"payment.stripe_webhook_secret", "must be the webhook signing secret, which starts with whsec_"}
 	}
 	return nil
+}
+
+func isLoopbackHost(host string) bool {
+	h := strings.ToLower(strings.TrimSpace(host))
+	return h == "localhost" || h == "127.0.0.1" || h == "::1"
 }
 
 // checkKeyPair checks that a merchant private key and a gateway public key parse, and that the public key is
