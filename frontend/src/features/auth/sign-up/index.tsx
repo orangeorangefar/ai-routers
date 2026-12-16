@@ -1,3 +1,10 @@
+// 职责: 注册页外框：按是否带上游项目邀请 (?invite=) 切换标题，表单本身见 sign-up-form。
+// 关联文件:
+//   frontend/src/features/auth/sign-up/components/sign-up-form.tsx
+//   frontend/src/features/auth/components/two-column-auth.tsx
+//   frontend/src/locales/en/commercial.json
+//   frontend/src/locales/zh-CN/commercial.json
+import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import AuthLayout from '../auth-layout';
@@ -7,7 +14,7 @@ import { SignUpForm } from './components/sign-up-form';
 
 export default function SignUp() {
   const { t } = useTranslation();
-  const hasInvitation = typeof window !== 'undefined' && Boolean(new URLSearchParams(window.location.search).get('invite'));
+  const [hasInvitation] = useState(() => Boolean(new URLSearchParams(window.location.search).get('invite')));
 
   return (
     <AuthLayout>
@@ -21,19 +28,6 @@ export default function SignUp() {
               {t('commercial.auth.signInLink')}
             </Link>
           </>
-        }
-        rightFooter={
-          <p className='text-muted-foreground text-xs leading-relaxed sm:text-sm'>
-            {t('commercial.auth.termsFooterPrefix')}{' '}
-            <Link to='/terms' className='text-foreground font-medium underline underline-offset-4 hover:opacity-80'>
-              {t('commercial.legal.termsTitle')}
-            </Link>{' '}
-            {t('commercial.auth.termsFooterAnd')}{' '}
-            <Link to='/privacy' className='text-foreground font-medium underline underline-offset-4 hover:opacity-80'>
-              {t('commercial.legal.privacyTitle')}
-            </Link>
-            {t('commercial.auth.termsFooterSuffix')}
-          </p>
         }
         rightMaxWidthClassName='max-w-xl'
       >

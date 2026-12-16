@@ -1,5 +1,6 @@
 import { useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
+import { queryLoadFailed } from '@/lib/query-load';
 import { buildDateRangeWhereClause, type DateTimeRangeValue } from '@/utils/date-range';
 import { useAutoRefreshInterval } from '@/hooks/use-auto-refresh-interval';
 import { useDebounce } from '@/hooks/use-debounce';
@@ -41,7 +42,7 @@ function ThreadsContent() {
     return where;
   })();
 
-  const { data, isLoading, refetch } = useThreads({
+  const { data, isLoading, isFetching, failureCount, errorUpdateCount, refetch } = useThreads({
     ...paginationArgs,
     where: whereClause,
     orderBy: {
@@ -111,6 +112,8 @@ function ThreadsContent() {
       <ThreadsTable
         data={threads}
         loading={isLoading}
+        loadFailed={queryLoadFailed({ data, failureCount, errorUpdateCount })}
+        fetching={isFetching}
         pageInfo={pageInfo}
         pageSize={pageSize}
         totalCount={data?.totalCount}

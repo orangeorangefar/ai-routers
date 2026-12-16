@@ -5,11 +5,15 @@
 //   internal/commercial/service.go
 //   internal/commercial/handlers.go
 //   internal/server/server.go
+// 注意事项:
+//   商业层使用独立连接池；SQLite 下通过 SetMaxOpenConns(1) 串行化商业池内写入以减少锁竞争（Ent 池仍独立）。
+//   配置了 Redis 时优先初始化 Redis Lua 后端；连接失败时默认回退内存并打 WARN，设置 commercial.require_redis=true 则启动报错退出。
 
 package commercial
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -43,18 +47,24 @@ func provideCommercialStore(params ModuleParams) (*Store, error) {
 		return nil, err
 	}
 	if normalizeDialect(dialectName) == "sqlite3" {
-		// Serialize SQLite writes inside the commercial store pool to eliminate SQLITE_BUSY contention.
+		// Serialize SQLite writes inside the commercial store pool to reduce lock contention.
 		sqlDB.SetMaxOpenConns(1)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-
-	store, err := NewStore(ctx, sqlDB, dialectName)
+	timeout := params.Config.MigrationTimeout
+	if timeout <= 0 {
+		timeout = 30 * time.Minute
+	}
+	migrateCtx, cancelMigrate := context.WithTimeout(context.Background(), timeout)
+	defer cancelMigrate()
+	store, err := NewStore(migrateCtx, sqlDB, dialectName)
 	if err != nil {
 		_ = sqlDB.Close()
 		return nil, err
 	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
 	if err := store.SeedDefaultPlans(ctx); err != nil {
 		log.Warn(ctx, "failed to seed default commercial plans", log.Cause(err))
 	}
@@ -72,7 +82,7 @@ type runtimeBackends struct {
 	RateLimiter  RateLimiter
 }
 
-func provideRuntimeBackends(lc fx.Lifecycle, cacheCfg xcache.Config) runtimeBackends {
+func provideRuntimeBackends(lc fx.Lifecycle, cfg Config, cacheCfg xcache.Config) (runtimeBackends, error) {
 	mode := strings.ToLower(strings.TrimSpace(cacheCfg.Mode))
 	hasRedis := mode == xcache.ModeRedis || mode == xcache.ModeTwoLevel ||
 		strings.TrimSpace(cacheCfg.Redis.URL) != "" ||
@@ -93,14 +103,19 @@ func provideRuntimeBackends(lc fx.Lifecycle, cacheCfg xcache.Config) runtimeBack
 			return runtimeBackends{
 				Reservations: NewRedisReservationStore(client),
 				RateLimiter:  NewRedisRateLimiter(client),
-			}
+			}, nil
+		}
+		if cfg.Enabled && cfg.RequireRedis {
+			return runtimeBackends{}, fmt.Errorf("commercial.require_redis is enabled but Redis is unreachable: %w", err)
 		}
 		log.Warn(context.Background(), "commercial Redis backend unavailable, falling back to in-memory backend", log.Cause(err))
+	} else if cfg.Enabled && cfg.RequireRedis {
+		return runtimeBackends{}, fmt.Errorf("commercial.require_redis is enabled but no Redis connection is configured")
 	}
 	return runtimeBackends{
 		Reservations: NewMemoryReservationStore(),
 		RateLimiter:  NewMemoryRateLimiter(),
-	}
+	}, nil
 }
 
 func provideService(params ModuleParams, store *Store, backends runtimeBackends) *Service {
@@ -123,4 +138,31 @@ var Module = fx.Module("commercial",
 	fx.Provide(provideRuntimeBackends),
 	fx.Provide(provideService),
 	fx.Provide(NewHandlers),
+
+	// Work-stream sections: append fx.Invoke/fx.Provide lines (e.g. background jobs)
+	// only under your own heading so parallel branches merge cleanly.
+
+	// billing
+	fx.Invoke(func(svc *Service, channels *biz.ChannelService, models *biz.ModelService) {
+		svc.pricing.pricer = newRoutePricer(channels, models)
+	}),
+	fx.Invoke(func(lc fx.Lifecycle, svc *Service) {
+		r := newReconciler(svc)
+		lc.Append(fx.Hook{OnStart: r.start, OnStop: r.stop})
+		lc.Append(fx.Hook{OnStop: svc.background.stop}) // after the store's, so it runs before the database closes
+	}),
+
+	// payments
+	fx.Invoke(registerOrderJobs),
+
+	// security
+	fx.Provide(fx.Annotate(provideCostVisibility, fx.ResultTags(`name:"hide_upstream_cost"`))),
+	fx.Provide(fx.Annotate(provideSignInSecondFactor, fx.ResultTags(`name:"signin_second_factor"`))),
+	fx.Provide(fx.Annotate(provideSignInCaptcha, fx.ResultTags(`name:"signin_captcha"`))),
+	fx.Invoke(startChannelSecretSync),
+	fx.Invoke(backfillSettingsSecretsHook),
+	fx.Invoke(lockUsageCostInjection),
+
+	// accounts
+	fx.Invoke(installAccountHooks),
 )

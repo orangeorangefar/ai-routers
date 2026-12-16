@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useCallback } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
@@ -36,20 +36,24 @@ export function QuotaSettings() {
     providers: [],
   });
 
-  useEffect(() => {
+  const [prevRoutingSettings, setPrevRoutingSettings] = useState<typeof routingSettings>();
+  if (routingSettings !== prevRoutingSettings) {
+    setPrevRoutingSettings(routingSettings);
     if (routingSettings) {
       setRoutingMode(routingSettings.defaultMode);
     }
-  }, [routingSettings]);
+  }
 
-  useEffect(() => {
+  const [prevCollectionSettings, setPrevCollectionSettings] = useState<typeof collectionSettings>();
+  if (collectionSettings !== prevCollectionSettings) {
+    setPrevCollectionSettings(collectionSettings);
     if (collectionSettings) {
       setCollectionFormData({
         enabled: collectionSettings.enabled,
         providers: collectionSettings.providers,
       });
     }
-  }, [collectionSettings]);
+  }
 
   const handleCollectionProviderChange = useCallback((providerType: string, checked: boolean) => {
     setCollectionFormData((prev) => ({

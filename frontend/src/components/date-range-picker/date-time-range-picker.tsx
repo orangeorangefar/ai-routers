@@ -34,10 +34,12 @@ export function DateTimeRangePicker(props: DateTimeRangePickerProps) {
   const normalizedValue = React.useMemo(() => normalizeDateTimeRangeValue(value), [value])
   const [internal, setInternal] = React.useState<DateTimeRangeValue>(() => normalizedValue)
 
-  React.useEffect(() => {
-    if (!isControlled) return
-    setInternal(normalizedValue)
-  }, [isControlled, normalizedValue])
+  // Follow the controlled value: re-sync whenever the value or the controlled mode changes.
+  const [syncedFrom, setSyncedFrom] = React.useState({ isControlled, normalizedValue })
+  if (syncedFrom.isControlled !== isControlled || syncedFrom.normalizedValue !== normalizedValue) {
+    setSyncedFrom({ isControlled, normalizedValue })
+    if (isControlled) setInternal(normalizedValue)
+  }
 
   const emit = React.useCallback(
     (next: DateTimeRangeValue) => {
@@ -57,9 +59,12 @@ export function DateTimeRangePicker(props: DateTimeRangePickerProps) {
     internal.from || internal.to ? { from: internal.from, to: internal.to } : undefined
 
   const [month, setMonth] = React.useState<Date>(() => internal.from ?? new Date())
-  React.useEffect(() => {
+  // Jump the calendar to a newly picked start date.
+  const [monthSyncedFrom, setMonthSyncedFrom] = React.useState(internal.from)
+  if (monthSyncedFrom !== internal.from) {
+    setMonthSyncedFrom(internal.from)
     if (internal.from) setMonth(internal.from)
-  }, [internal.from])
+  }
 
   const [openPanel, setOpenPanel] = React.useState<'start' | 'end' | null>(null)
   const startOpen = openPanel === 'start'

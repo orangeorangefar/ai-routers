@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/looplj/axonhub/internal/authz"
 	"github.com/looplj/axonhub/internal/objects"
+	"github.com/looplj/axonhub/internal/scopes"
 )
 
 type PromptProtectionPreviewInput struct {
@@ -19,6 +21,12 @@ type PromptProtectionPreviewResult struct {
 }
 
 func (svc *PromptProtectionRuleService) Preview(ctx context.Context, input PromptProtectionPreviewInput) (*PromptProtectionPreviewResult, error) {
+	// regexp2 backtracks with no match timeout and every pattern stays in the global cache,
+	// so only callers who can see the rules page may run arbitrary patterns.
+	if err := authz.RequireScope(ctx, scopes.ScopeReadChannels); err != nil {
+		return nil, err
+	}
+
 	if err := svc.ValidateSettings(input.Pattern, input.Settings); err != nil {
 		return nil, err
 	}

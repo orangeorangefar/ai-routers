@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Loader2, FileSearch, List, GitBranch, Waypoints, Maximize2, Minimize2, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -18,11 +18,30 @@ interface TraceDrawerProps {
   traceId: string | null;
 }
 
+interface SpanSelection {
+  traceId: string | null;
+  trace: Segment;
+  span: Span;
+  type: 'request' | 'response';
+}
+
+// The drawer stays mounted from one trace to the next, so a span picked in one trace never carries over to
+// another; without a pick for this trace, its root segment's first span is shown.
+function resolveSpanSelection(picked: SpanSelection | null, traceId: string | null, root: Segment | null): SpanSelection | null {
+  if (picked && picked.traceId === traceId) {
+    return picked;
+  }
+  const requestSpan = root?.requestSpans?.[0];
+  const span = requestSpan || root?.responseSpans?.[0];
+  if (!root || !span) {
+    return null;
+  }
+  return { traceId, trace: root, span, type: requestSpan ? 'request' : 'response' };
+}
+
 export function TraceDrawer({ open, onOpenChange, traceId }: TraceDrawerProps) {
   const { t } = useTranslation();
-  const [selectedTrace, setSelectedTrace] = useState<Segment | null>(null);
-  const [selectedSpan, setSelectedSpan] = useState<Span | null>(null);
-  const [selectedSpanType, setSelectedSpanType] = useState<'request' | 'response' | null>(null);
+  const [pickedSpan, setPickedSpan] = useState<SpanSelection | null>(null);
   const [viewMode, setViewMode] = useState<'flat' | 'flow' | 'tree'>('flow');
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -34,35 +53,22 @@ export function TraceDrawer({ open, onOpenChange, traceId }: TraceDrawerProps) {
     return parseRawRootSegment(trace.rawRootSegment);
   }, [trace]);
 
-  // Auto-select first span when trace loads
-  useEffect(() => {
-    if (effectiveRootSegment && !selectedSpan) {
-      const firstSpan = effectiveRootSegment.requestSpans?.[0] || effectiveRootSegment.responseSpans?.[0];
-      if (firstSpan) {
-        const spanType = effectiveRootSegment.requestSpans?.[0] ? 'request' : 'response';
-        setSelectedTrace(effectiveRootSegment);
-        setSelectedSpan(firstSpan);
-        setSelectedSpanType(spanType);
-      }
-    }
-  }, [effectiveRootSegment, selectedSpan]);
+  const selection = resolveSpanSelection(pickedSpan, traceId, effectiveRootSegment);
 
   const handleSpanSelect = (parentTrace: Segment, span: Span, type: 'request' | 'response') => {
-    setSelectedTrace(parentTrace);
-    setSelectedSpan(span);
-    setSelectedSpanType(type);
+    setPickedSpan({ traceId, trace: parentTrace, span, type });
   };
 
-  // Reset state when drawer closes
-  useEffect(() => {
+  // Reset state when drawer closes (adjusted while rendering, on the close transition)
+  const [prevOpen, setPrevOpen] = useState(open);
+  if (open !== prevOpen) {
+    setPrevOpen(open);
     if (!open) {
-      setSelectedTrace(null);
-      setSelectedSpan(null);
-      setSelectedSpanType(null);
+      setPickedSpan(null);
       setViewMode('flow');
       setIsFullscreen(false);
     }
-  }, [open]);
+  }
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -162,20 +168,20 @@ export function TraceDrawer({ open, onOpenChange, traceId }: TraceDrawerProps) {
                 <TraceFlatTimeline
                   trace={effectiveRootSegment}
                   onSelectSpan={(selectedTrace, span, type) => handleSpanSelect(selectedTrace, span, type)}
-                  selectedSpanId={selectedSpan?.id}
+                  selectedSpanId={selection?.span.id}
                 />
               ) : viewMode === 'flow' ? (
                 <TraceFlowTimeline
                   trace={effectiveRootSegment}
                   onSelectSpan={(selectedTrace, span, type) => handleSpanSelect(selectedTrace, span, type)}
-                  selectedSpanId={selectedSpan?.id}
+                  selectedSpanId={selection?.span.id}
                   isFullscreen={isFullscreen}
                 />
               ) : (
                 <TraceTreeTimeline
                   trace={effectiveRootSegment}
                   onSelectSpan={(selectedTrace, span, type) => handleSpanSelect(selectedTrace, span, type)}
-                  selectedSpanId={selectedSpan?.id}
+                  selectedSpanId={selection?.span.id}
                 />
               )}
             </div>
@@ -185,7 +191,11 @@ export function TraceDrawer({ open, onOpenChange, traceId }: TraceDrawerProps) {
               'min-h-0 border-border/50 bg-card/50 shrink-0 overflow-y-auto border-l backdrop-blur-sm transition-all duration-300',
               isFullscreen ? 'w-[420px]' : 'w-[380px] lg:w-[420px]'
             )}>
-              <SpanSection selectedTrace={selectedTrace} selectedSpan={selectedSpan} selectedSpanType={selectedSpanType} />
+              <SpanSection
+                selectedTrace={selection?.trace ?? null}
+                selectedSpan={selection?.span ?? null}
+                selectedSpanType={selection?.type ?? null}
+              />
             </div>
           </div>
         ) : (

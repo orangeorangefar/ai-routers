@@ -52,29 +52,33 @@ jobs:
     permissions:
       contents: read
       packages: write
-    secrets:
-      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
 
   create_manifests:
-    name: Create multi-arch manifest (Docker Hub)
+    name: Create multi-arch manifests (GHCR)
     needs: [prepare, build_single_arch]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
-      - name: Log in to Docker Hub
+      - name: Log in to GitHub Container Registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Create & push manifest (Docker Hub - unstable)
+      - name: Create & push manifests (GHCR - unstable)
+        env:
+          IMAGE_REPO: ghcr.io/${{ github.repository }}
+          DATE: ${{ needs.prepare.outputs.build_date }}
         run: |
-          DATE=${{ needs.prepare.outputs.build_date }}
+          IMAGE_LOWER=$(printf '%s' "$IMAGE_REPO" | tr '[:upper:]' '[:lower:]')
           docker buildx imagetools create \
-            -t looplj/axonhub:unstable \
-            looplj/axonhub:unstable-amd64 \
-            looplj/axonhub:unstable-arm64
+            -t "${IMAGE_LOWER}:unstable" \
+            "${IMAGE_LOWER}:unstable-amd64" \
+            "${IMAGE_LOWER}:unstable-arm64"
           docker buildx imagetools create \
-            -t looplj/axonhub:unstable-${DATE} \
-            looplj/axonhub:unstable-${DATE}-amd64 \
-            looplj/axonhub:unstable-${DATE}-arm64
+            -t "${IMAGE_LOWER}:unstable-${DATE}" \
+            "${IMAGE_LOWER}:unstable-${DATE}-amd64" \
+            "${IMAGE_LOWER}:unstable-${DATE}-arm64"

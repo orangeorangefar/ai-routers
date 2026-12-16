@@ -1,41 +1,38 @@
 import { Circle, MessageSquare, Sparkles, Wrench, CheckCircle2, Image, Settings, Video, AudioLines, type LucideIcon } from 'lucide-react';
 
 /**
- * 根据 span 类型返回对应的图标组件
- * Returns the appropriate icon component based on span type
+ * span 类型到图标组件的映射
+ * Icon component for each span type
  */
-export function getSpanIcon(spanType: string): LucideIcon {
-  const normalizedType = spanType?.toLowerCase() || '';
+const SPAN_TYPE_ICONS: Readonly<Record<string, LucideIcon>> = {
+  user_query: MessageSquare,
+  text: MessageSquare,
+  message: MessageSquare,
+  thinking: Sparkles,
+  llm: Sparkles,
+  compaction: Sparkles,
+  compaction_summary: Sparkles,
+  tool_use: Wrench,
+  function_call: Wrench,
+  tool_result: CheckCircle2,
+  function_result: CheckCircle2,
+  user_image_url: Image,
+  image_url: Image,
+  user_video_url: Video,
+  video_url: Video,
+  user_input_audio: AudioLines,
+  audio: AudioLines,
+  system_instruction: Settings,
+};
 
-  switch (normalizedType) {
-    case 'user_query':
-    case 'text':
-    case 'message':
-      return MessageSquare;
-    case 'thinking':
-    case 'llm':
-      return Sparkles;
-    case 'compaction':
-    case 'compaction_summary':
-      return Sparkles;
-    case 'tool_use':
-    case 'function_call':
-      return Wrench;
-    case 'tool_result':
-    case 'function_result':
-      return CheckCircle2;
-    case 'user_image_url':
-    case 'image_url':
-      return Image;
-    case 'user_video_url':
-    case 'video_url':
-      return Video;
-    case 'user_input_audio':
-    case 'audio':
-      return AudioLines;
-    case 'system_instruction':
-      return Settings;
-    default:
-      return Circle;
-  }
+/**
+ * 根据 span 类型渲染对应的图标
+ * Renders the icon for a span type. The icon comes from a static table rather
+ * than a function call, so callers do not create a component while rendering.
+ */
+export function SpanTypeIcon({ spanType, className }: { spanType: string; className?: string }) {
+  const normalizedType = spanType?.toLowerCase() || '';
+  const Icon = Object.hasOwn(SPAN_TYPE_ICONS, normalizedType) ? SPAN_TYPE_ICONS[normalizedType] : Circle;
+
+  return <Icon className={className} />;
 }

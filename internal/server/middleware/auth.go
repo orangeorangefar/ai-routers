@@ -102,7 +102,7 @@ func WithJWTAuth(auth *biz.AuthService) gin.HandlerFunc {
 			return
 		}
 
-		user, err := auth.AuthenticateJWTToken(c.Request.Context(), token)
+		user, authTime, err := auth.AuthenticateJWTSession(c.Request.Context(), token)
 		if err != nil {
 			if errors.Is(err, biz.ErrInvalidJWT) {
 				AbortWithError(c, http.StatusUnauthorized, errors.New("Invalid token"))
@@ -113,7 +113,7 @@ func WithJWTAuth(auth *biz.AuthService) gin.HandlerFunc {
 			return
 		}
 
-		ctx := contexts.WithUser(c.Request.Context(), user)
+		ctx := biz.WithSessionAuthTime(contexts.WithUser(c.Request.Context(), user), authTime)
 
 		ctx = shared.WithSessionScope(ctx, "user:"+strconv.Itoa(user.ID))
 
@@ -204,9 +204,9 @@ func WithAdminGraphqlAuth(auth *biz.AuthService) gin.HandlerFunc {
 			return
 		}
 
-		user, jwtErr := auth.AuthenticateJWTToken(c.Request.Context(), token)
+		user, authTime, jwtErr := auth.AuthenticateJWTSession(c.Request.Context(), token)
 		if jwtErr == nil {
-			ctx := contexts.WithUser(c.Request.Context(), user)
+			ctx := biz.WithSessionAuthTime(contexts.WithUser(c.Request.Context(), user), authTime)
 			ctx = shared.WithSessionScope(ctx, "user:"+strconv.Itoa(user.ID))
 
 			ctx, err = withUserPrincipal(ctx, user)

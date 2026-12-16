@@ -381,7 +381,7 @@ export function DataTableToolbar<TData>({
         placeholder={t('requests.filters.filterModelId')}
         value={(table.getColumn(MODEL_ID_COLUMN)?.getFilterValue() as string) ?? ''}
         onChange={(event) => table.getColumn(MODEL_ID_COLUMN)?.setFilterValue(event.target.value)}
-        className='h-8 min-w-0 flex-1 sm:w-[150px] lg:w-[250px]'
+        className='h-8 min-w-0 flex-1 sm:w-[200px] sm:flex-none lg:w-[250px]'
       />
 
       {/* Mobile: Filters button opens bottom sheet */}
@@ -463,16 +463,15 @@ export function DataTableToolbar<TData>({
         showArchivedApiKeys={showArchivedApiKeys}
         handleToggleShowArchivedApiKeys={handleToggleShowArchivedApiKeys}
       />
-      <div className='hidden flex-1 sm:block' />
-      <div className='flex shrink-0 flex-wrap items-center gap-2'>
+      <div className='ml-auto flex flex-wrap items-center justify-end gap-2'>
         {showRefresh && onRefresh && onAutoRefreshIntervalChange && (
           <AutoRefreshControl interval={autoRefreshInterval} onIntervalChange={onAutoRefreshIntervalChange} onRefresh={onRefresh} />
         )}
         {enableColumnOrdering && (
           <>
             <Button variant='outline' size='sm' className='h-8' onClick={() => setColumnOrderOpen(true)}>
-              <GripVertical className='mr-2 h-4 w-4' />
-              {t('common.reorderColumns')}
+              <GripVertical className='h-4 w-4 sm:mr-2' />
+              <span className='sr-only sm:not-sr-only'>{t('common.reorderColumns')}</span>
             </Button>
             <DataTableColumnOrderDialog
               table={table}
@@ -485,8 +484,8 @@ export function DataTableToolbar<TData>({
         {enableMetricColors && (
           <>
             <Button variant='outline' size='sm' className='h-8' onClick={() => setMetricColorOpen(true)}>
-              <Palette className='mr-2 h-4 w-4' />
-              {t('requests.metricColors.open')}
+              <Palette className='h-4 w-4 sm:mr-2' />
+              <span className='sr-only sm:not-sr-only'>{t('requests.metricColors.open')}</span>
             </Button>
             <MetricColorDialog open={metricColorOpen} onOpenChange={setMetricColorOpen} />
           </>

@@ -3,6 +3,7 @@ package biz
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -699,7 +700,14 @@ type SystemService struct {
 	timeLocation *time.Location
 
 	missing missingSystemValues
+
+	// UsageCostInjectionLocked keeps usage cost injection off and drops the cost upstreams report from responses:
+	// commercial billing sells usage at its own prices, and both are what upstream charges. Set before serving.
+	UsageCostInjectionLocked bool
 }
+
+// ErrUsageCostInjectionLocked refuses turning usage cost injection on while UsageCostInjectionLocked holds.
+var ErrUsageCostInjectionLocked = errors.New("usage cost injection stays off while commercial billing is on: it would show upstream costs to API callers")
 
 func (s *SystemService) IsInitialized(ctx context.Context) (bool, error) {
 	sys, err := s.querySystemRow(ctx, SystemKeyInitialized)
@@ -723,8 +731,22 @@ type InitializeSystemParams struct {
 	PreferLanguage string
 }
 
+// ErrSystemAlreadyInitialized is returned by InitializeOnce when the system already has an owner.
+var ErrSystemAlreadyInitialized = errors.New("system is already initialized")
+
 // Initialize initializes the system with a secret key and sets the initialized flag.
-func (s *SystemService) Initialize(ctx context.Context, params *InitializeSystemParams) (err error) {
+// It returns nil when the system is already initialized.
+func (s *SystemService) Initialize(ctx context.Context, params *InitializeSystemParams) error {
+	if err := s.InitializeOnce(ctx, params); err != nil && !errors.Is(err, ErrSystemAlreadyInitialized) {
+		return err
+	}
+	return nil
+}
+
+// InitializeOnce initializes the system, or returns ErrSystemAlreadyInitialized when it already is,
+// including when a concurrent call wins: the transaction first inserts the initialized flag without
+// upsert, so the unique key admits one initializer across processes and replicas.
+func (s *SystemService) InitializeOnce(ctx context.Context, params *InitializeSystemParams) (err error) {
 	ctx = authz.WithSystemBypass(ctx, "system-initialize")
 	// Check if system is already initialized
 	isInitialized, err := s.IsInitialized(ctx)
@@ -733,8 +755,7 @@ func (s *SystemService) Initialize(ctx context.Context, params *InitializeSystem
 	}
 
 	if isInitialized {
-		// System is already initialized, nothing to do
-		return nil
+		return ErrSystemAlreadyInitialized
 	}
 
 	secretKey, err := GenerateSecretKey()
@@ -758,6 +779,13 @@ func (s *SystemService) Initialize(ctx context.Context, params *InitializeSystem
 	// Expose the transaction itself, not only its client, so after-commit work such as cache
 	// invalidation runs once setup commits.
 	ctx = ent.NewContext(ent.NewTxContext(ctx, tx), tx.Client())
+
+	if err = tx.System.Create().SetKey(SystemKeyInitialized).SetValue("true").Exec(ctx); err != nil {
+		if ent.IsConstraintError(err) {
+			return ErrSystemAlreadyInitialized
+		}
+		return fmt.Errorf("failed to claim initialization: %w", err)
+	}
 
 	hashedPassword, err := HashPassword(params.OwnerPassword)
 	if err != nil {
@@ -1905,6 +1933,10 @@ func (s *SystemService) SetPassThrough(ctx context.Context, enabled bool) error 
 // InjectUsageCostEnabled reports whether AxonHub should write calculated cost
 // onto client-facing usage.cost. Missing values default to false.
 func (s *SystemService) InjectUsageCostEnabled(ctx context.Context) (bool, error) {
+	if s.UsageCostInjectionLocked {
+		return false, nil
+	}
+
 	value, err := s.getSystemValue(ctx, SystemKeyInjectUsageCost)
 	if err != nil {
 		if ent.IsNotFound(err) {
@@ -1920,6 +1952,10 @@ func (s *SystemService) InjectUsageCostEnabled(ctx context.Context) (bool, error
 // SetInjectUsageCostEnabled sets whether AxonHub injects calculated cost onto
 // client-facing usage.cost.
 func (s *SystemService) SetInjectUsageCostEnabled(ctx context.Context, enabled bool) error {
+	if enabled && s.UsageCostInjectionLocked {
+		return ErrUsageCostInjectionLocked
+	}
+
 	strValue := "false"
 	if enabled {
 		strValue = "true"

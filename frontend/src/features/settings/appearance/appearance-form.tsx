@@ -2,27 +2,24 @@ import { z } from 'zod';
 import { useForm } from 'react-hook-form';
 import { ChevronDownIcon } from '@radix-ui/react-icons';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { COLOR_SCHEMES } from '@/config/color-schemes';
+import { useTranslation } from 'react-i18next';
+import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
-import { showSubmittedData } from '@/utils/show-submitted-data';
 import { useTheme } from '@/context/theme-context';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 
-const colorSchemes = ['blue', 'green', 'purple', 'orange', 'red', 'black', 'cream'] as const;
-
 const appearanceFormSchema = z.object({
-  theme: z.enum(['light', 'dark'], {
-    required_error: 'Please select a theme.',
-  }),
-  colorScheme: z.enum(colorSchemes, {
-    required_error: 'Please select a color scheme.',
-  }),
+  theme: z.enum(['light', 'dark']),
+  colorScheme: z.enum(COLOR_SCHEMES),
 });
 
 type AppearanceFormValues = z.infer<typeof appearanceFormSchema>;
 
 export function AppearanceForm() {
+  const { t } = useTranslation();
   const { theme, setTheme, colorScheme, setColorScheme } = useTheme();
 
   // This can come from your database or API.
@@ -40,7 +37,7 @@ export function AppearanceForm() {
     if (data.theme != theme) setTheme(data.theme);
     if (data.colorScheme != colorScheme) setColorScheme(data.colorScheme);
 
-    showSubmittedData(data);
+    toast.success(t('settings.appearance.saved'));
   }
 
   return (
@@ -51,7 +48,7 @@ export function AppearanceForm() {
           name='colorScheme'
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Color Scheme</FormLabel>
+              <FormLabel>{t('theme.colorScheme')}</FormLabel>
               <div className='relative w-max'>
                 <FormControl>
                   <select
@@ -62,16 +59,16 @@ export function AppearanceForm() {
                     )}
                     {...field}
                   >
-                    {colorSchemes.map((scheme) => (
+                    {COLOR_SCHEMES.map((scheme) => (
                       <option key={scheme} value={scheme}>
-                        {scheme}
+                        {t(`theme.colors.${scheme}`)}
                       </option>
                     ))}
                   </select>
                 </FormControl>
                 <ChevronDownIcon className='absolute top-2.5 right-3 h-4 w-4 opacity-50' />
               </div>
-              <FormDescription className='font-manrope'>Choose your preferred color scheme for the interface.</FormDescription>
+              <FormDescription>{t('settings.appearance.colorSchemeDescription')}</FormDescription>
               <FormMessage />
             </FormItem>
           )}
@@ -81,8 +78,8 @@ export function AppearanceForm() {
           name='theme'
           render={({ field }) => (
             <FormItem className='space-y-1'>
-              <FormLabel>Theme</FormLabel>
-              <FormDescription>Select the theme for the dashboard.</FormDescription>
+              <FormLabel>{t('settings.appearance.theme')}</FormLabel>
+              <FormDescription>{t('settings.appearance.themeDescription')}</FormDescription>
               <FormMessage />
               <RadioGroup onValueChange={field.onChange} defaultValue={field.value} className='grid max-w-md grid-cols-2 gap-8 pt-2'>
                 <FormItem>
@@ -106,7 +103,7 @@ export function AppearanceForm() {
                         </div>
                       </div>
                     </div>
-                    <span className='block w-full p-2 text-center font-normal'>Light</span>
+                    <span className='block w-full p-2 text-center font-normal'>{t('theme.light')}</span>
                   </FormLabel>
                 </FormItem>
                 <FormItem>
@@ -130,7 +127,7 @@ export function AppearanceForm() {
                         </div>
                       </div>
                     </div>
-                    <span className='block w-full p-2 text-center font-normal'>Dark</span>
+                    <span className='block w-full p-2 text-center font-normal'>{t('theme.dark')}</span>
                   </FormLabel>
                 </FormItem>
               </RadioGroup>
@@ -138,7 +135,7 @@ export function AppearanceForm() {
           )}
         />
 
-        <Button type='submit'>Update preferences</Button>
+        <Button type='submit'>{t('settings.appearance.submit')}</Button>
       </form>
     </Form>
   );

@@ -192,7 +192,7 @@ def release_edit(repo: str, tag: str, notes: str) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tag", required=True)
-    parser.add_argument("--repo", default="looplj/axonhub")
+    parser.add_argument("--repo", default="orangeorangefar/ai-routers")
     parser.add_argument("--assets-file", type=Path, help="Release JSON, for a dry run without gh")
     parser.add_argument("--print", action="store_true", dest="print_notes", help="Write the notes to stdout")
     args = parser.parse_args()

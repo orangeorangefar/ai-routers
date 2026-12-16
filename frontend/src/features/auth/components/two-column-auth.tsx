@@ -23,21 +23,18 @@ export default function TwoColumnAuth({
   const { displayName, tagline, description: brandDescription } = usePublicBrand();
   return (
     <div className='grid min-h-[calc(100vh-4rem)] lg:grid-cols-2'>
-      {/* Left Side — Vercel Architectural Grid + Hero-Scale Mesh Gradient + Live Topology */}
+      {/* Left side: brand copy and the routing diagram */}
       <div className='border-border bg-card relative hidden flex-col justify-center overflow-hidden border-r px-12 py-16 lg:flex'>
         <div className='vercel-grid-pattern pointer-events-none absolute inset-0 opacity-50' />
         <div className='vercel-mesh-hero pointer-events-none absolute inset-x-0 top-0 h-[420px] opacity-80' />
 
         <div className='relative z-10 mx-auto w-full max-w-xl'>
           <div className='mb-8'>
-            <div className='border-border bg-background/90 text-muted-foreground mb-5 inline-flex items-center gap-2 rounded-full border px-3 py-1 font-mono text-[11px] tracking-wider uppercase'>
-              <span className='size-1.5 rounded-full bg-emerald-500' />
-              <span>{displayName}</span>
+            <div className='border-border bg-background/90 text-muted-foreground mb-5 inline-flex items-center rounded-full border px-3 py-1 font-mono text-[11px] tracking-wider uppercase'>
+              {displayName}
             </div>
             <h1 className='vercel-display-lg text-balance text-3xl xl:text-[34px]'>{tagline || t('auth.brand.title')}</h1>
-            <p className='text-muted-foreground mt-4 text-sm leading-6 sm:text-base'>
-              {brandDescription || t('auth.brand.description')}
-            </p>
+            {brandDescription && <p className='text-muted-foreground mt-4 text-sm leading-6 sm:text-base'>{brandDescription}</p>}
           </div>
 
           <div className='border-border bg-background/90 rounded-xl border p-4 shadow-xs backdrop-blur-sm'>

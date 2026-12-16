@@ -83,7 +83,7 @@ func TestConfigYAMLUsesLoopbackSQLiteAndLogFile(t *testing.T) {
 	if cfg.DB.DSN != wantDSN {
 		t.Fatalf("dsn = %q, want %q", cfg.DB.DSN, wantDSN)
 	}
-	if !strings.Contains(cfg.DB.DSN, "cache=shared") || !strings.Contains(cfg.DB.DSN, "_fk=1") || !strings.Contains(cfg.DB.DSN, "_pragma=journal_mode(WAL)") {
+	if strings.Contains(cfg.DB.DSN, "cache=shared") || !strings.Contains(cfg.DB.DSN, "_fk=1") || !strings.Contains(cfg.DB.DSN, "_pragma=journal_mode(WAL)") {
 		t.Fatalf("dsn is missing the default SQLite parameters: %s", cfg.DB.DSN)
 	}
 	wantLog := filepath.Join(dir, "logs", "axonhub.log")

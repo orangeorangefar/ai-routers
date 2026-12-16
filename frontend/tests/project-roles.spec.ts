@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { gotoAndEnsureAuth, waitForGraphQLOperation } from './auth.utils'
+import { gotoAndEnsureAuth, openRowMenu, waitForGraphQLOperation } from './auth.utils'
 
 test.describe('Project Roles Management', () => {
   test.beforeEach(async ({ page }) => {
@@ -170,8 +170,7 @@ test.describe('Project Roles Management', () => {
 
     // Delete the test role
     const deleteActionsTrigger = row.locator('button').last()
-    await deleteActionsTrigger.click()
-    const deleteItem = page.getByRole('menuitem', { name: /删除|Delete/i })
+    const deleteItem = (await openRowMenu(page, deleteActionsTrigger)).getByRole('menuitem', { name: /删除|Delete/i })
     await deleteItem.waitFor({ state: 'visible', timeout: 5000 })
     await deleteItem.click()
 

@@ -57,7 +57,8 @@ export function mergeOverrideHeaders(existing: OverrideOperation[], template: Ov
  * - Existing ops not matched by template are preserved
  */
 export function mergeOverrideOperations(existing: OverrideOperation[], template: OverrideOperation[]): OverrideOperation[] {
-  const templateOpsByPath = new Map<string, OverrideOperation[]>();
+  // path is optional on an operation; operations without one share the undefined key.
+  const templateOpsByPath = new Map<string | undefined, OverrideOperation[]>();
   for (const op of template) {
     if (isReplacingBodyOverrideOperation(op)) {
       const replacements = templateOpsByPath.get(op.path) || [];
@@ -67,7 +68,7 @@ export function mergeOverrideOperations(existing: OverrideOperation[], template:
   }
 
   const result: OverrideOperation[] = [];
-  const emittedTemplatePaths = new Set<string>();
+  const emittedTemplatePaths = new Set<string | undefined>();
 
   for (const existingOp of existing) {
     if (isReplacingBodyOverrideOperation(existingOp)) {

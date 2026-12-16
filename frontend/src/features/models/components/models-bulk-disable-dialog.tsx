@@ -29,7 +29,8 @@ export function ModelsBulkDisableDialog() {
       resetRowSelection?.();
       setSelectedModels([]);
       setOpen(null);
-    } catch (error) {
+    } catch {
+      // The mutation hook already reports the failure.
     }
   };
 

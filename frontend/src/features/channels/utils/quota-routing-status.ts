@@ -1,12 +1,12 @@
 import type { QuotaRoutingMode } from '@/features/system/data/system';
 import { parseQuotaLimits } from '@/features/system/data/quotas';
-import type { Channel } from '../data/schema';
+import type { Channel, ChannelQuotaRoutingMode } from '../data/schema';
 
 export type ChannelQuotaRoutingIndicator = 'exhausted' | 'backpressure';
-type QuotaLimit = { window: string; status: string; usageRatio: number; periodStart?: string | null; nextResetAt?: string | null };
+type QuotaLimit = { window?: string; status: string; usageRatio: number; periodStart?: string | null; nextResetAt?: string | null };
 
 export function getChannelQuotaRoutingIndicator(
-  channel: Pick<Channel, 'providerQuotaStatus' | 'settings'> & { quotaRoutingMode?: QuotaRoutingMode | null },
+  channel: Pick<Channel, 'providerQuotaStatus' | 'settings'> & { quotaRoutingMode?: ChannelQuotaRoutingMode | null },
   globalDefaultMode?: QuotaRoutingMode,
   effectiveModeOverride?: QuotaRoutingMode | null,
   limits?: readonly QuotaLimit[],

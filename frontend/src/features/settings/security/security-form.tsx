@@ -10,8 +10,9 @@ import { Button } from '@/components/ui/button';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
 import { useAuthStore } from '@/stores/authStore';
-import { graphqlRequest } from '@/gql/graphql';
+import { graphqlRequest, GraphQLRequestError } from '@/gql/graphql';
 import { UPDATE_MY_PASSWORD_MUTATION } from '@/gql/users';
+import { passwordRetryMinutes, TOO_MANY_ATTEMPTS } from './password-attempts';
 
 const getFormSchema = (hasPassword: boolean, t: TFunction) => {
   const schema = z.object({
@@ -34,6 +35,8 @@ type FormValues = {
 export default function SecurityForm() {
   const { t } = useTranslation();
   const [isUpdating, setIsUpdating] = useState(false);
+  // Shown under the form while password checks are locked after too many wrong old passwords.
+  const [lockoutHint, setLockoutHint] = useState<string | null>(null);
   const user = useAuthStore((state) => state.auth.user);
 
   const hasPassword = user?.hasPassword ?? true;
@@ -50,6 +53,7 @@ export default function SecurityForm() {
 
   const onSubmit = async (data: FormValues) => {
     setIsUpdating(true);
+    setLockoutHint(null);
     try {
       if (!user) {
         throw new Error('User not loaded');
@@ -65,7 +69,13 @@ export default function SecurityForm() {
       toast.success(t('security.messages.passwordChangeSuccess'));
       form.reset();
     } catch (error: any) {
-      console.error('Failed to change password:', error);
+      if (error instanceof GraphQLRequestError && error.extensions?.code === TOO_MANY_ATTEMPTS) {
+        const minutes = passwordRetryMinutes(error.message);
+        const hint = minutes ? t('security.messages.tooManyAttempts', { minutes }) : t('security.messages.tooManyAttemptsLater');
+        setLockoutHint(hint);
+        toast.error(hint);
+        return;
+      }
       toast.error(
         t('security.messages.passwordChangeError', {
           error: error.response?.errors?.[0]?.message || error.message || t('common.errors.unknownError'),
@@ -127,6 +137,12 @@ export default function SecurityForm() {
               </FormItem>
             )}
           />
+
+          {lockoutHint && (
+            <p role='alert' className='text-destructive text-sm'>
+              {lockoutHint}
+            </p>
+          )}
 
           <div>
             <Button type='submit' disabled={isUpdating}>

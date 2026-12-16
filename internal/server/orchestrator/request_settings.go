@@ -19,6 +19,8 @@ type RequestSettings struct {
 	PassThrough          bool
 	UserAgentPassThrough bool
 	InjectUsageCost      bool
+	// HideUsageCost drops the cost an upstream reports from responses (biz.SystemService.UsageCostInjectionLocked).
+	HideUsageCost bool
 }
 
 // loadRequestSettings reads each setting once. A setting that fails to load
@@ -31,6 +33,7 @@ func (processor *ChatCompletionOrchestrator) loadRequestSettings(ctx context.Con
 		StoragePolicy: *systemService.StoragePolicyOrDefault(ctx),
 		QuotaRouting:  systemService.QuotaRoutingSettingsOrDefault(ctx),
 		ModelSettings: *systemService.ModelSettingsOrDefault(ctx),
+		HideUsageCost: systemService.UsageCostInjectionLocked,
 	}
 
 	var err error

@@ -1,6 +1,10 @@
 package api
 
 import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -8,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -22,17 +27,55 @@ import (
 type SystemHandlersParams struct {
 	fx.In
 
+	Lifecycle     fx.Lifecycle `optional:"true"`
 	SystemService *biz.SystemService
+	InitToken     string `name:"init_token" optional:"true"`
 }
 
 func NewSystemHandlers(params SystemHandlersParams) *SystemHandlers {
-	return &SystemHandlers{
+	h := &SystemHandlers{
 		SystemService: params.SystemService,
+		initToken:     params.InitToken,
 	}
+	if params.Lifecycle != nil {
+		params.Lifecycle.Append(fx.Hook{OnStart: func(ctx context.Context) error {
+			if initialized, err := h.SystemService.IsInitialized(ctx); err == nil && !initialized {
+				h.initTokenValue(ctx)
+			}
+			return nil
+		}})
+	}
+	return h
 }
 
 type SystemHandlers struct {
 	SystemService *biz.SystemService
+
+	initToken     string
+	initTokenOnce sync.Once
+	// initMu serializes initialization in this process; InitializeOnce's claim covers replicas.
+	initMu sync.Mutex
+}
+
+// initTokenValue returns server.init_token, or a random token generated once per process and logged
+// at WARN, the only place an operator can read it.
+func (h *SystemHandlers) initTokenValue(ctx context.Context) string {
+	h.initTokenOnce.Do(func() {
+		if h.initToken != "" {
+			return
+		}
+		h.initToken = rand.Text()
+		log.Warn(ctx, "system is not initialized: POST /admin/system/initialize requires this init token in the X-Init-Token header; "+
+			"set server.init_token (AXONHUB_SERVER_INIT_TOKEN) to choose it, with one value for every replica",
+			log.String("init_token", h.initToken))
+	})
+	return h.initToken
+}
+
+func (h *SystemHandlers) validInitToken(ctx context.Context, provided string) bool {
+	want := sha256.Sum256([]byte(h.initTokenValue(ctx)))
+	got := sha256.Sum256([]byte(provided))
+	return provided != "" && subtle.ConstantTimeCompare(want[:], got[:]) == 1
 }
 
 // SystemStatusResponse 系统状态响应.
@@ -57,6 +100,8 @@ type InitializeSystemRequest struct {
 	OwnerLastName  string `json:"ownerLastName"  binding:"required"`
 	BrandName      string `json:"brandName"      binding:"required"`
 	PreferLanguage string `json:"preferLanguage,omitempty"`
+	// InitToken may also come in the X-Init-Token header, which takes precedence.
+	InitToken string `json:"init_token,omitempty"`
 }
 
 // InitializeSystemResponse 系统初始化响应.
@@ -143,6 +188,9 @@ func (h *SystemHandlers) InitializeSystem(c *gin.Context) {
 		return
 	}
 
+	h.initMu.Lock()
+	defer h.initMu.Unlock()
+
 	// Check if system is already initialized
 	isInitialized, err := h.SystemService.IsInitialized(c.Request.Context())
 	if err != nil {
@@ -151,16 +199,26 @@ func (h *SystemHandlers) InitializeSystem(c *gin.Context) {
 	}
 
 	if isInitialized {
-		c.JSON(http.StatusBadRequest, InitializeSystemResponse{
+		respondAlreadyInitialized(c)
+		return
+	}
+
+	token := c.GetHeader("X-Init-Token")
+	if token == "" {
+		token = req.InitToken
+	}
+	if !h.validInitToken(c.Request.Context(), token) {
+		log.Warn(c.Request.Context(), "rejected system initialization without a valid init token", log.String("client_ip", c.ClientIP()))
+		c.JSON(http.StatusForbidden, InitializeSystemResponse{
 			Success: false,
-			Message: "System is already initialized",
+			Message: "Invalid init token",
 		})
 
 		return
 	}
 
 	// Initialize system
-	err = h.SystemService.Initialize(c.Request.Context(), &biz.InitializeSystemParams{
+	err = h.SystemService.InitializeOnce(c.Request.Context(), &biz.InitializeSystemParams{
 		OwnerEmail:     req.OwnerEmail,
 		OwnerPassword:  req.OwnerPassword,
 		OwnerFirstName: req.OwnerFirstName,
@@ -168,6 +226,10 @@ func (h *SystemHandlers) InitializeSystem(c *gin.Context) {
 		BrandName:      req.BrandName,
 		PreferLanguage: req.PreferLanguage,
 	})
+	if errors.Is(err, biz.ErrSystemAlreadyInitialized) {
+		respondAlreadyInitialized(c)
+		return
+	}
 	if err != nil {
 		_ = c.Error(err)
 		c.JSON(http.StatusInternalServerError, InitializeSystemResponse{
@@ -181,6 +243,13 @@ func (h *SystemHandlers) InitializeSystem(c *gin.Context) {
 	c.JSON(http.StatusOK, InitializeSystemResponse{
 		Success: true,
 		Message: "System initialized successfully",
+	})
+}
+
+func respondAlreadyInitialized(c *gin.Context) {
+	c.JSON(http.StatusBadRequest, InitializeSystemResponse{
+		Success: false,
+		Message: "System is already initialized",
 	})
 }
 

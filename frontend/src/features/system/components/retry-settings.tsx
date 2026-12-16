@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useCallback } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { RESPONSE_TIMEOUT_MAX_SECONDS } from '@/config/retry-policy';
@@ -46,7 +46,9 @@ export function RetrySettings() {
     },
   });
 
-  useEffect(() => {
+  const [prevRetryPolicy, setPrevRetryPolicy] = useState<typeof retryPolicy>();
+  if (retryPolicy !== prevRetryPolicy) {
+    setPrevRetryPolicy(retryPolicy);
     if (retryPolicy) {
       setFormData({
         enabled: retryPolicy.enabled,
@@ -68,7 +70,7 @@ export function RetrySettings() {
         },
       });
     }
-  }, [retryPolicy]);
+  }
 
   const handleInputChange = useCallback((field: keyof RetryPolicyInput, value: string | boolean | number) => {
     setFormData((prev) => ({

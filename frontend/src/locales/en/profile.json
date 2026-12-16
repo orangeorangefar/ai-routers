@@ -39,6 +39,8 @@
   "security.validation.passwordMismatch": "Passwords don't match",
   "security.messages.passwordChangeSuccess": "Password changed successfully",
   "security.messages.passwordChangeError": "Failed to change password: {{error}}",
+  "security.messages.tooManyAttempts": "Too many wrong passwords. Try again in {{minutes}} min.",
+  "security.messages.tooManyAttemptsLater": "Too many wrong passwords. Try again later.",
   "security.oidc.tab": "OIDC",
   "security.oidc.title": "Unified OIDC Management",
   "security.oidc.description": "Manage your OIDC providers below. You can link or unlink providers to enable SSO login.",

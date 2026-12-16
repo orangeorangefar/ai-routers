@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useDebounce } from '@/hooks/use-debounce';
 import { usePaginationSearch } from '@/hooks/use-pagination-search';
 import { usePermissions } from '@/hooks/usePermissions';
+import { queryLoadFailed } from '@/lib/query-load';
 import { Main } from '@/components/layout/main';
 import { PageHeader } from '@/components/layout/page-header';
 import { ProjectsDialogs } from './components/projects-action-dialog';
@@ -45,6 +46,10 @@ function ProjectsContent() {
   const {
     data,
     isLoading,
+    isFetching,
+    failureCount,
+    errorUpdateCount,
+    refetch,
     error: _error,
   } = useProjects({
     ...paginationArgs,
@@ -79,6 +84,9 @@ function ProjectsContent() {
         columns={columns}
         data={data?.edges?.map((edge) => edge.node) || []}
         loading={isLoading}
+        loadFailed={queryLoadFailed({ data, failureCount, errorUpdateCount })}
+        fetching={isFetching}
+        onRetry={refetch}
         pageInfo={data?.pageInfo}
         pageSize={pageSize}
         totalCount={data?.totalCount}

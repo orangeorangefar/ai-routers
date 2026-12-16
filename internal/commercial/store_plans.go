@@ -1,0 +1,387 @@
+// 职责: 实现套餐增删改查与默认套餐种子数据，以及钱包购买套餐、开通订阅（写入套餐条款快照）与订阅剩余额度计算。
+// 关联文件:
+//   internal/commercial/store.go
+//   internal/commercial/store_orders.go
+//   internal/commercial/store_settlement.go
+//   internal/commercial/store_subscriptions.go
+//   internal/commercial/handlers_plans.go
+// 注意事项:
+//   UpdatePlan 不用 RowsAffected 判断套餐是否存在：MySQL 只数值真正变化的行，一秒内原样保存会被当成不存在。
+
+package commercial
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"time"
+)
+
+var (
+	ErrPlanUnavailable = errors.New("subscription plan not available")
+	ErrPlanInUse       = errors.New("subscription plan has active subscribers or pending orders; disable it instead of deleting")
+	ErrPlanSlugExists  = errors.New("another plan already uses this slug")
+)
+
+// planSlugFree fails with ErrPlanSlugExists when a plan other than exceptID uses slug.
+func (s *Store) planSlugFree(ctx context.Context, slug string, exceptID int64) error {
+	var n int
+	if err := s.db.QueryRowContext(ctx, s.rebind(`SELECT COUNT(*) FROM commercial_plans WHERE slug = ? AND id <> ?`), slug, exceptID).Scan(&n); err != nil {
+		return err
+	}
+	if n > 0 {
+		return ErrPlanSlugExists
+	}
+	return nil
+}
+
+// SeedDefaultPlans adds example plans to a database without any, disabled: their quotas are worth more than their
+// prices at the default sell multiplier, so an operator has to price them before selling. Existing plans stay as they are.
+func (s *Store) SeedDefaultPlans(ctx context.Context) error {
+	var count int64
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM commercial_plans`).Scan(&count); err != nil {
+		return err
+	}
+	if count > 0 {
+		return nil
+	}
+
+	defaults := []Plan{
+		{
+			Slug:              "starter-30d",
+			NameZh:            "开发者入门套餐（30 天）",
+			NameEn:            "Developer Starter (30 days)",
+			DescZh:            "适合个人开发者日常编程与轻量 Agent 调试。有效期 30 天，每日额度在配额时区零点刷新，超出额度的用量从钱包余额扣费。",
+			DescEn:            "For solo developers and daily coding. Valid for 30 days; the daily quota refreshes at midnight in the quota time zone, and usage beyond it is charged to the wallet.",
+			PriceMicro:        9_900_000, // $9.90
+			DurationDays:      30,
+			DailyQuotaMicro:   600_000,    // $0.60 a day
+			MonthlyQuotaMicro: 15_000_000, // $15.00 over the 30 days
+			AllowedModels:     []string{},
+			SortOrder:         1,
+			Enabled:           false,
+		},
+		{
+			Slug:              "pro-coding-30d",
+			NameZh:            "专业编程主力套餐（30 天）",
+			NameEn:            "Pro Coding (30 days)",
+			DescZh:            "面向 Claude Code、Codex、Cursor 高频开发者。有效期 30 天，含每日额度与 30 天总额度，超出额度的用量从钱包余额扣费。",
+			DescEn:            "For heavy Claude Code, Codex and Cursor users. Valid for 30 days with a daily quota and a 30-day total quota; usage beyond them is charged to the wallet.",
+			PriceMicro:        29_900_000, // $29.90
+			DurationDays:      30,
+			DailyQuotaMicro:   2_500_000,  // $2.50 a day
+			MonthlyQuotaMicro: 50_000_000, // $50.00 over the 30 days
+			AllowedModels:     []string{},
+			SortOrder:         2,
+			Enabled:           false,
+		},
+		{
+			Slug:              "team-scale-30d",
+			NameZh:            "团队旗舰套餐（30 天）",
+			NameEn:            "Team Scale (30 days)",
+			DescZh:            "面向小团队与自动化 Agent。有效期 30 天，30 天总额度覆盖全部已启用模型，超出额度的用量从钱包余额扣费。",
+			DescEn:            "For teams and autonomous agents. Valid for 30 days; the 30-day total quota covers every enabled model, and usage beyond it is charged to the wallet.",
+			PriceMicro:        99_000_000, // $99.00
+			DurationDays:      30,
+			DailyQuotaMicro:   10_000_000,  // $10.00 a day
+			MonthlyQuotaMicro: 180_000_000, // $180.00 over the 30 days
+			AllowedModels:     []string{},
+			SortOrder:         3,
+			Enabled:           false,
+		},
+	}
+
+	for _, p := range defaults {
+		if _, err := s.CreatePlan(ctx, p); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Store) CreatePlan(ctx context.Context, p Plan) (*Plan, error) {
+	if err := s.planSlugFree(ctx, p.Slug, 0); err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	allowedJSON, _ := json.Marshal(p.AllowedModels)
+	if len(p.AllowedModels) == 0 {
+		allowedJSON = []byte("[]")
+	}
+
+	if s.dialect == "postgres" {
+		err := s.db.QueryRowContext(ctx, s.rebind(`
+			INSERT INTO commercial_plans
+			(slug, name_zh, name_en, desc_zh, desc_en, price_micro, duration_days, daily_quota_micro, monthly_quota_micro, allowed_models_json, sort_order, enabled, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
+		`), p.Slug, p.NameZh, p.NameEn, p.DescZh, p.DescEn, p.PriceMicro, p.DurationDays, p.DailyQuotaMicro, p.MonthlyQuotaMicro, string(allowedJSON), p.SortOrder, p.Enabled, now, now).Scan(&p.ID)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		res, err := s.db.ExecContext(ctx, s.rebind(`
+			INSERT INTO commercial_plans
+			(slug, name_zh, name_en, desc_zh, desc_en, price_micro, duration_days, daily_quota_micro, monthly_quota_micro, allowed_models_json, sort_order, enabled, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		`), p.Slug, p.NameZh, p.NameEn, p.DescZh, p.DescEn, p.PriceMicro, p.DurationDays, p.DailyQuotaMicro, p.MonthlyQuotaMicro, string(allowedJSON), p.SortOrder, p.Enabled, now, now)
+		if err != nil {
+			return nil, err
+		}
+		p.ID, _ = res.LastInsertId()
+	}
+	p.CreatedAt = now
+	p.UpdatedAt = now
+	p.syncPeriod()
+	return &p, nil
+}
+
+func (s *Store) UpdatePlan(ctx context.Context, p Plan) (*Plan, error) {
+	if err := s.planSlugFree(ctx, p.Slug, p.ID); err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	allowedJSON, _ := json.Marshal(p.AllowedModels)
+	if len(p.AllowedModels) == 0 {
+		allowedJSON = []byte("[]")
+	}
+	_, err := s.db.ExecContext(ctx, s.rebind(`
+		UPDATE commercial_plans
+		SET slug = ?, name_zh = ?, name_en = ?, desc_zh = ?, desc_en = ?,
+		    price_micro = ?, duration_days = ?, daily_quota_micro = ?, monthly_quota_micro = ?,
+		    allowed_models_json = ?, sort_order = ?, enabled = ?, updated_at = ?
+		WHERE id = ?
+	`), p.Slug, p.NameZh, p.NameEn, p.DescZh, p.DescEn, p.PriceMicro, p.DurationDays, p.DailyQuotaMicro, p.MonthlyQuotaMicro, string(allowedJSON), p.SortOrder, p.Enabled, now, p.ID)
+	if err != nil {
+		return nil, err
+	}
+	// Not RowsAffected: MySQL counts changed rows only, and an unchanged save within a second changes none.
+	return s.GetPlan(ctx, p.ID)
+}
+
+func (s *Store) DeletePlan(ctx context.Context, id int64) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	now := time.Now().UTC()
+	var activeSubs int64
+	if err := tx.QueryRowContext(ctx, s.rebind(`
+		SELECT COUNT(*) FROM commercial_user_subscriptions
+		WHERE plan_id = ? AND status = ? AND expires_at > ?
+	`), id, SubStatusActive, now).Scan(&activeSubs); err != nil {
+		return err
+	}
+	if activeSubs > 0 {
+		return ErrPlanInUse
+	}
+
+	var pendingOrders int64
+	if err := tx.QueryRowContext(ctx, s.rebind(`
+		SELECT COUNT(*) FROM commercial_orders
+		WHERE plan_id = ? AND status = ?
+	`), id, OrderStatusPending).Scan(&pendingOrders); err != nil {
+		return err
+	}
+	if pendingOrders > 0 {
+		return ErrPlanInUse
+	}
+
+	res, err := tx.ExecContext(ctx, s.rebind(`DELETE FROM commercial_plans WHERE id = ?`), id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return tx.Commit()
+}
+
+func (s *Store) GetPlan(ctx context.Context, id int64) (*Plan, error) {
+	return s.getPlanQuery(ctx, s.db, id)
+}
+
+const planColumns = `id, slug, name_zh, name_en, desc_zh, desc_en, price_micro, duration_days,
+	daily_quota_micro, monthly_quota_micro, allowed_models_json, sort_order, enabled, created_at, updated_at`
+
+func scanPlan(sc interface{ Scan(dest ...any) error }) (*Plan, error) {
+	var p Plan
+	var allowedRaw string
+	if err := sc.Scan(
+		&p.ID, &p.Slug, &p.NameZh, &p.NameEn, &p.DescZh, &p.DescEn,
+		&p.PriceMicro, &p.DurationDays, &p.DailyQuotaMicro, &p.MonthlyQuotaMicro,
+		&allowedRaw, &p.SortOrder, &p.Enabled, &p.CreatedAt, &p.UpdatedAt,
+	); err != nil {
+		return nil, err
+	}
+	_ = json.Unmarshal([]byte(allowedRaw), &p.AllowedModels)
+	if p.AllowedModels == nil {
+		p.AllowedModels = []string{}
+	}
+	p.syncPeriod()
+	return &p, nil
+}
+
+// days is how many days one purchase of p lasts: 30 for plans saved without a duration before it was checked.
+func (p *Plan) days() int {
+	if p.DurationDays <= 0 {
+		return 30
+	}
+	return p.DurationDays
+}
+
+// syncPeriod fills the day-based names of the period fields for responses.
+func (p *Plan) syncPeriod() {
+	p.PeriodDays = p.DurationDays
+	p.PeriodQuotaMicro = p.MonthlyQuotaMicro
+}
+
+func (s *Store) getPlanQuery(ctx context.Context, qr queryRower, id int64) (*Plan, error) {
+	p, err := scanPlan(qr.QueryRowContext(ctx, s.rebind(`SELECT `+planColumns+` FROM commercial_plans WHERE id = ?`), id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return p, err
+}
+
+func (s *Store) ListPlans(ctx context.Context, onlyEnabled bool) ([]Plan, error) {
+	q := `SELECT ` + planColumns + ` FROM commercial_plans`
+	if onlyEnabled {
+		q += ` WHERE enabled = TRUE`
+	}
+	q += ` ORDER BY sort_order ASC, id ASC`
+
+	rows, err := s.db.QueryContext(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var plans []Plan
+	for rows.Next() {
+		p, err := scanPlan(rows)
+		if err != nil {
+			return nil, err
+		}
+		plans = append(plans, *p)
+	}
+	return plans, rows.Err()
+}
+
+// GetActiveSubscription returns userID's active subscription as of now. When its daily window has ended it shows
+// nothing used today and the next reset, at midnight in zone (nil: the default quota time zone); the next charge
+// writes them.
+func (s *Store) GetActiveSubscription(ctx context.Context, userID int, zone *time.Location) (*UserSubscription, error) {
+	now := time.Now().UTC()
+	sub, err := s.loadActiveSubscription(ctx, s.db, userID, now, false)
+	if sub != nil && !sub.DailyResetAt.After(now) {
+		sub.DailyUsedMicro = 0
+		sub.DailyResetAt = nextQuotaReset(zone, now)
+	}
+	return sub, err
+}
+
+// SubscriptionRemainingMicro returns remaining usable subscription quota at the current moment.
+func SubscriptionRemainingMicro(sub *UserSubscription) int64 {
+	return sub.remainingAt(time.Now().UTC())
+}
+
+// SubscribeFromWallet atomically debits wallet balance and starts or renews a subscription to the plan (see
+// subscribeTx). rs gives the sell multiplier and quota time zone a new subscription keeps; nil keeps the defaults.
+func (s *Store) SubscribeFromWallet(ctx context.Context, userID int, planID int64, rs *RuntimeSettings) (*UserSubscription, *Wallet, error) {
+	if _, err := s.EnsureWallet(ctx, userID, 0, nil); err != nil {
+		return nil, nil, err
+	}
+
+	plan, err := s.GetPlan(ctx, planID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !plan.Enabled {
+		return nil, nil, ErrPlanUnavailable
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if err := s.lockWalletTx(ctx, tx, userID); err != nil {
+		return nil, nil, err
+	}
+	plan, err = s.getPlanQuery(ctx, tx, planID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !plan.Enabled {
+		return nil, nil, ErrPlanUnavailable
+	}
+	var pending int64
+	if err := tx.QueryRowContext(ctx, s.rebind(`
+		SELECT COALESCE(SUM(retail_charge_micro), 0)
+		FROM commercial_request_charges
+		WHERE user_id = ? AND status = ?
+	`), userID, chargeStatusPending).Scan(&pending); err != nil {
+		return nil, nil, err
+	}
+	if pending < 0 {
+		pending = 0
+	}
+	if pending > math.MaxInt64-plan.PriceMicro {
+		return nil, nil, ErrInsufficientBalance
+	}
+	requiredBalance := plan.PriceMicro + pending
+
+	now := time.Now().UTC()
+	res, err := tx.ExecContext(ctx, s.rebind(`
+		UPDATE commercial_wallets
+		SET balance_micro = balance_micro - ?,
+		    total_consumed_micro = total_consumed_micro + ?,
+		    updated_at = ?
+		WHERE user_id = ? AND balance_micro >= ?
+	`), plan.PriceMicro, plan.PriceMicro, now, userID, requiredBalance)
+	if err != nil {
+		return nil, nil, err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return nil, nil, ErrInsufficientBalance
+	}
+
+	wallet, err := s.getWalletTx(ctx, tx, userID)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	sub, err := s.subscribeTx(ctx, tx, userID, plan, plan.PriceMicro, rs, now)
+	if err != nil {
+		return nil, nil, err
+	}
+	note := fmt.Sprintf("Subscribed to plan %s (%dd)", plan.Slug, plan.DurationDays)
+	if sub.Renewed {
+		note = fmt.Sprintf("Renewed plan %s (+%dd, until %s)", plan.Slug, plan.DurationDays, sub.ExpiresAt.Format(time.DateOnly))
+	}
+
+	if err := s.insertLedgerTx(ctx, tx, LedgerEntry{
+		UserID:            userID,
+		EntryType:         LedgerTypePlanPurchase,
+		DeltaMicro:        -plan.PriceMicro,
+		BalanceAfterMicro: wallet.BalanceMicro,
+		RetailChargeMicro: plan.PriceMicro,
+		Currency:          "USD",
+		RefID:             fmt.Sprintf("sub:%d", sub.ID),
+		Note:              note,
+		CreatedAt:         now,
+	}); err != nil {
+		return nil, nil, err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, nil, err
+	}
+	return sub, wallet, nil
+}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useCallback, useState, useRef } from 'react';
+import { useEffect, useMemo, useCallback, useState } from 'react';
 import { z } from 'zod';
 import { useForm, useFieldArray, useWatch, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -729,7 +729,8 @@ export function ModelsAssociationDialog() {
   const { mutateAsync: queryConnections } = useQueryModelChannelConnections();
   const [connections, setConnections] = useState<ModelChannelConnection[]>([]);
   const [channelFilter, setChannelFilter] = useState('');
-  const dialogContentRef = useRef<HTMLDivElement>(null);
+  // 弹窗内容节点要传给行内自动补全做 portalContainer，参与渲染，所以用 state 而不是 ref。
+  const [dialogContent, setDialogContent] = useState<HTMLDivElement | null>(null);
 
   const isOpen = open === 'association' || open === 'developerAssociation';
   const isDeveloperMode = open === 'developerAssociation';
@@ -823,10 +824,14 @@ export function ModelsAssociationDialog() {
     }
   }, [debouncedAssociationsString, debouncedPriorities]);
 
+  // 关闭时清空预览（渲染期调整）；effect 只负责按关联规则请求预览。
+  if (!isOpen && connections.length > 0) {
+    setConnections([]);
+  }
+
   // Query connections when associations change
   useEffect(() => {
     if (!isOpen) {
-      setConnections([]);
       return;
     }
 
@@ -860,7 +865,7 @@ export function ModelsAssociationDialog() {
         } else {
           setConnections([]);
         }
-      } catch (error) {
+      } catch {
         if (!cancelled) {
           toast.error(t('common.errors.loadFailed'));
           setConnections([]);
@@ -977,7 +982,7 @@ export function ModelsAssociationDialog() {
 
   return (
     <Dialog open={isOpen} onOpenChange={handleClose}>
-      <DialogContent ref={dialogContentRef} className='flex h-[90vh] max-h-[800px] flex-col w-full max-w-full overflow-hidden sm:max-w-6xl'>
+      <DialogContent ref={setDialogContent} className='flex h-[90vh] max-h-[800px] flex-col w-full max-w-full overflow-hidden sm:max-w-6xl'>
         <DialogHeader className='shrink-0 text-left'>
           <DialogTitle className='text-lg sm:text-xl'>
             {isDeveloperMode ? t('models.dialogs.developerAssociation.title') : t('models.dialogs.association.title')}
@@ -1146,7 +1151,7 @@ export function ModelsAssociationDialog() {
                         allModelOptions={allModelOptions}
                         allTags={allTags}
                         onRemove={() => remove(index)}
-                        portalContainer={dialogContentRef.current}
+                        portalContainer={dialogContent}
                       />
                     ))}
                 </form>
@@ -1378,9 +1383,12 @@ function AssociationRow({ index, form, isDeveloperMode, channelOptions, allModel
   const [whenExpanded, setWhenExpanded] = useState(Boolean(whenEnabled || hasGroupListData(whenCondition)));
   const [excludeExpanded, setExcludeExpanded] = useState(false);
 
-  useEffect(() => {
+  // 表单里的模型变化时同步搜索框（渲染期比较上一次的 modelId）。
+  const [prevModelId, setPrevModelId] = useState(modelId);
+  if (modelId !== prevModelId) {
+    setPrevModelId(modelId);
     setModelSearch(modelId?.toString() || '');
-  }, [modelId]);
+  }
 
   const showChannel = type === 'channel_model' || type === 'channel_regex';
   const showChannelTags = type === 'channel_tags_model' || type === 'channel_tags_regex';
@@ -1394,19 +1402,23 @@ function AssociationRow({ index, form, isDeveloperMode, channelOptions, allModel
     (excludeChannelTags && excludeChannelTags.length > 0);
   const hasWhenData = Boolean(whenEnabled || hasGroupListData(whenCondition));
 
-  // Auto-expand if has exclude data
-  useEffect(() => {
+  // Auto-expand if has exclude data. 首次渲染也要比较（初始值为 null），与原先挂载时执行的 effect 一致。
+  const [prevHasExcludeData, setPrevHasExcludeData] = useState<typeof hasExcludeData | null>(null);
+  if (hasExcludeData !== prevHasExcludeData) {
+    setPrevHasExcludeData(hasExcludeData);
     if (hasExcludeData) {
       setExcludeExpanded(true);
     }
-  }, [hasExcludeData]);
+  }
 
   // Auto-expand if has when data
-  useEffect(() => {
+  const [prevHasWhenData, setPrevHasWhenData] = useState(hasWhenData);
+  if (hasWhenData !== prevHasWhenData) {
+    setPrevHasWhenData(hasWhenData);
     if (hasWhenData) {
       setWhenExpanded(true);
     }
-  }, [hasWhenData]);
+  }
 
   // Filter model options based on selected channel's model entries
   const modelOptions = useMemo(() => {

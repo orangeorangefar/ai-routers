@@ -243,7 +243,7 @@ export function useChannelOverrideTemplates(
 
   return useQuery({
     enabled: options?.enabled !== false,
-    queryKey: ['channelOverrideTemplates', variables?.search, variables?.after],
+    queryKey: ['channelOverrideTemplates', variables?.search, variables?.first, variables?.after],
     queryFn: async () => {
       try {
         const where: Record<string, unknown> = {};

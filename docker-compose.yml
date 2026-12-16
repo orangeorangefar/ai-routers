@@ -1,11 +1,13 @@
 # AxonHub Docker Compose Configuration
 #
+# 本文件是单机最小部署（无 TLS）。商业版生产部署（HTTPS、备份、回滚）见
+# deploy/commercial/docker-compose.prod.yml 与 docs/commercial/DEPLOYMENT.md。
+#
 # CONFIGURATION OPTIONS:
 # 1. 环境变量 - 适用于敏感配置 (如数据库DSN、密码等)，优先级高于配置文件
 #
 # 2. 配置文件 - 适用于复杂配置 (如缓存、日志、监控等)
 #    创建 config.yml 文件并取消 volumes 配置的注释
-#    部署说明: https://github.com/looplj/axonhub-skills/blob/main/deploy-axonhub/SKILL.md
 #
 # 3. 简单部署 - 如果不需要复杂配置，可以注释掉 config 的 volumes 配置
 #    仅使用环境变量进行基本配置即可运行
@@ -13,6 +15,7 @@
 # 安全部署建议：
 # - 必须设置 DB_PASSWORD，不再提供弱默认密码
 # - 必须显式设置 AXONHUB_IMAGE 和 POSTGRES_IMAGE；生产环境使用不可变 digest
+#   （发布镜像：ghcr.io/orangeorangefar/ai-routers:<版本>，例如 AXONHUB_IMAGE=ghcr.io/orangeorangefar/ai-routers:v1.2.3）
 # - 默认只绑定到宿主机回环地址；需要公网访问时请显式设置 AXONHUB_BIND_ADDRESS
 
 services:
@@ -114,7 +117,7 @@ services:
   #   container_name: axonhub-sqlite-app
   #   environment:
   #     AXONHUB_DB_DIALECT: sqlite3
-  #     AXONHUB_DB_DSN: file:/data/axonhub.db?cache=shared&_fk=1&_pragma=journal_mode(WAL)
+  #     AXONHUB_DB_DSN: file:/data/axonhub.db?_fk=1&_pragma=journal_mode(WAL)
   #   ports:
   #     - "${AXONHUB_BIND_ADDRESS:-127.0.0.1}:${AXONHUB_HOST_PORT:-8090}:8090"
   #   volumes:

@@ -22,7 +22,6 @@ import (
 
 	"github.com/looplj/axonhub/conf"
 	"github.com/looplj/axonhub/internal/build"
-	"github.com/looplj/axonhub/internal/ent"
 	"github.com/looplj/axonhub/internal/log"
 	"github.com/looplj/axonhub/internal/metrics"
 	"github.com/looplj/axonhub/internal/server"
@@ -66,9 +65,14 @@ func (l *logger) LogEvent(event fxevent.Event) {
 }
 
 func startServer() {
-	server.Run(
-		fx.StartTimeout(60*time.Second),
-		fx.StopTimeout(30*time.Second),
+	server.Run(serverOptions()...)
+}
+
+// serverOptions are what main adds to the server's fx application.
+func serverOptions() []fx.Option {
+	return []fx.Option{
+		fx.StartTimeout(60 * time.Second),
+		fx.StopTimeout(30 * time.Second),
 		fx.WithLogger(func() fxevent.Logger {
 			return &logger{}
 		}),
@@ -98,7 +102,7 @@ func startServer() {
 				},
 			})
 		}),
-		fx.Invoke(func(lc fx.Lifecycle, server *server.Server, provider *sdk.MeterProvider, ent *ent.Client, requestSvc *biz.RequestService) {
+		fx.Invoke(func(lc fx.Lifecycle, server *server.Server, provider *sdk.MeterProvider, requestSvc *biz.RequestService) {
 			lc.Append(fx.Hook{
 				OnStart: func(ctx context.Context) error {
 					if provider != nil {
@@ -144,11 +148,6 @@ func startServer() {
 						log.Error(context.Background(), "server shutdown error:", log.Cause(err))
 					}
 
-					err = ent.Close()
-					if err != nil {
-						log.Error(context.Background(), "ent close error:", log.Cause(err))
-					}
-
 					return nil
 				},
 			})
@@ -158,7 +157,7 @@ func startServer() {
 		fx.Invoke(func(lc fx.Lifecycle, loader *conf.Loader, ipAccessControl *middleware.IPAccessControlConfig) {
 			registerConfigReload(lc, loader, ipAccessControl)
 		}),
-	)
+	}
 }
 
 func handleReload() {

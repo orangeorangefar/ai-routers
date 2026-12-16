@@ -12,7 +12,7 @@ axonhub:
   replicaCount: 2
   
   image:
-    repository: looplj/axonhub
+    repository: ghcr.io/orangeorangefar/ai-routers
     # Overrides the image tag. Defaults to the chart appVersion when empty.
     tag: ""
     pullPolicy: IfNotPresent
@@ -26,6 +26,10 @@ axonhub:
     # AXONHUB_DB_DSN: postgres://axonhub:CHANGE_ME_POSTGRES_USER_123456@axonhub-postgresql:5432/axonhub?sslmode=disable
     # Read replica DSN for read-write separation - leave empty to disable (env: AXONHUB_DB_READ_REPLICA_READ_DSN)
     # AXONHUB_DB_READ_REPLICA_READ_DSN: postgres://axonhub:your_db_password@your-db-read-host:5432/axonhub?sslmode=require
+    # Token for the first-run initialization. Set it whenever more than one replica
+    # runs: otherwise each replica logs its own random token and the one you read
+    # may not be the one that serves the initialization request.
+    # AXONHUB_SERVER_INIT_TOKEN: "<openssl rand -hex 24>"
   
   # Environment variables are defined above in the axonhub.env section
   

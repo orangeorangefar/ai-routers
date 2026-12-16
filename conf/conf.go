@@ -39,6 +39,9 @@ type Config struct {
 	OIDC             biz.OIDCConfig      `conf:"oidc" yaml:"oidc" json:"oidc"`
 	Commercial       commercial.Config   `conf:"commercial" yaml:"commercial" json:"commercial"`
 	DisableSSLVerify bool                `name:"disable_ssl_verify" yaml:"-" json:"-"`
+	AllowPrivateNets bool                `name:"outbound_allow_private_networks" yaml:"-" json:"-"`
+	GQLIntrospection bool                `name:"graphql_introspection" yaml:"-" json:"-"`
+	InitToken        string              `name:"init_token" yaml:"-" json:"-"`
 	AllowNoAuth      bool                `name:"allow_no_auth" yaml:"-" json:"-"`
 	APIKeyPrefix     string              `name:"api_key_prefix" yaml:"-" json:"-"`
 }
@@ -204,6 +207,9 @@ func unmarshal(v *viper.Viper) (Config, error) {
 	}
 
 	config.DisableSSLVerify = config.APIServer.DisableSSLVerify
+	config.AllowPrivateNets = config.APIServer.OutboundAllowPrivateNetworks
+	config.GQLIntrospection = config.APIServer.GraphqlIntrospection
+	config.InitToken = strings.TrimSpace(config.APIServer.InitToken)
 	config.AllowNoAuth = config.APIServer.API.Auth.AllowNoAuth
 	config.APIKeyPrefix = config.APIServer.API.Auth.KeyPrefix
 
@@ -312,6 +318,9 @@ func setDefaults(v *viper.Viper) {
 
 	v.SetDefault("server.debug", false)
 	v.SetDefault("server.disable_ssl_verify", false)
+	v.SetDefault("server.outbound_allow_private_networks", true)
+	v.SetDefault("server.graphql_introspection", false)
+	v.SetDefault("server.init_token", "")
 
 	// Max multipart memory for file uploads (backup restore, etc.)
 	// Default: 32M (matching Gin's default). Supports K/M/G suffixes, e.g. "512M", "1G".
@@ -335,7 +344,7 @@ func setDefaults(v *viper.Viper) {
 
 	// Database defaults
 	v.SetDefault("db.dialect", "sqlite3")
-	v.SetDefault("db.dsn", "file:axonhub.db?cache=shared&_fk=1&_pragma=journal_mode(WAL)")
+	v.SetDefault("db.dsn", "file:axonhub.db?_fk=1&_pragma=journal_mode(WAL)")
 	v.SetDefault("db.disable_auto_migration", false)
 	v.SetDefault("db.disable_sqlite_auto_wal", false)
 	v.SetDefault("db.debug", false)
@@ -427,11 +436,29 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("commercial.welcome_credit_micro_usd", cd.WelcomeCreditMicroUSD)
 	v.SetDefault("commercial.min_reserve_micro_usd", cd.MinReserveMicroUSD)
 	v.SetDefault("commercial.inflight_ttl", cd.InflightTTL.String())
+	v.SetDefault("commercial.register_rate_limit_per_hour", cd.RegisterRateLimitPerHour)
 	v.SetDefault("commercial.invite_rebate_enabled", cd.InviteRebateEnabled)
 	v.SetDefault("commercial.invite_rebate_mode", cd.InviteRebateMode)
 	v.SetDefault("commercial.invite_rebate_percent", cd.InviteRebatePercent)
 	v.SetDefault("commercial.invite_rebate_fixed_micro_usd", cd.InviteRebateFixed)
 	v.SetDefault("commercial.enable_sandbox_payment", cd.EnableSandboxPayment)
+	v.SetDefault("commercial.migration_timeout", cd.MigrationTimeout.String())
+	v.SetDefault("commercial.secret_key", "")
+	v.SetDefault("commercial.require_redis", cd.RequireRedis)
+
+	// Work-stream regions: each stream appends only under its own heading.
+	// billing
+	v.SetDefault("commercial.settlement_grace", cd.SettlementGrace.String())
+	v.SetDefault("commercial.reconcile_interval", cd.ReconcileInterval.String())
+	v.SetDefault("commercial.reconcile_batch", cd.ReconcileBatch)
+	v.SetDefault("commercial.reconcile_window", cd.ReconcileWindow.String())
+
+	// payments
+
+	// security
+	v.SetDefault("commercial.encrypt_channel_credentials", cd.EncryptChannelCredentials)
+
+	// accounts
 }
 
 // parseLogLevel converts a string log level to zapcore.Level.

@@ -40,37 +40,35 @@ func (s *UsageLogService) computeUsageCost(ctx context.Context, channelID int, m
 
 	ch := s.ChannelService.GetEnabledChannel(channelID)
 	if ch == nil {
-		log.Warn(ctx, "channel not enabled for cost calculation",
+		log.Warn(ctx, "channel not enabled for cost calculation; falling back to model library price",
 			log.Int("channel_id", channelID),
 			log.String("model_id", modelID),
 		)
-
-		return nil, nil, ""
-	}
-
-	if log.DebugEnabled(ctx) {
-		log.Debug(ctx, "checking cached model price",
-			log.Int("channel_id", channelID),
-			log.String("model_id", modelID),
-			log.Int("cached_price_count", len(ch.cachedModelPrices)),
-		)
-	}
-
-	if modelPrice, ok := ch.cachedModelPrices[modelID]; ok {
-		items, total := ComputeUsageCost(usage, modelPrice.Price, time.Now())
-
-		totalCost := total.InexactFloat64()
+	} else {
 		if log.DebugEnabled(ctx) {
-			log.Debug(ctx, "computed usage cost from cache",
+			log.Debug(ctx, "checking cached model price",
 				log.Int("channel_id", channelID),
 				log.String("model_id", modelID),
-				log.Float64("total_cost", totalCost),
-				log.Int64("total_tokens", usage.TotalTokens),
-				log.String("price_reference_id", modelPrice.ReferenceID),
+				log.Int("cached_price_count", len(ch.cachedModelPrices)),
 			)
 		}
 
-		return items, lo.ToPtr(totalCost), modelPrice.ReferenceID
+		if modelPrice, ok := ch.cachedModelPrices[modelID]; ok && modelPrice != nil {
+			items, total := ComputeUsageCost(usage, modelPrice.Price, time.Now())
+
+			totalCost := total.InexactFloat64()
+			if log.DebugEnabled(ctx) {
+				log.Debug(ctx, "computed usage cost from cache",
+					log.Int("channel_id", channelID),
+					log.String("model_id", modelID),
+					log.Float64("total_cost", totalCost),
+					log.Int64("total_tokens", usage.TotalTokens),
+					log.String("price_reference_id", modelPrice.ReferenceID),
+				)
+			}
+
+			return items, lo.ToPtr(totalCost), modelPrice.ReferenceID
+		}
 	}
 
 	// Fallback: the channel has no explicit price for this model, so bill with

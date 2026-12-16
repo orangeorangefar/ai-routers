@@ -33,9 +33,6 @@ jobs:
     permissions:
       contents: read
       packages: write
-    secrets:
-      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
 
   create_manifests:
     name: Create multi-arch manifests (GHCR)
@@ -83,6 +80,7 @@ jobs:
             "${IMAGE_LOWER}:${TAG}-arm64"
 
       - name: Create & push manifest (GHCR - latest)
+        if: ${{ !contains(env.TAG, '-') }}
         env:
           IMAGE_REPO: ghcr.io/${{ github.repository }}
         run: |

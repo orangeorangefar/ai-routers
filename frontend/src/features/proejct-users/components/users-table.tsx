@@ -14,6 +14,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { TableSkeleton } from '@/components/ui/table-skeleton';
+import { TableLoadError } from '@/components/table-load-error';
 import { ServerSidePagination } from '@/components/server-side-pagination';
 import { User, UserConnection } from '../data/schema';
 import { DataTableToolbar } from './data-table-toolbar';
@@ -29,6 +30,9 @@ interface DataTableProps {
   columns: ColumnDef<User>[];
   data: User[];
   loading?: boolean;
+  loadFailed?: boolean;
+  fetching?: boolean;
+  onRetry?: () => void;
   pageInfo?: UserConnection['pageInfo'];
   pageSize?: number;
   totalCount?: number;
@@ -47,6 +51,9 @@ export function UsersTable({
   columns,
   data,
   loading,
+  loadFailed,
+  fetching,
+  onRetry,
   pageInfo,
   pageSize,
   totalCount,
@@ -151,7 +158,13 @@ export function UsersTable({
             ))}
           </TableHeader>
           <TableBody className='space-y-1 !bg-[var(--table-background)] p-2'>
-            {loading ? (
+            {loadFailed && onRetry ? (
+              <TableRow className='!bg-[var(--table-background)]'>
+                <TableCell colSpan={columns.length} className='border-0 !bg-[var(--table-background)] p-0'>
+                  <TableLoadError onRetry={onRetry} retrying={Boolean(fetching)} className='rounded-none border-0 shadow-none' />
+                </TableCell>
+              </TableRow>
+            ) : loading ? (
               <TableSkeleton rows={pageSize || 10} columns={columns.length} />
             ) : table.getRowModel().rows?.length ? (
               table.getRowModel().rows.map((row) => (

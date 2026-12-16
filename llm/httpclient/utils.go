@@ -1,3 +1,5 @@
+// Modified by AI Routers (2026-12-16) under LGPL-3.0-only: see NOTICE and docs/MODIFIED_UPSTREAM_FILES.md.
+
 package httpclient
 
 import (
@@ -96,7 +98,7 @@ func decodeRequestBody(body []byte, headers http.Header) ([]byte, error) {
 		return decoded, nil
 
 	case "zstd":
-		decoder, err := zstd.NewReader(bytes.NewReader(body))
+		decoder, err := zstd.NewReader(bytes.NewReader(body), zstd.WithDecoderConcurrency(1))
 		if err != nil {
 			return nil, fmt.Errorf("failed to create zstd decoder: %w", err)
 		}

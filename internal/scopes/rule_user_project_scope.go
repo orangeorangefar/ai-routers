@@ -49,7 +49,13 @@ type ProjectOwnedFilter interface {
 }
 
 // userHasProjectScope checks if a user has the required scope for a specific project.
+// Membership, project ownership and project roles only grant scopes declared at project level;
+// system-only and unknown scopes must come from a system grant.
 func userHasProjectScope(user *ent.User, projectID int, requiredScope ScopeSlug) bool {
+	if !isProjectLevelScope(requiredScope) {
+		return false
+	}
+
 	if user.IsOwner {
 		return true
 	}

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { IconCheck, IconFlask, IconLoader2, IconRefresh } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 import { Badge } from '@/components/ui/badge';
@@ -56,12 +56,19 @@ export function ChannelsBulkTestDialog() {
     setResults(nextResults);
   }, [resolveTestModel, selectedChannels, t]);
 
-  useEffect(() => {
+  // 弹窗内容挂载（每次打开）或所选渠道变化时重新初始化结果：渲染期比较上一次的这三个依赖。
+  const [initDeps, setInitDeps] = useState({ dialogContent, initializeResults, isDialogOpen });
+  if (
+    initDeps.dialogContent !== dialogContent ||
+    initDeps.initializeResults !== initializeResults ||
+    initDeps.isDialogOpen !== isDialogOpen
+  ) {
+    setInitDeps({ dialogContent, initializeResults, isDialogOpen });
     if (isDialogOpen && dialogContent) {
       initializeResults();
       setIsTesting(false);
     }
-  }, [dialogContent, initializeResults, isDialogOpen]);
+  }
 
   const resultList = useMemo(() => {
     return selectedChannels.map((channel) => {

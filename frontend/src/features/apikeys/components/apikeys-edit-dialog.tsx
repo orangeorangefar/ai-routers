@@ -33,11 +33,20 @@ export function ApiKeysEditDialog() {
     },
   });
 
-  useEffect(() => {
+  // Load the IP restriction fields whenever the dialog opens for a key.
+  const [prevEditSource, setPrevEditSource] = useState<{ apiKey: typeof selectedApiKey; open: boolean } | null>(null);
+  if (prevEditSource?.apiKey !== selectedApiKey || prevEditSource.open !== isDialogOpen.edit) {
+    setPrevEditSource({ apiKey: selectedApiKey, open: isDialogOpen.edit });
     if (selectedApiKey && isDialogOpen.edit) {
       const allowedIps = selectedApiKey.allowedIps ?? [];
       setIPRestrictionEnabled(allowedIps.length > 0);
       setIpInput(allowedIps.join(', '));
+    }
+  }
+
+  useEffect(() => {
+    if (selectedApiKey && isDialogOpen.edit) {
+      const allowedIps = selectedApiKey.allowedIps ?? [];
       form.reset({
         name: selectedApiKey.name,
         scopes: selectedApiKey.scopes || [],
@@ -66,7 +75,8 @@ export function ApiKeysEditDialog() {
       });
 
       closeDialog('edit');
-    } catch (error) {
+    } catch {
+      // The mutation hook already reports the failure.
     } finally {
       setIsSubmitting(false);
     }

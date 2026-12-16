@@ -273,6 +273,9 @@ func (r *mutationResolver) UpdateSecuritySettings(ctx context.Context, input Upd
 
 // CheckProviderQuotas is the resolver for the checkProviderQuotas field.
 func (r *mutationResolver) CheckProviderQuotas(ctx context.Context) (bool, error) {
+	if !scopes.UserHasScope(ctx, scopes.ScopeWriteChannels) {
+		return false, fmt.Errorf("permission denied: requires write:channels scope")
+	}
 	if r.providerQuotaService == nil {
 		return false, fmt.Errorf("provider quota service is not available")
 	}
@@ -670,6 +673,10 @@ func (r *queryResolver) SystemVersion(ctx context.Context) (*build.Info, error) 
 
 // CheckForUpdate is the resolver for the checkForUpdate field.
 func (r *queryResolver) CheckForUpdate(ctx context.Context, includeBeta bool) (*VersionCheck, error) {
+	// Each call reaches GitHub uncached, so only settings readers may trigger it.
+	if err := authz.RequireScope(ctx, scopes.ScopeReadSettings); err != nil {
+		return nil, err
+	}
 	result, err := r.systemService.CheckForUpdate(ctx, includeBeta)
 	if err != nil {
 		return nil, fmt.Errorf("failed to check for update: %w", err)

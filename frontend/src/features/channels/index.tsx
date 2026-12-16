@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useDebounce } from '@/hooks/use-debounce';
 import { usePaginationSearch } from '@/hooks/use-pagination-search';
 import { usePermissions } from '@/hooks/usePermissions';
+import { queryLoadFailed } from '@/lib/query-load';
 import { Main } from '@/components/layout/main';
 import { PageHeader } from '@/components/layout/page-header';
 import { createColumns } from './components/channels-columns';
@@ -36,15 +37,18 @@ function ChannelsContent() {
   const canReadSystemSettings = hasSystemScope('read_settings');
   const quotaRoutingCacheKey = `${authUserId ?? 'signed-out'}:${canReadSystemSettings}`;
   const previousQuotaRoutingCacheKey = useRef<string | undefined>(undefined);
-  const currentQuotaRoutingSettings = previousQuotaRoutingCacheKey.current === quotaRoutingCacheKey ? quotaRoutingSettings : undefined;
+  // 只展示 effect 已经确认过缓存键的设置：首次提交和缓存键刚变化的那次提交都先不展示。
+  // 渲染要用的确认结果放在 state，effect 自己的记账留在 ref。
+  const [confirmedQuotaRoutingCacheKey, setConfirmedQuotaRoutingCacheKey] = useState<string>();
+  const currentQuotaRoutingSettings = confirmedQuotaRoutingCacheKey === quotaRoutingCacheKey ? quotaRoutingSettings : undefined;
   useEffect(() => {
-    if (previousQuotaRoutingCacheKey.current == null) {
-      previousQuotaRoutingCacheKey.current = quotaRoutingCacheKey;
-      return;
-    }
-    if (previousQuotaRoutingCacheKey.current === quotaRoutingCacheKey) return;
+    const previousKey = previousQuotaRoutingCacheKey.current;
+    if (previousKey === quotaRoutingCacheKey) return;
     previousQuotaRoutingCacheKey.current = quotaRoutingCacheKey;
-    void queryClient.removeQueries({ queryKey: ['quotaRoutingSettings'] });
+    if (previousKey != null) {
+      void queryClient.removeQueries({ queryKey: ['quotaRoutingSettings'] });
+    }
+    setConfirmedQuotaRoutingCacheKey(quotaRoutingCacheKey);
   }, [queryClient, quotaRoutingCacheKey]);
   const { showTypeTabs } = useChannels();
   const { pageSize, setCursors, setPageSize, resetCursor, paginationArgs } = usePaginationSearch({
@@ -83,9 +87,16 @@ function ChannelsContent() {
     localStorage.setItem('channels-table-sorting', JSON.stringify(sorting));
   }, [sorting]);
 
+  // 隐藏服务商标签页时回到「全部」：选中标签在渲染期调整；
+  // 分页游标在 URL 里，等提交后由 effect 重置（隐藏期间标签只会因上面的调整而变化）。
+  if (!showTypeTabs && selectedTypeTab !== 'all') {
+    setSelectedTypeTab('all');
+  }
+  const committedTypeTab = useRef(selectedTypeTab);
   useEffect(() => {
-    if (!showTypeTabs && selectedTypeTab !== 'all') {
-      setSelectedTypeTab('all');
+    const previousTypeTab = committedTypeTab.current;
+    committedTypeTab.current = selectedTypeTab;
+    if (!showTypeTabs && previousTypeTab !== selectedTypeTab) {
       resetCursor();
     }
   }, [showTypeTabs, selectedTypeTab, resetCursor]);
@@ -162,6 +173,10 @@ function ChannelsContent() {
   const {
     data,
     isLoading,
+    isFetching,
+    failureCount,
+    errorUpdateCount,
+    refetch,
     error: _error,
   } = useQueryChannels({
     ...paginationArgs,
@@ -178,28 +193,32 @@ function ChannelsContent() {
 
   const { data: probeData } = useChannelProbeData(channelIDs, { enabled: columnVisibility.health !== false });
 
+  // 先取出 edges / pageInfo，让手动记忆化的依赖与回调里实际读取的值一致。
+  const edges = data?.edges;
+  const pageInfo = data?.pageInfo;
+
   const channelsWithProbeData = useMemo(() => {
-    if (!data?.edges) return [];
+    if (!edges) return [];
     
     const probeMap = new Map(probeData?.map((probe) => [probe.channelID, probe.points]) || []);
     
-    return data.edges.map((edge) => ({
+    return edges.map((edge) => ({
       ...edge.node,
       probePoints: probeMap.get(edge.node.id) || [],
     }));
-  }, [data?.edges, probeData]);
+  }, [edges, probeData]);
 
   const handleNextPage = useCallback(() => {
-    if (data?.pageInfo?.hasNextPage && data?.pageInfo?.endCursor) {
-      setCursors(data.pageInfo.startCursor ?? undefined, data.pageInfo.endCursor ?? undefined, 'after');
+    if (pageInfo?.hasNextPage && pageInfo?.endCursor) {
+      setCursors(pageInfo.startCursor ?? undefined, pageInfo.endCursor ?? undefined, 'after');
     }
-  }, [data?.pageInfo, setCursors]);
+  }, [pageInfo, setCursors]);
 
   const handlePreviousPage = useCallback(() => {
-    if (data?.pageInfo?.hasPreviousPage) {
-      setCursors(data.pageInfo.startCursor ?? undefined, data.pageInfo.endCursor ?? undefined, 'before');
+    if (pageInfo?.hasPreviousPage) {
+      setCursors(pageInfo.startCursor ?? undefined, pageInfo.endCursor ?? undefined, 'before');
     }
-  }, [data?.pageInfo, setCursors]);
+  }, [pageInfo, setCursors]);
 
   const handlePageSizeChange = useCallback(
     (newPageSize: number) => {
@@ -291,6 +310,9 @@ function ChannelsContent() {
       <ChannelsTypeTabs typeCounts={channelTypeCounts} selectedTab={selectedTypeTab} onTabChange={handleTabChange} className={showTypeTabs ? '' : 'hidden'} />
       <ChannelsTable
         loading={isLoading}
+        loadFailed={queryLoadFailed({ data, failureCount, errorUpdateCount })}
+        fetching={isFetching}
+        onRetry={refetch}
         data={channelsWithProbeData}
         columns={columns}
         pageInfo={data?.pageInfo}

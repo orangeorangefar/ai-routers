@@ -10,7 +10,6 @@ package commercial
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"fmt"
 	"io"
 	"net/http"
@@ -21,9 +20,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
-	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 
 	_ "github.com/looplj/axonhub/internal/pkg/sqlite"
@@ -36,13 +33,7 @@ import (
 
 func newTestStore(t *testing.T) *Store {
 	t.Helper()
-	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared&_pragma=busy_timeout(5000)", t.Name())
-	db, err := sql.Open("sqlite3", dsn)
-	require.NoError(t, err)
-	db.SetMaxOpenConns(1) // SQLite in-memory shared cache works cleanly serialized
-	t.Cleanup(func() { _ = db.Close() })
-
-	store, err := NewStore(context.Background(), db, "sqlite3")
+	store, err := NewStore(context.Background(), openTestDB(t, t.Name()), string(testDialect()))
 	require.NoError(t, err)
 	return store
 }
@@ -53,11 +44,7 @@ func TestMemoryReservationStore_ConcurrencyPreventsOverdraw(t *testing.T) {
 }
 
 func TestRedisReservationStore_ConcurrencyPreventsOverdraw(t *testing.T) {
-	mr := miniredis.RunT(t)
-	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
-	t.Cleanup(func() { _ = client.Close() })
-
-	store := NewRedisReservationStore(client)
+	store := NewRedisReservationStore(newTestRedisClient(t))
 	runReservationConcurrencySuite(t, store)
 }
 
@@ -79,7 +66,7 @@ func runReservationConcurrencySuite(t *testing.T, resStore ReservationStore) {
 	)
 
 	wg.Add(workers)
-	for i := 0; i < workers; i++ {
+	for i := range workers {
 		reqID := fmt.Sprintf("req-%d", i)
 		go func() {
 			defer wg.Done()
@@ -195,7 +182,7 @@ func TestSubscriptionSpilloverAndProfitReconciliation(t *testing.T) {
 	require.NoError(t, err)
 
 	// Subscribe to $10 plan -> remaining wallet balance is $2.00.
-	sub, wallet, err := store.SubscribeFromWallet(ctx, 10, plan.ID)
+	sub, wallet, err := store.SubscribeFromWallet(ctx, 10, plan.ID, nil)
 	require.NoError(t, err)
 	require.Equal(t, SubStatusActive, sub.Status)
 	require.Equal(t, int64(2_000_000), wallet.BalanceMicro)
@@ -232,12 +219,13 @@ func TestSubscriptionSpilloverAndProfitReconciliation(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, int64(1_700_000), wAfter.BalanceMicro)
 
-	ov, err := store.GetProfitOverview(ctx, 7)
+	ov, err := store.GetProfitOverview(ctx, lastDays(t, 7))
 	require.NoError(t, err)
 	require.Equal(t, int64(600_000), ov.TotalUpstreamMicro)
-	require.Equal(t, int64(800_000), ov.TotalRetailMicro)
-	require.Equal(t, int64(200_000), ov.GrossProfitMicro)
-	require.Equal(t, 25.0, ov.GrossMarginPercent)
+	// Revenue is the $10 plan sold and the $0.30 the wallet paid; the $0.50 the plan's quota covered is not revenue again.
+	require.Equal(t, int64(10_300_000), ov.TotalRetailMicro)
+	require.Equal(t, int64(9_700_000), ov.GrossProfitMicro)
+	require.Equal(t, 94.17, ov.GrossMarginPercent)
 	require.Len(t, ov.TopModels, 1)
 	require.Equal(t, "claude-sonnet-4", ov.TopModels[0].ModelID)
 }
@@ -274,6 +262,7 @@ func TestSettingsSecretMaskingPreservesSecrets(t *testing.T) {
 	require.NoError(t, err)
 	rs.Payment.StripeEnabled = true
 	rs.Payment.StripeSecretKey = "sk_live_super_secret"
+	rs.Payment.StripeWebhookSecret = "whsec_super_secret"
 	rs.Payment.EasyPayKey = "easypay_secret_123"
 
 	masked, err := svc.UpdateSettings(ctx, *rs)
@@ -495,18 +484,20 @@ func TestAdversarial_BillingBypassRoutes_PlaygroundRealtimeCodexAndHighCost(t *t
 	apiRouter.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/codex/v1/user-auth-credential/whoami", nil))
 	require.Equal(t, http.StatusOK, w.Code)
 
-	// High-cost /v1/videos requires 10x min reserve ($0.10 = 100_000 microUSD).
+	// /v1/videos is billed per call: it reserves the per-call price ($0.10 = 100_000 microUSD).
 	// With $0.05 (50_000 microUSD) balance -> rejected 402; after topping up to $0.15 -> allowed 200.
+	_, err = store.CreateCallPrice(ctx, CallPrice{Model: "sora", PriceMicro: 100_000, Enabled: true})
+	require.NoError(t, err)
 	_, err = store.AdjustWallet(ctx, 202, 50_000, LedgerTypeTopup, "fund-202-a", "test", true, false)
 	require.NoError(t, err)
 	w = httptest.NewRecorder()
-	apiRouter.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v1/videos", nil))
+	apiRouter.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v1/videos", bytes.NewReader([]byte(`{"model":"sora"}`))))
 	require.Equal(t, http.StatusPaymentRequired, w.Code)
 
 	_, err = store.AdjustWallet(ctx, 202, 100_000, LedgerTypeTopup, "fund-202-b", "test", true, false)
 	require.NoError(t, err)
 	w = httptest.NewRecorder()
-	apiRouter.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v1/videos", nil))
+	apiRouter.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v1/videos", bytes.NewReader([]byte(`{"model":"sora"}`))))
 	require.Equal(t, http.StatusOK, w.Code)
 }
 
@@ -617,6 +608,7 @@ func TestAdversarial_PlanAllowedModelsWhitelist(t *testing.T) {
 		UsageLogID:        40101,
 		UserID:            401,
 		ModelID:           "claude-opus-4",
+		RequestModel:      "claude-opus-4",
 		UpstreamCostMicro: 200_000,
 		RetailChargeMicro: 300_000,
 	})
@@ -628,6 +620,7 @@ func TestAdversarial_PlanAllowedModelsWhitelist(t *testing.T) {
 		UsageLogID:        40102,
 		UserID:            401,
 		ModelID:           "deepseek-reasoner",
+		RequestModel:      "deepseek-reasoner",
 		UpstreamCostMicro: 100_000,
 		RetailChargeMicro: 150_000,
 	})
@@ -653,14 +646,14 @@ func TestAdversarial_ConcurrentSettleUsageSubscriptionNoLostUpdate(t *testing.T)
 	require.NoError(t, err)
 	_, err = store.AdjustWallet(ctx, 501, 2_000_000, LedgerTypeTopup, "init-501", "test", true, false)
 	require.NoError(t, err)
-	_, _, err = store.SubscribeFromWallet(ctx, 501, plan.ID)
+	_, _, err = store.SubscribeFromWallet(ctx, 501, plan.ID, nil)
 	require.NoError(t, err)
 
 	const workers = 20
 	const eachCharge = int64(100_000)
 	var wg sync.WaitGroup
 	wg.Add(workers)
-	for i := 0; i < workers; i++ {
+	for i := range workers {
 		logID := 50100 + i
 		go func() {
 			defer wg.Done()
@@ -676,16 +669,16 @@ func TestAdversarial_ConcurrentSettleUsageSubscriptionNoLostUpdate(t *testing.T)
 	}
 	wg.Wait()
 
-	sub, err := store.GetActiveSubscription(ctx, 501)
+	sub, err := store.GetActiveSubscription(ctx, 501, nil)
 	require.NoError(t, err)
 	require.NotNil(t, sub)
 	require.Equal(t, int64(workers)*eachCharge, sub.DailyUsedMicro, "daily_used_micro must equal exact sum with zero lost updates")
 	require.Equal(t, int64(workers)*eachCharge, sub.PeriodUsedMicro, "period_used_micro must equal exact sum with zero lost updates")
 
 	// Also verify SQL GROUP BY daily aggregation populated today's series bucket!
-	ov, err := store.GetProfitOverview(ctx, 7)
+	ov, err := store.GetProfitOverview(ctx, lastDays(t, 7))
 	require.NoError(t, err)
-	today := time.Now().UTC().Format("2006-01-02")
+	today := quotaDay(nil, time.Now())
 	var foundToday *DailyProfitPoint
 	for i := range ov.DailySeries {
 		if ov.DailySeries[i].Date == today {
@@ -695,15 +688,17 @@ func TestAdversarial_ConcurrentSettleUsageSubscriptionNoLostUpdate(t *testing.T)
 	}
 	require.NotNil(t, foundToday)
 	require.Equal(t, int64(workers), foundToday.Requests)
-	require.Equal(t, int64(workers)*eachCharge, foundToday.RetailChargeMicro)
-	require.Equal(t, int64(workers)*20_000, foundToday.ProfitMicro)
+	require.Equal(t, int64(workers)*eachCharge, foundToday.UsageRetailMicro)
+	require.Equal(t, int64(workers)*eachCharge, foundToday.PlanQuotaUsedMicro)
+	// The plan paid for all of it: today's revenue is the $1 plan sold.
+	require.Equal(t, int64(1_000_000)-int64(workers)*80_000, foundToday.ProfitMicro)
 }
 
 func TestAdversarial_RegisterIPRateLimiter(t *testing.T) {
 	ctx := context.Background()
 
 	runCase := func(t *testing.T, rl RateLimiter) {
-		for i := 0; i < 5; i++ {
+		for i := range 5 {
 			allowed, _, err := rl.Allow(ctx, "register:203.0.113.10", 5, time.Hour)
 			require.NoError(t, err)
 			require.True(t, allowed, "attempt %d should be allowed", i+1)
@@ -723,10 +718,7 @@ func TestAdversarial_RegisterIPRateLimiter(t *testing.T) {
 		runCase(t, NewMemoryRateLimiter())
 	})
 	t.Run("redis", func(t *testing.T) {
-		mr := miniredis.RunT(t)
-		client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
-		t.Cleanup(func() { _ = client.Close() })
-		runCase(t, NewRedisRateLimiter(client))
+		runCase(t, NewRedisRateLimiter(newTestRedisClient(t)))
 	})
 }
 
@@ -770,7 +762,7 @@ func TestAdversarial_SQLiteMaxOpenConns1_PlanOrderNoDeadlock(t *testing.T) {
 	require.False(t, alreadyPaid)
 	require.Equal(t, OrderStatusPaid, paid.Status)
 
-	sub, err := store.GetActiveSubscription(ctx, 601)
+	sub, err := store.GetActiveSubscription(ctx, 601, nil)
 	require.NoError(t, err)
 	require.NotNil(t, sub)
 	require.Equal(t, plan.ID, sub.PlanID)
@@ -865,7 +857,7 @@ func TestAdversarial_WhitelistPaddingFailClosedAndChunkedReserve(t *testing.T) {
 	require.NoError(t, err)
 	_, err = store.AdjustWallet(ctx, 703, 1_000_000, LedgerTypeTopup, "top-703", "test", true, false)
 	require.NoError(t, err)
-	_, _, err = store.SubscribeFromWallet(ctx, 703, plan.ID) // wallet now $0
+	_, _, err = store.SubscribeFromWallet(ctx, 703, plan.ID, nil) // wallet now $0
 	require.NoError(t, err)
 
 	router := gin.New()
@@ -952,7 +944,7 @@ func TestAdversarial_DeletePlanProtectedAndUpdatePlanValidated(t *testing.T) {
 	require.NoError(t, err)
 	_, err = store.AdjustWallet(ctx, 705, 5_000_000, LedgerTypeTopup, "top-705", "test", true, false)
 	require.NoError(t, err)
-	_, _, err = store.SubscribeFromWallet(ctx, 705, plan.ID)
+	_, _, err = store.SubscribeFromWallet(ctx, 705, plan.ID, nil)
 	require.NoError(t, err)
 
 	// Deleting plan with active subscriber MUST return ErrPlanInUse and HTTP 409.
@@ -994,6 +986,16 @@ func TestAdversarial_RequestOriginIgnoresSpoofedForwardedHostAndSafeSettingsURL(
 	req.Header.Set("X-Forwarded-Proto", "https")
 	c.Request = req
 	require.Equal(t, "http://legit.airouters.dev", requestOrigin(c))
+
+	// The public brand's API base never comes from the request's Host, which a path-keyed CDN would cache.
+	router := gin.New()
+	NewHandlers(svc).RegisterPublicRoutes(router.Group(""))
+	brandReq := httptest.NewRequest(http.MethodGet, "/commercial/public/brand", nil)
+	brandReq.Host = "evil.attacker.com"
+	bw := httptest.NewRecorder()
+	router.ServeHTTP(bw, brandReq)
+	require.Equal(t, http.StatusOK, bw.Code, bw.Body.String())
+	require.NotContains(t, bw.Body.String(), "evil.attacker.com")
 
 	// 2. UpdateSettings must reject javascript: brand_logo_url and clamp negative micro values.
 	badSettings := *svc.defaultRuntimeSettings()

@@ -23,7 +23,7 @@ const PI_LEVEL_TO_EFFORT: Record<PiThinkingLevel, string> = {
 /** Pi only understands text and image inputs, while AxonHub models may declare more. */
 const PI_MODEL_INPUTS = ['text', 'image'] as const;
 
-export const PI_PROVIDER_KEY = 'axonhub';
+export const PI_PROVIDER_KEY = 'ai-routers';
 
 export interface PiThinkingLevelMap {
   off?: string | null;

@@ -368,10 +368,10 @@ export function useRequest(
 
   return useQuery({
     queryKey,
-    queryFn: async () => {
+    queryFn: async ({ queryKey: currentQueryKey }) => {
       try {
         const headers = projectId ? { 'X-Project-ID': projectId } : undefined;
-        const previousRequest = queryClient.getQueryData<Request>(queryKey);
+        const previousRequest = queryClient.getQueryData<Request>(currentQueryKey);
         const shouldUseLightweightPolling = previousRequest?.status === 'processing';
 
         const query = shouldUseLightweightPolling

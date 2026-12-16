@@ -14,13 +14,21 @@ export function InitializationGuard({ children }: InitializationGuardProps) {
   const isInitializationPage = useLocation({ select: ({ pathname }) => pathname === '/initialization' });
   const { data: systemStatus, isLoading, error } = useSystemStatus();
   const { accessToken } = useAuthStore((state) => state.auth);
-  const [isNavigating, setIsNavigating] = useState(false);
+  const needsInitialization = !!systemStatus && !systemStatus.isInitialized && !isInitializationPage;
+
+  // The effect below starts a redirect on mount and whenever its inputs change while
+  // setup is pending. Raise the flag in that same render, so the skeleton stays up
+  // until router.navigate settles even after the pathname has already flipped.
+  const [isNavigating, setIsNavigating] = useState(needsInitialization);
+  const [redirectInputs, setRedirectInputs] = useState({ systemStatus, isInitializationPage });
+  if (redirectInputs.systemStatus !== systemStatus || redirectInputs.isInitializationPage !== isInitializationPage) {
+    setRedirectInputs({ systemStatus, isInitializationPage });
+    if (needsInitialization) setIsNavigating(true);
+  }
 
   useEffect(() => {
     // Only redirect if we have data and system is not initialized
     if (systemStatus && !systemStatus.isInitialized && !isInitializationPage) {
-      setIsNavigating(true);
-      //@ts-ignore
       router.navigate({ to: '/initialization' }).finally(() => {
         setIsNavigating(false);
       });
@@ -62,7 +70,7 @@ export function InitializationGuard({ children }: InitializationGuardProps) {
 
   // If system is not initialized and we're not on initialization page, don't render children
   // But allow navigation to complete naturally
-  if ((systemStatus && !systemStatus.isInitialized && !isInitializationPage) || isNavigating || shouldLeaveInitialization) {
+  if (needsInitialization || isNavigating || shouldLeaveInitialization) {
     // Don't return null immediately - let the navigation complete
     // The useEffect will handle the redirect
     return (

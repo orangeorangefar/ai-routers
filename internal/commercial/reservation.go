@@ -5,11 +5,13 @@
 //   internal/pkg/xredis/client.go
 // 注意事项:
 //   预扣与释放均按 (userID, requestID) 幂等，过期条目会在下一次预扣或查询时自动清理。
+//   在途请求数上限与余额检查在同一次原子操作里完成，超限返回 ErrTooManyInflight。
 
 package commercial
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"sync"
@@ -18,14 +20,22 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
+// ErrTooManyInflight means the user already has the maximum number of requests in flight.
+var ErrTooManyInflight = errors.New("too many requests in flight")
+
 // ReservationStore tracks active in-flight estimated charges per user so concurrent requests
 // cannot overdraw a wallet before upstream streams complete and settle.
 type ReservationStore interface {
 	// Reserve atomically prunes expired entries, verifies availableMicro - activeSum >= reserveMicro,
 	// and registers requestID with ttl. Returns (allowed, activeBeforeReserve, err).
 	Reserve(ctx context.Context, userID int, requestID string, reserveMicro, availableMicro int64, ttl time.Duration) (bool, int64, error)
+	// ReserveCapped is Reserve that also fails with ErrTooManyInflight when the user already holds maxInflight
+	// other unexpired reservations. maxInflight <= 0 means no cap.
+	ReserveCapped(ctx context.Context, userID int, requestID string, reserveMicro, availableMicro int64, maxInflight int, ttl time.Duration) (bool, int64, error)
 	// Release idempotently removes an active reservation for (userID, requestID).
 	Release(ctx context.Context, userID int, requestID string) error
+	// Renew extends the expiry of an existing reservation for (userID, requestID) by ttl. It is a no-op if already released.
+	Renew(ctx context.Context, userID int, requestID string, ttl time.Duration) error
 	// ActiveSum returns the current unexpired in-flight reserved micro-USD total for userID.
 	ActiveSum(ctx context.Context, userID int) (int64, error)
 }
@@ -50,10 +60,15 @@ func NewMemoryReservationStore() *MemoryReservationStore {
 	}
 }
 
-func (m *MemoryReservationStore) Reserve(_ context.Context, userID int, requestID string, reserveMicro, availableMicro int64, ttl time.Duration) (bool, int64, error) {
-	if reserveMicro <= 0 {
+func (m *MemoryReservationStore) Reserve(ctx context.Context, userID int, requestID string, reserveMicro, availableMicro int64, ttl time.Duration) (bool, int64, error) {
+	return m.ReserveCapped(ctx, userID, requestID, reserveMicro, availableMicro, 0, ttl)
+}
+
+func (m *MemoryReservationStore) ReserveCapped(_ context.Context, userID int, requestID string, reserveMicro, availableMicro int64, maxInflight int, ttl time.Duration) (bool, int64, error) {
+	if reserveMicro <= 0 && maxInflight <= 0 {
 		return availableMicro >= 0, 0, nil
 	}
+	reserveMicro = max(reserveMicro, 0)
 	if ttl <= 0 {
 		ttl = 5 * time.Minute
 	}
@@ -64,20 +79,23 @@ func (m *MemoryReservationStore) Reserve(_ context.Context, userID int, requestI
 	now := m.nowFunc()
 	userMap := m.entries[userID]
 	var activeSum int64
-	if userMap != nil {
-		for reqID, entry := range userMap {
-			if !entry.expiresAt.After(now) {
-				delete(userMap, reqID)
-				continue
-			}
-			if reqID == requestID {
-				// Idempotent re-reservation for same request ID.
-				continue
-			}
-			activeSum += entry.amountMicro
+	active := 0
+	for reqID, entry := range userMap {
+		if !entry.expiresAt.After(now) {
+			delete(userMap, reqID)
+			continue
 		}
+		if reqID == requestID {
+			// Idempotent re-reservation for same request ID.
+			continue
+		}
+		activeSum += entry.amountMicro
+		active++
 	}
 
+	if maxInflight > 0 && active >= maxInflight {
+		return false, activeSum, ErrTooManyInflight
+	}
 	if availableMicro-activeSum < reserveMicro {
 		return false, activeSum, nil
 	}
@@ -105,6 +123,23 @@ func (m *MemoryReservationStore) Release(_ context.Context, userID int, requestI
 	if len(userMap) == 0 {
 		delete(m.entries, userID)
 	}
+	return nil
+}
+
+func (m *MemoryReservationStore) Renew(_ context.Context, userID int, requestID string, ttl time.Duration) error {
+	if ttl <= 0 {
+		ttl = 5 * time.Minute
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	userMap := m.entries[userID]
+	entry, ok := userMap[requestID]
+	if !ok {
+		return nil
+	}
+	entry.expiresAt = m.nowFunc().Add(ttl)
+	userMap[requestID] = entry
 	return nil
 }
 
@@ -142,6 +177,8 @@ func (m *MemoryReservationStore) ActiveSum(_ context.Context, userID int) (int64
 // ARGV[4] = nowMs
 // ARGV[5] = expiresMs
 // ARGV[6] = keyTTLSeconds
+// ARGV[7] = maxInflight (0: no cap)
+// Returns {1, activeSum} when reserved, {0, activeSum} on insufficient balance, {2, activeSum} when at the cap.
 var redisReserveLua = redis.NewScript(`
 local key = KEYS[1]
 local reqId = ARGV[1]
@@ -150,9 +187,11 @@ local available = tonumber(ARGV[3])
 local nowMs = tonumber(ARGV[4])
 local expiresMs = tonumber(ARGV[5])
 local ttlSec = tonumber(ARGV[6])
+local maxInflight = tonumber(ARGV[7]) or 0
 
 local fields = redis.call('HGETALL', key)
 local activeSum = 0
+local activeCount = 0
 local expired = {}
 
 for i = 1, #fields, 2 do
@@ -168,14 +207,18 @@ for i = 1, #fields, 2 do
       table.insert(expired, fid)
     elseif fid ~= reqId then
       activeSum = activeSum + amt
-    end
-  end
-end
+      activeCount = activeCount + 1
+    end -- expiry check
+  end -- separator check
+end -- field loop
 
 if #expired > 0 then
   redis.call('HDEL', key, unpack(expired))
 end
 
+if maxInflight > 0 and activeCount >= maxInflight then
+  return {2, activeSum}
+end
 if (available - activeSum) < reserve then
   return {0, activeSum}
 end
@@ -208,15 +251,37 @@ for i = 1, #fields, 2 do
       table.insert(expired, fid)
     else
       activeSum = activeSum + amt
-    end
-  end
-end
+    end -- expiry check
+  end -- separator check
+end -- field loop
 
 if #expired > 0 then
   redis.call('HDEL', key, unpack(expired))
 end
 
 return activeSum
+`)
+
+var redisRenewLua = redis.NewScript(`
+local key = KEYS[1]
+local reqId = ARGV[1]
+local expiresMs = ARGV[2]
+local ttlSec = tonumber(ARGV[3])
+local val = redis.call('HGET', key, reqId)
+if not val then
+  return 0
+end
+local sep = string.find(val, ':', 1, true)
+if not sep then
+  return 0
+end
+local amt = string.sub(val, 1, sep - 1)
+redis.call('HSET', key, reqId, amt .. ':' .. expiresMs)
+local currentTTL = redis.call('TTL', key)
+if currentTTL < ttlSec then
+  redis.call('EXPIRE', key, ttlSec)
+end
+return 1
 `)
 
 type RedisReservationStore struct {
@@ -236,9 +301,14 @@ func (r *RedisReservationStore) key(userID int) string {
 }
 
 func (r *RedisReservationStore) Reserve(ctx context.Context, userID int, requestID string, reserveMicro, availableMicro int64, ttl time.Duration) (bool, int64, error) {
-	if reserveMicro <= 0 {
+	return r.ReserveCapped(ctx, userID, requestID, reserveMicro, availableMicro, 0, ttl)
+}
+
+func (r *RedisReservationStore) ReserveCapped(ctx context.Context, userID int, requestID string, reserveMicro, availableMicro int64, maxInflight int, ttl time.Duration) (bool, int64, error) {
+	if reserveMicro <= 0 && maxInflight <= 0 {
 		return availableMicro >= 0, 0, nil
 	}
+	reserveMicro = max(reserveMicro, 0)
 	if ttl <= 0 {
 		ttl = 5 * time.Minute
 	}
@@ -246,13 +316,10 @@ func (r *RedisReservationStore) Reserve(ctx context.Context, userID int, request
 	now := time.Now()
 	nowMs := now.UnixMilli()
 	expiresMs := now.Add(ttl).UnixMilli()
-	ttlSec := int64(ttl.Seconds()) + 60
-	if ttlSec < 60 {
-		ttlSec = 60
-	}
+	ttlSec := max(int64(ttl.Seconds())+60, 60)
 
 	res, err := redisReserveLua.Run(ctx, r.client, []string{r.key(userID)},
-		requestID, reserveMicro, availableMicro, nowMs, expiresMs, ttlSec,
+		requestID, reserveMicro, availableMicro, nowMs, expiresMs, ttlSec, max(maxInflight, 0),
 	).Slice()
 	if err != nil {
 		return false, 0, fmt.Errorf("redis reserve inflight balance: %w", err)
@@ -263,11 +330,26 @@ func (r *RedisReservationStore) Reserve(ctx context.Context, userID int, request
 
 	allowed, _ := toInt64(res[0])
 	activeSum, _ := toInt64(res[1])
+	if allowed == 2 {
+		return false, activeSum, ErrTooManyInflight
+	}
 	return allowed == 1, activeSum, nil
 }
 
 func (r *RedisReservationStore) Release(ctx context.Context, userID int, requestID string) error {
 	return r.client.HDel(ctx, r.key(userID), requestID).Err()
+}
+
+func (r *RedisReservationStore) Renew(ctx context.Context, userID int, requestID string, ttl time.Duration) error {
+	if ttl <= 0 {
+		ttl = 5 * time.Minute
+	}
+	expiresMs := time.Now().Add(ttl).UnixMilli()
+	ttlSec := max(int64(ttl.Seconds())+60, 60)
+	if err := redisRenewLua.Run(ctx, r.client, []string{r.key(userID)}, requestID, expiresMs, ttlSec).Err(); err != nil {
+		return fmt.Errorf("redis renew inflight reservation: %w", err)
+	}
+	return nil
 }
 
 func (r *RedisReservationStore) ActiveSum(ctx context.Context, userID int) (int64, error) {

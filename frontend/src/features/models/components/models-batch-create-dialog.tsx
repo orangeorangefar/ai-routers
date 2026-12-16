@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback } from 'react';
 import { IconPlus, IconTrash } from '@tabler/icons-react';
 import { toc } from '@lobehub/icons';
 import { useTranslation } from 'react-i18next';
@@ -16,7 +16,7 @@ import { useDevelopersData } from '../data/providers';
 import { isSuggestedModel, withMiniMaxFlash } from '../data/model-suggestions';
 import { type Provider, type ProviderModel, resolveVision } from '../data/providers.schema';
 import { deriveReasoningEfforts } from '../data/reasoning-efforts';
-import { CreateModelInput, ModelCard, ModelType, modelTypeSchema } from '../data/schema';
+import { CreateModelRawInput, ModelCard, ModelType, modelTypeSchema } from '../data/schema';
 
 interface ModelRow {
   id: string;
@@ -44,6 +44,19 @@ function generateId(): string {
   return `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
 }
 
+function createEmptyRow(): ModelRow {
+  return {
+    id: generateId(),
+    modelId: '',
+    developer: '',
+    type: 'chat',
+    name: '',
+    icon: '',
+    group: '',
+    modelCard: null,
+  };
+}
+
 function isDeveloper(provider: string) {
   return DEVELOPER_IDS.includes(provider);
 }
@@ -53,7 +66,8 @@ export function ModelsBatchCreateDialog() {
   const { open, setOpen } = useModels();
   const bulkCreateModels = useBulkCreateModels();
   const { data: developersData } = useDevelopersData();
-  const [rows, setRows] = useState<ModelRow[]>([]);
+  // 弹窗只在打开时挂载（见 models-dialogs.tsx），挂载时直接带一行空白行；删除按钮在只剩一行时禁用。
+  const [rows, setRows] = useState<ModelRow[]>(() => [createEmptyRow()]);
   const [validationErrors, setValidationErrors] = useState<ValidationErrors>({});
   const [dialogContent, setDialogContent] = useState<HTMLDivElement | null>(null);
 
@@ -78,54 +92,20 @@ export function ModelsBatchCreateDialog() {
   }, []);
 
   const iconOptions = useMemo(() => {
-    return (
-      Object.entries(toc)
-        // @ts-ignore
-        .filter(([_, value]) => value.group == 'provider' || value.group == 'model')
-        .map(([_, value]) => ({
-          // @ts-ignore
-          value: value.id,
-          // @ts-ignore
-          label: value.id,
-        }))
-    );
+    return Object.entries(toc)
+      .filter(([_, value]) => value.group == 'provider' || value.group == 'model')
+      .map(([_, value]) => ({
+        value: value.id,
+        label: value.id,
+      }));
   }, []);
-
-  useEffect(() => {
-    if (isOpen && rows.length === 0) {
-      setRows([
-        {
-          id: generateId(),
-          modelId: '',
-          developer: '',
-          type: 'chat',
-          name: '',
-          icon: '',
-          group: '',
-          modelCard: null,
-        },
-      ]);
-    }
-  }, [isOpen, rows.length]);
 
   const handleAddRow = useCallback(() => {
     if (rows.length >= MAX_ROWS) {
       toast.error(t('models.dialogs.batchCreate.maxRowsReached', { max: MAX_ROWS }));
       return;
     }
-    setRows((prev) => [
-      ...prev,
-      {
-        id: generateId(),
-        modelId: '',
-        developer: '',
-        type: 'chat',
-        name: '',
-        icon: '',
-        group: '',
-        modelCard: null,
-      },
-    ]);
+    setRows((prev) => [...prev, createEmptyRow()]);
   }, [rows.length, t]);
 
   const handleRemoveRow = useCallback((id: string) => {
@@ -245,6 +225,12 @@ export function ModelsBatchCreateDialog() {
     [validationErrors]
   );
 
+  const handleClose = useCallback(() => {
+    setOpen(null);
+    setRows([]);
+    setValidationErrors({});
+  }, [setOpen]);
+
   const handleSubmit = useCallback(async () => {
     const errors: ValidationErrors = {};
     rows.forEach((row) => {
@@ -271,7 +257,7 @@ export function ModelsBatchCreateDialog() {
       return;
     }
 
-    const inputs: CreateModelInput[] = validRows.map((row) => ({
+    const inputs: CreateModelRawInput[] = validRows.map((row) => ({
       developer: row.developer,
       modelID: row.modelId,
       type: row.type,
@@ -308,13 +294,7 @@ export function ModelsBatchCreateDialog() {
     } catch (_error) {
       // Error is handled by mutation
     }
-  }, [rows, bulkCreateModels, t]);
-
-  const handleClose = useCallback(() => {
-    setOpen(null);
-    setRows([]);
-    setValidationErrors({});
-  }, [setOpen]);
+  }, [rows, bulkCreateModels, handleClose]);
 
   const getModelIdOptions = useCallback(
     (developer: string) => {

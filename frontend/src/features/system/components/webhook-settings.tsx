@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Loader2, Plus, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -78,14 +78,16 @@ export function WebhookSettings() {
   const updateWebhookNotifierConfig = useUpdateWebhookNotifierConfig();
   const [formData, setFormData] = useState<WebhookNotifierConfig>(DEFAULT_WEBHOOK_CONFIG);
 
-  useEffect(() => {
+  const [prevWebhookConfig, setPrevWebhookConfig] = useState<typeof webhookConfig>();
+  if (webhookConfig !== prevWebhookConfig) {
+    setPrevWebhookConfig(webhookConfig);
     if (webhookConfig) {
       setFormData({
         targets: webhookConfig.targets || [],
         subscriptions: webhookConfig.subscriptions || [],
       });
     }
-  }, [webhookConfig]);
+  }
 
   const getSubscribedTargetNames = useCallback(
     (event: string) => new Set(formData.subscriptions.find((subscription) => subscription.event === event)?.targetNames || []),

@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { useChannelSuccessRates, useTokensByChannel, type TokensByChannel } from '../data/dashboard';
 import { Button } from '@/components/ui/button';
@@ -7,7 +7,6 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ActivityIcon, AlertTriangleIcon, CheckCircle2Icon, CoinsIcon, XCircleIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { Header } from '@/components/layout/header';
 import { Card, CardContent } from '@/components/ui/card';
 import ContentSection from '@/features/settings/components/content-section';
 
@@ -113,11 +112,6 @@ export default function DashboardChannelSuccessRates() {
     currentPage * PAGE_SIZE
   );
 
-  // Reset to page 1 when filters change
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [timeWindow, filterType, showWarningsOnly, sortField, sortOrder]);
-
   const handleBack = () => {
     navigate({ to: '/' });
   };
@@ -145,7 +139,7 @@ export default function DashboardChannelSuccessRates() {
   if (error) {
     return (
       <ContentSection title={t('dashboard.channelSuccessRates.pageTitle')} desc="">
-        <div className="text-red-500">加载失败: {error.message}</div>
+        <div className="text-destructive text-sm">{t('common.loadError')} {error.message}</div>
       </ContentSection>
     );
   }
@@ -156,7 +150,8 @@ export default function DashboardChannelSuccessRates() {
 
   return (
     <div className="flex flex-1 flex-col gap-4 p-8 pt-6">
-      <Header title={t('dashboard.channelSuccessRates.pageTitle')} description="查看所有渠道的请求成功率统计" />
+      {/* Header renders nothing without children, so the title is a plain heading. */}
+      <h1 className="text-2xl font-semibold tracking-tight">{t('dashboard.channelSuccessRates.pageTitle')}</h1>
       <div className="space-y-4">
         {/* Toolbar */}
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -166,7 +161,13 @@ export default function DashboardChannelSuccessRates() {
 
           <div className="flex flex-wrap items-center gap-2">
             {/* Time window */}
-            <Select value={timeWindow} onValueChange={setTimeWindow}>
+            <Select
+              value={timeWindow}
+              onValueChange={(value) => {
+                setTimeWindow(value);
+                setCurrentPage(1);
+              }}
+            >
               <SelectTrigger className="w-[120px]">
                 <SelectValue />
               </SelectTrigger>
@@ -178,7 +179,13 @@ export default function DashboardChannelSuccessRates() {
             </Select>
 
             {/* Channel type filter */}
-            <Select value={filterType} onValueChange={setFilterType}>
+            <Select
+              value={filterType}
+              onValueChange={(value) => {
+                setFilterType(value);
+                setCurrentPage(1);
+              }}
+            >
               <SelectTrigger className="w-[150px]">
                 <SelectValue />
               </SelectTrigger>
@@ -194,12 +201,24 @@ export default function DashboardChannelSuccessRates() {
 
             {/* Show warnings only */}
             <label className="flex items-center gap-2 whitespace-nowrap text-sm">
-              <Checkbox checked={showWarningsOnly} onCheckedChange={(checked) => setShowWarningsOnly(checked === true)} />
+              <Checkbox
+                checked={showWarningsOnly}
+                onCheckedChange={(checked) => {
+                  setShowWarningsOnly(checked === true);
+                  setCurrentPage(1);
+                }}
+              />
               {t('dashboard.channelSuccessRates.showWarnings')}
             </label>
 
             {/* Sort field */}
-            <Select value={sortField} onValueChange={(value) => setSortField(value as SortField)}>
+            <Select
+              value={sortField}
+              onValueChange={(value) => {
+                setSortField(value as SortField);
+                setCurrentPage(1);
+              }}
+            >
               <SelectTrigger className="w-[150px]">
                 <SelectValue />
               </SelectTrigger>
@@ -215,7 +234,13 @@ export default function DashboardChannelSuccessRates() {
             </Select>
 
             {/* Sort order */}
-            <Select value={sortOrder} onValueChange={(value) => setSortOrder(value as SortOrder)}>
+            <Select
+              value={sortOrder}
+              onValueChange={(value) => {
+                setSortOrder(value as SortOrder);
+                setCurrentPage(1);
+              }}
+            >
               <SelectTrigger className="w-[100px]">
                 <SelectValue />
               </SelectTrigger>
@@ -259,7 +284,7 @@ export default function DashboardChannelSuccessRates() {
 
         {/* Empty state */}
         {!isLoading && paginatedChannels.length === 0 && (
-          <div className="py-12 text-center text-muted-foreground">暂无数据</div>
+          <div className="py-12 text-center text-muted-foreground">{t('dashboard.channelSuccessRates.noData')}</div>
         )}
 
         {/* Channel cards grid */}
@@ -288,7 +313,7 @@ export default function DashboardChannelSuccessRates() {
                         <span className={`text-2xl font-bold ${getSuccessRateColor(channel.successRate)}`}>
                           {channel.successRate.toFixed(1)}%
                         </span>
-                        <span className="text-xs text-muted-foreground">{formatNumber(channel.totalCount)} total</span>
+                        <span className="text-xs text-muted-foreground">{formatNumber(channel.totalCount)} {t('dashboard.channelSuccessRates.total')}</span>
                       </div>
 
                       {/* Progress bar */}
@@ -344,7 +369,7 @@ export default function DashboardChannelSuccessRates() {
                 {t('dashboard.channelSuccessRates.next')}
               </Button>
               <Button onClick={scrollToTop} variant="outline" size="sm">
-                回到顶部
+                {t('dashboard.channelSuccessRates.backToTop')}
               </Button>
             </div>
           </div>

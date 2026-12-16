@@ -99,17 +99,12 @@ export function ModelsActionDialog() {
   }, [selectedProviderModels]);
 
   const iconOptions = useMemo(() => {
-    return (
-      Object.entries(toc)
-        // @ts-ignore
-        .filter(([_, value]) => value.group == 'provider' || value.group == 'model')
-        .map(([_, value]) => ({
-          // @ts-ignore
-          value: value.id,
-          // @ts-ignore
-          label: value.id,
-        }))
-    );
+    return Object.entries(toc)
+      .filter(([_, value]) => value.group == 'provider' || value.group == 'model')
+      .map(([_, value]) => ({
+        value: value.id,
+        label: value.id,
+      }));
   }, []);
 
   const form = useForm<CreateModelInput>({
@@ -152,9 +147,6 @@ export function ModelsActionDialog() {
         },
         remark: currentRow.remark || '',
       });
-      setSelectedProvider(currentRow.developer);
-      setModelIdInput(currentRow.modelID);
-      setModelIdSearchValue(currentRow.modelID);
     } else if (!isEdit) {
       form.reset({
         developer: '',
@@ -167,18 +159,49 @@ export function ModelsActionDialog() {
         settings: { associations: [], loadBalancerStrategy: 'default', traceStickyMode: 'default' },
         remark: '',
       });
+    }
+  }, [isEdit, currentRow, form, isOpen]);
+
+  // 与上面的表单重置同一时机，回填自动补全输入框的本地状态（渲染期比较上一次的依赖）。
+  const [inputsSyncedFrom, setInputsSyncedFrom] = useState<{ isEdit: boolean; isOpen: boolean; currentRow: typeof currentRow } | null>(
+    null
+  );
+  if (
+    inputsSyncedFrom === null ||
+    inputsSyncedFrom.isEdit !== isEdit ||
+    inputsSyncedFrom.isOpen !== isOpen ||
+    inputsSyncedFrom.currentRow !== currentRow
+  ) {
+    setInputsSyncedFrom({ isEdit, isOpen, currentRow });
+    if (isEdit && currentRow) {
+      setSelectedProvider(currentRow.developer);
+      setModelIdInput(currentRow.modelID);
+      setModelIdSearchValue(currentRow.modelID);
+    } else if (!isEdit) {
       setSelectedProvider('');
       setDeveloperSearchValue('');
       setModelIdInput('');
       setModelIdSearchValue('');
     }
-  }, [isEdit, currentRow, form, isOpen]);
+  }
 
-  useEffect(() => {
+  // 编辑时开发者输入框显示翻译后的名称，切换语言后跟着更新。
+  const [labelSyncedFrom, setLabelSyncedFrom] = useState<{
+    isEdit: boolean;
+    currentRow: typeof currentRow;
+    getDeveloperLabel: typeof getDeveloperLabel;
+  } | null>(null);
+  if (
+    labelSyncedFrom === null ||
+    labelSyncedFrom.isEdit !== isEdit ||
+    labelSyncedFrom.currentRow !== currentRow ||
+    labelSyncedFrom.getDeveloperLabel !== getDeveloperLabel
+  ) {
+    setLabelSyncedFrom({ isEdit, currentRow, getDeveloperLabel });
     if (isEdit && currentRow) {
       setDeveloperSearchValue(getDeveloperLabel(currentRow.developer));
     }
-  }, [currentRow, getDeveloperLabel, isEdit]);
+  }
 
   const handleProviderChange = useCallback(
     (providerId: string) => {
@@ -313,7 +336,7 @@ export function ModelsActionDialog() {
                   <FormField
                     control={form.control}
                     name='developer'
-                    render={({ field }) => (
+                    render={() => (
                       <FormItem>
                         <FormLabel>{t('models.fields.developer')}</FormLabel>
                         <FormControl>
@@ -336,7 +359,7 @@ export function ModelsActionDialog() {
                   <FormField
                     control={form.control}
                     name='modelID'
-                    render={({ field }) => (
+                    render={() => (
                       <FormItem>
                         <FormLabel>{t('models.fields.modelId')}</FormLabel>
                         <FormControl>
@@ -760,7 +783,6 @@ export function ModelsActionDialog() {
                                     field.value ? new Date(field.value.length === 7 ? `${field.value}-01` : field.value) : undefined
                                   }
                                   onSelect={(date) => field.onChange(date ? format(date, 'yyyy-MM-dd') : undefined)}
-                                  initialFocus
                                 />
                               </PopoverContent>
                             </Popover>
@@ -791,7 +813,6 @@ export function ModelsActionDialog() {
                                   mode='single'
                                   selected={field.value ? new Date(field.value) : undefined}
                                   onSelect={(date) => field.onChange(date ? format(date, 'yyyy-MM-dd') : undefined)}
-                                  initialFocus
                                 />
                               </PopoverContent>
                             </Popover>
@@ -822,7 +843,6 @@ export function ModelsActionDialog() {
                                   mode='single'
                                   selected={field.value ? new Date(field.value) : undefined}
                                   onSelect={(date) => field.onChange(date ? format(date, 'yyyy-MM-dd') : undefined)}
-                                  initialFocus
                                 />
                               </PopoverContent>
                             </Popover>

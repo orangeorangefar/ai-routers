@@ -57,24 +57,32 @@ export function ChannelsSystemSettingsDialog() {
   const [testSystemPrompt, setTestSystemPrompt] = React.useState(DEFAULT_TEST_SYSTEM_PROMPT);
   const [testUserPrompt, setTestUserPrompt] = React.useState(DEFAULT_TEST_USER_PROMPT);
 
-  React.useEffect(() => {
+  // 打开时回到第一个分区（渲染期比较上一次的 isOpen）。
+  const [prevIsOpen, setPrevIsOpen] = React.useState(isOpen);
+  if (isOpen !== prevIsOpen) {
+    setPrevIsOpen(isOpen);
     if (isOpen) {
       setActiveSection('health');
     }
-  }, [isOpen]);
+  }
 
-  React.useEffect(() => {
-    if (!isOpen || !settings) return;
-    if (settings?.probe) {
-      setProbeEnabled(settings.probe.enabled);
-      setProbeFrequency(settings.probe.frequency);
+  // 打开时以及设置刷新后，用服务端设置回填表单；关闭期间不回填，重新打开会再回填一次。
+  const settingsToSync = isOpen ? settings : undefined;
+  const [syncedSettings, setSyncedSettings] = React.useState<typeof settings>(undefined);
+  if (settingsToSync !== syncedSettings) {
+    setSyncedSettings(settingsToSync);
+    if (settingsToSync) {
+      if (settingsToSync.probe) {
+        setProbeEnabled(settingsToSync.probe.enabled);
+        setProbeFrequency(settingsToSync.probe.frequency);
+      }
+      if (settingsToSync.autoSync?.frequency) {
+        setAutoSyncFrequency(settingsToSync.autoSync.frequency);
+      }
+      setTestSystemPrompt(settingsToSync.testSystemPrompt ?? DEFAULT_TEST_SYSTEM_PROMPT);
+      setTestUserPrompt(settingsToSync.testUserPrompt ?? DEFAULT_TEST_USER_PROMPT);
     }
-    if (settings?.autoSync?.frequency) {
-      setAutoSyncFrequency(settings.autoSync.frequency);
-    }
-    setTestSystemPrompt(settings.testSystemPrompt ?? DEFAULT_TEST_SYSTEM_PROMPT);
-    setTestUserPrompt(settings.testUserPrompt ?? DEFAULT_TEST_USER_PROMPT);
-  }, [isOpen, settings]);
+  }
 
   const systemPromptLength = countCodePoints(testSystemPrompt);
   const userPromptLength = countCodePoints(testUserPrompt);

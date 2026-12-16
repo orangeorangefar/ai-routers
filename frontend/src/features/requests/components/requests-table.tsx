@@ -20,9 +20,12 @@ import type { DateTimeRangeValue } from '@/utils/date-range';
 import type { AutoRefreshInterval } from '@/hooks/use-auto-refresh-interval';
 import { useIsMobile, MOBILE_BREAKPOINT } from '@/hooks/use-mobile';
 import { useAnimatedList } from '@/hooks/useAnimatedList';
+import { useTenant } from '@/hooks/use-tenant';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { TableSkeleton } from '@/components/ui/table-skeleton';
 import { ServerSidePagination } from '@/components/server-side-pagination';
+import { TableLoadError } from '@/components/table-load-error';
+import { useRetailCharges } from '../data/retail-charges';
 import { Request, RequestConnection } from '../data/schema';
 import { DataTableToolbar } from './data-table-toolbar';
 import { RequestBodyDrawer } from './request-body-drawer';
@@ -47,6 +50,9 @@ declare module '@tanstack/react-table' {
 interface RequestsTableProps {
   data: Request[];
   loading?: boolean;
+  // Nothing to show and a request failed: the error replaces the table, with a retry that calls onRefresh.
+  loadFailed: boolean;
+  fetching: boolean;
   pageInfo?: RequestConnection['pageInfo'];
   pageSize: number;
   totalCount?: number;
@@ -93,6 +99,8 @@ function getFilterStringValue(filters: ColumnFiltersState, id: string) {
 export function RequestsTable({
   data,
   loading,
+  loadFailed,
+  fetching,
   pageInfo,
   totalCount,
   pageSize,
@@ -129,7 +137,18 @@ export function RequestsTable({
     setDrawerOpen(true);
   }, []);
 
-  const requestsColumns = useRequestsColumns({ onBodyClick: handleBodyClick, onViewDetail });
+  const { isTenant } = useTenant();
+  const retailCharges = useRetailCharges(data, isTenant);
+  const requestsColumns = useRequestsColumns({
+    onBodyClick: handleBodyClick,
+    onViewDetail,
+    retailCharges: {
+      data: retailCharges.data,
+      isLoading: retailCharges.isLoading,
+      isError: retailCharges.isError,
+      refetch: () => void retailCharges.refetch(),
+    },
+  });
   const [sorting, setSorting] = useState<SortingState>([]);
   const isMobile = useIsMobile();
 
@@ -339,70 +358,74 @@ export function RequestsTable({
         enableMetricColors
         getColumnLabel={(id) => t(`requests.columns.${id}`, { defaultValue: id })}
       />
-      <div className='shadow-soft relative mt-2 flex-1 overflow-auto rounded-2xl border border-[var(--table-border)] sm:mt-4'>
-        <div className='min-w-max'>
-          <Table data-testid='requests-table' className='border-separate border-spacing-0 rounded-2xl bg-[var(--table-background)]'>
-            <TableHeader className='sticky top-0 z-20 bg-[var(--table-header)] shadow-sm'>
-              {table.getHeaderGroups().map((headerGroup) => (
-                <TableRow key={headerGroup.id} className='group/row border-0'>
-                  {headerGroup.headers.map((header) => {
-                    return (
-                      <TableHead
-                        key={header.id}
-                        colSpan={header.colSpan}
-                        className={`${header.column.columnDef.meta?.className ?? ''} text-muted-foreground border-0 text-xs font-semibold tracking-wider uppercase`}
-                      >
-                        {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
-                      </TableHead>
-                    );
-                  })}
-                </TableRow>
-              ))}
-            </TableHeader>
-            <TableBody className='space-y-1 !bg-[var(--table-background)] p-2'>
-              {loading ? (
-                <TableSkeleton rows={pageSize} columns={table.getVisibleLeafColumns().length} />
-              ) : table.getRowModel().rows?.length ? (
-                <AnimatePresence initial={false} mode='popLayout'>
-                  {table.getRowModel().rows.map((row) => (
-                    <MotionTableRow
-                      key={row.id}
-                      data-state={row.getIsSelected() && 'selected'}
-                      initial={{ opacity: 0, y: -20, height: 0 }}
-                      animate={{ opacity: 1, y: 0, height: 'auto' }}
-                      exit={{ opacity: 0, height: 0 }}
-                      transition={{
-                        type: 'spring',
-                        stiffness: 500,
-                        damping: 30,
-                        mass: 1,
-                        opacity: { duration: 0.2 },
-                      }}
-                      layout
-                      className='group/row hover:bg-muted/50 data-[state=selected]:bg-muted'
-                    >
-                      {row.getVisibleCells().map((cell) => (
-                        <TableCell
-                          key={cell.id}
-                          className={`${cell.column.columnDef.meta?.className ?? ''} border-b border-[var(--table-border)] py-3 group-last/row:border-0`}
+      {loadFailed ? (
+        <TableLoadError onRetry={onRefresh} retrying={fetching} className='mt-2 sm:mt-4' />
+      ) : (
+        <div className='shadow-soft relative mt-2 flex-1 overflow-auto rounded-2xl border border-[var(--table-border)] sm:mt-4'>
+          <div className='min-w-max'>
+            <Table data-testid='requests-table' className='border-separate border-spacing-0 rounded-2xl bg-[var(--table-background)]'>
+              <TableHeader className='sticky top-0 z-20 bg-[var(--table-header)] shadow-sm'>
+                {table.getHeaderGroups().map((headerGroup) => (
+                  <TableRow key={headerGroup.id} className='group/row border-0'>
+                    {headerGroup.headers.map((header) => {
+                      return (
+                        <TableHead
+                          key={header.id}
+                          colSpan={header.colSpan}
+                          className={`${header.column.columnDef.meta?.className ?? ''} text-muted-foreground border-0 text-xs font-semibold tracking-wider uppercase`}
                         >
-                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                        </TableCell>
-                      ))}
-                    </MotionTableRow>
-                  ))}
-                </AnimatePresence>
-              ) : (
-                <TableRow className='!bg-[var(--table-background)]'>
-                  <TableCell colSpan={requestsColumns.length} className='h-24 !bg-[var(--table-background)] text-center'>
-                    {t('common.noData')}
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
+                          {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
+                        </TableHead>
+                      );
+                    })}
+                  </TableRow>
+                ))}
+              </TableHeader>
+              <TableBody className='space-y-1 !bg-[var(--table-background)] p-2'>
+                {loading ? (
+                  <TableSkeleton rows={pageSize} columns={table.getVisibleLeafColumns().length} />
+                ) : table.getRowModel().rows?.length ? (
+                  <AnimatePresence initial={false} mode='popLayout'>
+                    {table.getRowModel().rows.map((row) => (
+                      <MotionTableRow
+                        key={row.id}
+                        data-state={row.getIsSelected() && 'selected'}
+                        initial={{ opacity: 0, y: -20, height: 0 }}
+                        animate={{ opacity: 1, y: 0, height: 'auto' }}
+                        exit={{ opacity: 0, height: 0 }}
+                        transition={{
+                          type: 'spring',
+                          stiffness: 500,
+                          damping: 30,
+                          mass: 1,
+                          opacity: { duration: 0.2 },
+                        }}
+                        layout
+                        className='group/row hover:bg-muted/50 data-[state=selected]:bg-muted'
+                      >
+                        {row.getVisibleCells().map((cell) => (
+                          <TableCell
+                            key={cell.id}
+                            className={`${cell.column.columnDef.meta?.className ?? ''} border-b border-[var(--table-border)] py-3 group-last/row:border-0`}
+                          >
+                            {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                          </TableCell>
+                        ))}
+                      </MotionTableRow>
+                    ))}
+                  </AnimatePresence>
+                ) : (
+                  <TableRow className='!bg-[var(--table-background)]'>
+                    <TableCell colSpan={requestsColumns.length} className='h-24 !bg-[var(--table-background)] text-center'>
+                      {t('common.noData')}
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </div>
         </div>
-      </div>
+      )}
       <div className='mt-2 flex-shrink-0 sm:mt-4'>
         <ServerSidePagination
           pageInfo={pageInfo}

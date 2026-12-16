@@ -9,7 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { formatDuration } from '../../../utils/format-duration';
 import type { Segment, RequestMetadata, Span } from '../data/schema';
 import { getSpanDisplayLabels, normalizeSpanType } from '../utils/span-display';
-import { getSpanIcon } from './constant';
+import { SpanTypeIcon } from './constant';
 
 type SpanKind = 'request' | 'response';
 
@@ -177,7 +177,6 @@ function SpanRow({ node, depth, totalDuration, onSelectSpan, selectedSpanId }: S
   const spanDisplay = spanSource ? getSpanDisplayLabels(spanSource.span, t) : null;
   const spanKindLabel = spanSource ? t(`traces.common.badges.${spanSource.spanKind}`) : null;
   const normalizedSpanType = spanSource ? normalizeSpanType(spanSource.span.type) : null;
-  const SpanIcon = normalizedSpanType ? getSpanIcon(normalizedSpanType) : getSpanIcon('');
 
   return (
     <div className='border-border/40 border-b'>
@@ -214,7 +213,7 @@ function SpanRow({ node, depth, totalDuration, onSelectSpan, selectedSpanId }: S
           {node.source.type === 'segment' ? (
             <Workflow className={cn('h-4 w-4', iconColor)} />
           ) : (
-            <SpanIcon className={cn('h-4 w-4', iconColor)} />
+            <SpanTypeIcon spanType={normalizedSpanType ?? ''} className={cn('h-4 w-4', iconColor)} />
           )}
         </div>
 

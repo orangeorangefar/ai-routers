@@ -241,7 +241,19 @@ func realtimeAudioTokens(total, audio int64) int64 {
 }
 
 func computeUsageCostWithItems(usage *llm.Usage, priceItems []objects.ModelPriceItem) ([]objects.CostItem, decimal.Decimal) {
-	var items []objects.CostItem
+	var (
+		items          []objects.CostItem
+		hasCachedRead  bool
+		hasCachedWrite bool
+	)
+	for _, it := range priceItems {
+		switch it.ItemCode {
+		case objects.PriceItemCodePromptCachedToken:
+			hasCachedRead = true
+		case objects.PriceItemCodeWriteCachedTokens:
+			hasCachedWrite = true
+		}
+	}
 
 	total := decimal.Zero
 
@@ -254,15 +266,17 @@ func computeUsageCostWithItems(usage *llm.Usage, priceItems []objects.ModelPrice
 
 		switch it.ItemCode {
 		case objects.PriceItemCodeUsage:
-			// Exclude cached tokens from input token cost calculation
-			// PromptTokens includes all tokens, so we subtract:
-			// - CachedTokens (read from cache)
-			// - WriteCachedTokens (write to cache)
-			// These are billed separately at different rates
+			// Exclude cached tokens from input token cost calculation only when a dedicated
+			// cache price item is configured; otherwise charge them as regular input tokens
+			// so missing cache pricing does not make cached prompts silently free.
 			quantity = usage.PromptTokens
 			if usage.PromptTokensDetails != nil {
-				quantity -= usage.PromptTokensDetails.CachedTokens
-				quantity -= usage.PromptTokensDetails.WriteCachedTokens
+				if hasCachedRead {
+					quantity -= usage.PromptTokensDetails.CachedTokens
+				}
+				if hasCachedWrite {
+					quantity -= usage.PromptTokensDetails.WriteCachedTokens
+				}
 			}
 			// Clamp to non-negative to handle provider bugs or partial data
 			if quantity < 0 {

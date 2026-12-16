@@ -46,7 +46,7 @@ interface AuthState {
 export const getTokenFromStorage = (): string => {
   try {
     return localStorage.getItem(ACCESS_TOKEN) || '';
-    } catch (error) {
+    } catch {
       return '';
     }
   };
@@ -54,14 +54,16 @@ export const getTokenFromStorage = (): string => {
 export const setTokenToStorage = (token: string): void => {
   try {
     localStorage.setItem(ACCESS_TOKEN, token);
-  } catch (error) {
+  } catch {
+    // Storage can be unavailable (for example blocked by the browser); the in-memory state still applies.
   }
 };
 
 export const removeTokenFromStorage = (): void => {
   try {
     localStorage.removeItem(ACCESS_TOKEN);
-  } catch (error) {
+  } catch {
+    // Storage can be unavailable (for example blocked by the browser); the in-memory state still applies.
   }
 };
 
@@ -69,7 +71,7 @@ const getUserFromStorage = (): AuthUser | null => {
   try {
     const userStr = localStorage.getItem(USER_INFO);
     return userStr ? JSON.parse(userStr) : null;
-  } catch (error) {
+  } catch {
     return null;
   }
 };
@@ -81,14 +83,16 @@ const setUserToStorage = (user: AuthUser | null): void => {
     } else {
       localStorage.removeItem(USER_INFO);
     }
-  } catch (error) {
+  } catch {
+    // Storage can be unavailable (for example blocked by the browser); the in-memory state still applies.
   }
 };
 
 const removeUserFromStorage = (): void => {
   try {
     localStorage.removeItem(USER_INFO);
-  } catch (error) {
+  } catch {
+    // Storage can be unavailable (for example blocked by the browser); the in-memory state still applies.
   }
 };
 

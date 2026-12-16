@@ -48,7 +48,8 @@ function CollapsibleSection({ title, icon, children, storageKey, defaultOpen = f
   // Pre-expanded sections below the fold used to mount every widget (and fire
   // every aggregate query) during the initial page load. Defer mounting until
   // the section approaches the viewport; once visible it stays mounted.
-  const [hasBeenVisible, setHasBeenVisible] = useState(false);
+  // Without IntersectionObserver there is nothing to wait for, so mount at once.
+  const [hasBeenVisible, setHasBeenVisible] = useState(() => typeof IntersectionObserver === 'undefined');
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -64,11 +65,6 @@ function CollapsibleSection({ title, icon, children, storageKey, defaultOpen = f
 
     const node = containerRef.current;
     if (!node) return;
-
-    if (typeof IntersectionObserver === 'undefined') {
-      setHasBeenVisible(true);
-      return;
-    }
 
     const observer = new IntersectionObserver(
       (entries) => {

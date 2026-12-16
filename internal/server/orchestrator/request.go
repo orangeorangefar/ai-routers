@@ -129,6 +129,11 @@ func (m *persistRequestMiddleware) injectUsageCost(ctx context.Context, resp *ll
 	}
 
 	state := m.inbound.state
+	if state.settings().HideUsageCost {
+		resp.Usage.Cost = nil
+		return
+	}
+
 	if state == nil || state.UsageLogService == nil || state.RequestExec == nil {
 		return
 	}

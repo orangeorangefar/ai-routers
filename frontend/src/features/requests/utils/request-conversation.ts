@@ -81,7 +81,7 @@ function extractOpenAIContent(content: unknown): { text: string; parts?: any[] }
 function normalizeToolCalls(toolCalls: unknown): ConversationToolCall[] | undefined {
   if (!Array.isArray(toolCalls)) return undefined;
   const calls = toolCalls
-    .map((tc) => {
+    .map((tc): ConversationToolCall | null => {
       if (!isRecord(tc)) return null;
       const fn = isRecord(tc.function) ? tc.function : {};
       if (!fn.name) return null;
@@ -312,7 +312,7 @@ export function parseRequestConversation(body: unknown, format?: string): Conver
 
   const fmt = format || '';
   const messages: ConversationMessage[] = [];
-  let tools: ConversationTool[] = [];
+  let tools: ConversationTool[];
 
   // System instruction extraction (Anthropic / Gemini).
   let systemText = '';

@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis, type TooltipProps } from 'recharts';
+import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis, type TooltipContentProps } from 'recharts';
 import { Loader2 } from 'lucide-react';
 import { formatNumber } from '@/utils/format-number';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -54,8 +54,6 @@ export function TokensByUserChart({ timePeriod }: TokensByUserChartProps) {
   }
 
   type Payload = {
-    name?: string;
-    value?: number;
     payload?: {
       userName: string;
       requestCount: number;
@@ -64,8 +62,9 @@ export function TokensByUserChart({ timePeriod }: TokensByUserChartProps) {
     };
   };
 
-  type CombinedTooltipProps = TooltipProps<number, string> & {
-    payload?: Payload[];
+  // recharts 3 hands the content renderer loosely typed entries; this narrows the one field read below.
+  type CombinedTooltipProps = Omit<TooltipContentProps, 'payload'> & {
+    payload?: ReadonlyArray<Payload>;
   };
 
   const tooltipContent = (props: CombinedTooltipProps) => {

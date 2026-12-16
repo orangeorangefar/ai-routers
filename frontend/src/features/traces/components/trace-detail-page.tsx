@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect } from 'react';
+import { useMemo, useState } from 'react';
 import { format } from 'date-fns';
 import { useParams, useNavigate } from '@tanstack/react-router';
 import { zhCN, enUS } from 'date-fns/locale';
@@ -93,18 +93,18 @@ export default function TraceDetailPage() {
     return { userQueryCount, toolCallCount, toolDetails };
   }, [effectiveRootSegment]);
 
-  // Auto-select first span when trace loads
-  useEffect(() => {
-    if (effectiveRootSegment && !selectedSpan) {
-      const firstSpan = effectiveRootSegment.requestSpans?.[0] || effectiveRootSegment.responseSpans?.[0];
-      if (firstSpan) {
-        const spanType = effectiveRootSegment.requestSpans?.[0] ? 'request' : 'response';
-        setSelectedTrace(effectiveRootSegment);
-        setSelectedSpan(firstSpan);
-        setSelectedSpanType(spanType);
-      }
+  // Pick the first span once per trace: closing the span panel on a phone (X) must not bring it straight back.
+  const [autoPickedFor, setAutoPickedFor] = useState<string | null>(null);
+  if (effectiveRootSegment && autoPickedFor !== traceId) {
+    const firstSpan = effectiveRootSegment.requestSpans?.[0] || effectiveRootSegment.responseSpans?.[0];
+    if (firstSpan) {
+      setAutoPickedFor(traceId);
+      const spanType = effectiveRootSegment.requestSpans?.[0] ? 'request' : 'response';
+      setSelectedTrace(effectiveRootSegment);
+      setSelectedSpan(firstSpan);
+      setSelectedSpanType(spanType);
     }
-  }, [effectiveRootSegment, selectedSpan]);
+  }
 
   useInterval(
     () => {

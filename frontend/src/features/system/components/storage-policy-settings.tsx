@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef } from 'react';
 import { Loader2, Save, Play } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -130,6 +130,26 @@ function cleanupOption(options: CleanupOption[], resourceType: string): CleanupO
   return options.find((option) => option.resourceType === resourceType);
 }
 
+function ManualDaysRow({ label, value, onChange }: { label: string; value: number; onChange: (value: number) => void }) {
+  const { t } = useTranslation();
+  return (
+    <div className='flex items-center gap-4'>
+      <Label className='min-w-36 w-40 shrink-0'>{label}</Label>
+      <div className='flex items-center gap-2'>
+        <Input
+          type='number'
+          min='0'
+          max='365'
+          value={value}
+          onChange={(e) => onChange(parseInt(e.target.value, 10) || 0)}
+          className='w-20'
+        />
+        <span className='text-muted-foreground text-sm'>{t('system.storage.policy.days')}</span>
+      </div>
+    </div>
+  );
+}
+
 export function StoragePolicySettings() {
   const { t, i18n } = useTranslation();
   const { isLoading, setIsLoading } = useSystemContext();
@@ -159,7 +179,9 @@ export function StoragePolicySettings() {
 
   const dialogOpenRef = useRef(false);
 
-  useEffect(() => {
+  const [prevStoragePolicy, setPrevStoragePolicy] = useState<typeof storagePolicy>();
+  if (storagePolicy !== prevStoragePolicy) {
+    setPrevStoragePolicy(storagePolicy);
     if (storagePolicy) {
       setStoragePolicyState({
         storeChunks: storagePolicy.storeChunks,
@@ -169,7 +191,7 @@ export function StoragePolicySettings() {
         cleanupOptions: ensureCleanupOptions(storagePolicy.cleanupOptions),
       });
     }
-  }, [storagePolicy]);
+  }
 
   const fetchPreview = React.useCallback(async (
     reqDays: number,
@@ -371,27 +393,6 @@ export function StoragePolicySettings() {
     return label === key ? rt : label;
   };
 
-  const renderManualDaysRow = (
-    resourceType: string,
-    value: number,
-    onChange: (value: number) => void,
-  ) => (
-    <div className='flex items-center gap-4'>
-      <Label className='min-w-36 w-40 shrink-0'>{resourceTypeLabel(resourceType)}</Label>
-      <div className='flex items-center gap-2'>
-        <Input
-          type='number'
-          min='0'
-          max='365'
-          value={value}
-          onChange={(e) => onChange(parseInt(e.target.value, 10) || 0)}
-          className='w-20'
-        />
-        <span className='text-muted-foreground text-sm'>{t('system.storage.policy.days')}</span>
-      </div>
-    </div>
-  );
-
   const cleanupOptionDescription = (resourceType: string) => {
     const key = `system.storage.policy.resourceTypeDescriptions.${resourceType}`;
     const description = t(key);
@@ -431,14 +432,26 @@ export function StoragePolicySettings() {
               <div className='space-y-5 py-4'>
                 <div className='space-y-3'>
                   <div className='text-sm font-medium'>{t('system.storage.policy.runCleanupGroupDelete')}</div>
-                  {renderManualDaysRow('requests', manualRequestsDays, handleManualRequestsDaysChange)}
-                  {renderManualDaysRow('usage_logs', manualUsageLogsDays, handleManualUsageLogsDaysChange)}
+                  <ManualDaysRow label={resourceTypeLabel('requests')} value={manualRequestsDays} onChange={handleManualRequestsDaysChange} />
+                  <ManualDaysRow label={resourceTypeLabel('usage_logs')} value={manualUsageLogsDays} onChange={handleManualUsageLogsDaysChange} />
                 </div>
                 <div className='space-y-3'>
                   <div className='text-sm font-medium'>{t('system.storage.policy.runCleanupGroupStrip')}</div>
-                  {renderManualDaysRow('request_bodies', manualRequestBodiesDays, handleManualRequestBodiesDaysChange)}
-                  {renderManualDaysRow('response_bodies', manualResponseBodiesDays, handleManualResponseBodiesDaysChange)}
-                  {renderManualDaysRow('response_chunks', manualResponseChunksDays, handleManualResponseChunksDaysChange)}
+                  <ManualDaysRow
+                    label={resourceTypeLabel('request_bodies')}
+                    value={manualRequestBodiesDays}
+                    onChange={handleManualRequestBodiesDaysChange}
+                  />
+                  <ManualDaysRow
+                    label={resourceTypeLabel('response_bodies')}
+                    value={manualResponseBodiesDays}
+                    onChange={handleManualResponseBodiesDaysChange}
+                  />
+                  <ManualDaysRow
+                    label={resourceTypeLabel('response_chunks')}
+                    value={manualResponseChunksDays}
+                    onChange={handleManualResponseChunksDaysChange}
+                  />
                 </div>
                 <div className='text-muted-foreground text-xs'>{t('system.storage.policy.runCleanupSkipHint')}</div>
                 <div className='rounded-lg border p-3'>

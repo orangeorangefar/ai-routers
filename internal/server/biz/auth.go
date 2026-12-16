@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -26,6 +28,12 @@ const (
 	AdminSessionMaximum = 90 * 24 * time.Hour
 	AdminSessionRenewal = 7 * 24 * time.Hour
 )
+
+// unknownUserPasswordHash is a fixed hash at the cost HashPassword uses, compared when no account matches.
+var unknownUserPasswordHash = sync.OnceValue(func() []byte {
+	hash, _ := bcrypt.GenerateFromPassword([]byte("axonhub-unknown-user"), bcrypt.DefaultCost)
+	return hash
+})
 
 // HashPassword hashes a password using bcrypt.
 func HashPassword(password string) (string, error) {
@@ -62,6 +70,7 @@ type AuthServiceParams struct {
 	APIKeyService *APIKeyService
 	UserService   *UserService
 	OIDCService   *OIDCService
+	SignInLimiter *SignInLimiter `optional:"true"`
 	Ent           *ent.Client
 	AllowNoAuth   bool `name:"allow_no_auth"`
 }
@@ -76,6 +85,7 @@ func NewAuthService(params AuthServiceParams) *AuthService {
 		UserService:   params.UserService,
 		OIDCService:   params.OIDCService,
 		AllowNoAuth:   params.AllowNoAuth,
+		signInLimiter: params.SignInLimiter,
 	}
 }
 
@@ -87,6 +97,26 @@ type AuthService struct {
 	UserService   *UserService
 	OIDCService   *OIDCService
 	AllowNoAuth   bool
+	signInLimiter *SignInLimiter
+
+	// SessionValidator, when set, can reject a signed and unexpired JWT session, for example one revoked
+	// after a password change. authTime is the token's auth_time, zero for tokens that predate the
+	// claim. Return an error wrapping ErrInvalidJWT for a rejected session; other errors are server
+	// failures. Install it before the server starts serving.
+	SessionValidator func(ctx context.Context, userID int, authTime time.Time) error
+}
+
+type sessionAuthTimeKey struct{}
+
+// WithSessionAuthTime records the auth_time of the JWT session that authenticated the request.
+func WithSessionAuthTime(ctx context.Context, authTime time.Time) context.Context {
+	return context.WithValue(ctx, sessionAuthTimeKey{}, authTime)
+}
+
+// SessionAuthTime returns the auth_time recorded by WithSessionAuthTime, if any.
+func SessionAuthTime(ctx context.Context) (time.Time, bool) {
+	authTime, ok := ctx.Value(sessionAuthTimeKey{}).(time.Time)
+	return authTime, ok && !authTime.IsZero()
 }
 
 // GenerateSecretKey generates a random secret key for JWT.
@@ -143,14 +173,36 @@ func (s *AuthService) AuthenticateUser(
 	u, err := authz.RunWithSystemBypass(ctx, "auth-lookup", func(bypassCtx context.Context) (*ent.User, error) {
 		client := s.entFromContext(bypassCtx)
 
-		return client.User.Query().
+		u, err := client.User.Query().
 			Where(user.EmailEQ(email)).
 			Where(user.StatusEQ(user.StatusActivated)).
 			WithRoles().
 			Only(bypassCtx)
+		if !ent.IsNotFound(err) {
+			return u, err
+		}
+
+		// Commercial sign-up and password reset store emails in lower case. Accept another casing
+		// only when it names exactly one active account, so legacy mixed-case duplicates stay exact.
+		matches, foldErr := client.User.Query().
+			Where(user.EmailEqualFold(email)).
+			Where(user.StatusEQ(user.StatusActivated)).
+			WithRoles().
+			Limit(2).
+			All(bypassCtx)
+		if foldErr != nil {
+			return nil, foldErr
+		}
+		if len(matches) == 1 {
+			return matches[0], nil
+		}
+
+		return nil, err
 	})
 	if err != nil {
 		if ent.IsNotFound(err) {
+			// Do a real account's bcrypt work so response time does not tell which emails exist.
+			_ = bcrypt.CompareHashAndPassword(unknownUserPasswordHash(), []byte(password))
 			return nil, fmt.Errorf("invalid email or password: %w", ErrInvalidPassword)
 		}
 
@@ -159,12 +211,17 @@ func (s *AuthService) AuthenticateUser(
 		return nil, ErrInternal
 	}
 
+	// OIDC-only accounts have no password to check; the same bcrypt work keeps them as slow as the rest.
 	if s.OIDCService != nil && s.OIDCService.IsUserRestrictedToOIDC(ctx, u) {
+		_ = bcrypt.CompareHashAndPassword(unknownUserPasswordHash(), []byte(password))
 		return nil, ErrOIDCLoginRequired
 	}
 
 	err = VerifyPassword(u.Password, password)
 	if err != nil {
+		if errors.Is(err, ErrOIDCLoginRequired) {
+			_ = bcrypt.CompareHashAndPassword(unknownUserPasswordHash(), []byte(password))
+		}
 		return nil, fmt.Errorf("invalid email or password %w", ErrInvalidPassword)
 	}
 
@@ -173,31 +230,69 @@ func (s *AuthService) AuthenticateUser(
 	return u, nil
 }
 
+// ErrTooManyPasswordAttempts reports that an account's password checks are locked for a while.
+var ErrTooManyPasswordAttempts = errors.New("too many password attempts, please try again later")
+
+// VerifyAccountPassword checks a signed-in user's current password, for example before a password
+// change. Failures count per account against the sign-in budget, so a stolen session cannot be used
+// to guess the password; once over it, ErrTooManyPasswordAttempts is returned without checking.
+func (s *AuthService) VerifyAccountPassword(ctx context.Context, u *ent.User, password string) error {
+	attempt, wait := s.signInLimiter.BeginAccount(ctx, u.ID)
+	if wait > 0 {
+		return fmt.Errorf("%w: retry in %s", ErrTooManyPasswordAttempts, wait.Round(time.Second))
+	}
+	if err := VerifyPassword(u.Password, password); err != nil {
+		return err
+	}
+	attempt.Succeeded(ctx)
+	return nil
+}
+
+// ClearSignInLockout clears sign-in rate limit counters for email (and optional trusted-network IP pair).
+func (s *AuthService) ClearSignInLockout(ctx context.Context, email, clientIP string) {
+	if s.signInLimiter != nil {
+		s.signInLimiter.ClearEmail(ctx, email, clientIP)
+	}
+}
+
 // AuthenticateJWTToken validates a JWT token and returns the user.
 func (s *AuthService) AuthenticateJWTToken(ctx context.Context, tokenString string) (*ent.User, error) {
+	u, _, err := s.AuthenticateJWTSession(ctx, tokenString)
+	return u, err
+}
+
+// AuthenticateJWTSession validates a JWT token and returns the user and the session's auth_time, which
+// is zero for tokens that predate the claim.
+func (s *AuthService) AuthenticateJWTSession(ctx context.Context, tokenString string) (*ent.User, time.Time, error) {
 	claims, err := s.parseJWTClaims(ctx, tokenString)
 	if err != nil {
-		return nil, err
+		return nil, time.Time{}, err
 	}
-	if authTime, ok := jwtTimeClaim(claims, "auth_time"); ok && !time.Now().Before(authTime.Add(AdminSessionMaximum)) {
-		return nil, fmt.Errorf("%w: maximum session age exceeded", ErrInvalidJWT)
+	authTime, ok := jwtTimeClaim(claims, "auth_time")
+	if ok && !time.Now().Before(authTime.Add(AdminSessionMaximum)) {
+		return nil, time.Time{}, fmt.Errorf("%w: maximum session age exceeded", ErrInvalidJWT)
 	}
 
 	userID, ok := claims["user_id"].(float64)
 	if !ok {
-		return nil, fmt.Errorf("%w: invalid token claims", ErrInvalidJWT)
+		return nil, time.Time{}, fmt.Errorf("%w: invalid token claims", ErrInvalidJWT)
 	}
 
 	u, err := authz.RunWithSystemBypass(ctx, "auth-lookup", func(bypassCtx context.Context) (*ent.User, error) {
 		return s.UserService.GetUserByID(bypassCtx, int(userID))
 	})
 	if err != nil {
-		return nil, fmt.Errorf("%w: failed to get user: %w", ErrInvalidJWT, err)
+		return nil, time.Time{}, fmt.Errorf("%w: failed to get user: %w", ErrInvalidJWT, err)
 	}
 	if u.Status != user.StatusActivated {
-		return nil, fmt.Errorf("%w: user not activated", ErrInvalidJWT)
+		return nil, time.Time{}, fmt.Errorf("%w: user not activated", ErrInvalidJWT)
 	}
-	return u, nil
+	if s.SessionValidator != nil {
+		if err := s.SessionValidator(ctx, u.ID, authTime); err != nil {
+			return nil, time.Time{}, err
+		}
+	}
+	return u, authTime, nil
 }
 
 func (s *AuthService) parseJWTClaims(ctx context.Context, tokenString string) (jwt.MapClaims, error) {
@@ -260,6 +355,11 @@ func (s *AuthService) RefreshJWTToken(ctx context.Context, tokenString string, n
 	}
 	if authenticatedUser.Status != user.StatusActivated {
 		return "", false, fmt.Errorf("%w: user not activated", ErrInvalidJWT)
+	}
+	if s.SessionValidator != nil {
+		if err := s.SessionValidator(ctx, authenticatedUser.ID, authTime); err != nil {
+			return "", false, err
+		}
 	}
 	refreshed, err := s.GenerateJWTTokenAt(ctx, authenticatedUser, now, authTime)
 	if err != nil {

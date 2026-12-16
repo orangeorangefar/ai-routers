@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
-import { BadgeCheck, ChevronsUpDown, LogOut, SlidersHorizontal } from 'lucide-react';
+import { BadgeCheck, ChevronsUpDown, LogOut, ShieldCheck, SlidersHorizontal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useCommercialEnabled } from '@/hooks/use-tenant';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
   DropdownMenu,
@@ -29,6 +30,7 @@ export function NavUser({
   const signOut = useSignOut();
   const { t } = useTranslation();
   const [customizeOpen, setCustomizeOpen] = useState(false);
+  const commercialEnabled = useCommercialEnabled().data === true;
 
   // Check if avatar is a URL or initials
   const isAvatarUrl = user.avatar.startsWith('http') || user.avatar.startsWith('/') || user.avatar.startsWith('data:');
@@ -82,9 +84,17 @@ export function NavUser({
                 <DropdownMenuItem asChild>
                   <Link to='/settings/profile'>
                     <BadgeCheck />
-                    {t('sidebar.userMenu.account')}
+                    {commercialEnabled ? t('sidebar.userMenu.profile') : t('sidebar.userMenu.account')}
                   </Link>
                 </DropdownMenuItem>
+                {commercialEnabled && (
+                  <DropdownMenuItem asChild>
+                    <Link to='/account' data-testid='user-menu-account-security'>
+                      <ShieldCheck />
+                      {t('sidebar.userMenu.accountSecurity')}
+                    </Link>
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem onSelect={() => setTimeout(() => setCustomizeOpen(true), 0)}>
                   <SlidersHorizontal />
                   {t('sidebar.userMenu.customizeMenu')}

@@ -3,6 +3,7 @@
 //   frontend/src/features/system/data/quotas.ts
 //   frontend/src/features/system/data/mistral-quota.ts
 //   frontend/src/components/claude-reset-credits.tsx
+//   frontend/src/hooks/use-now.ts
 //   frontend/src/locales/en/system.json
 //   frontend/src/locales/zh-CN/system.json
 // 注意事项:
@@ -10,12 +11,25 @@
 //   限流窗口不能相加；逐 key 明细只在展开后挂载。
 //   Mistral 是例外：月度花费按 ISO 币种汇总（多币种总电池取有可用 key 参与的币种池最小值），不渲染 PeriodQuotaEstimate；
 //   金额必须经 currencies.format 格式化，不能硬编码货币符号。
+//   QuotaRow 的倒计时读 useNow 时钟变量 now，渲染中不要直接调 Date.now()；单测按 now 这个名字抽取行内片段。
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { format } from 'date-fns';
 import { useQueryClient } from '@tanstack/react-query';
-import { Loader2, RefreshCw, Zap, Battery, BatteryLow, BatteryMedium, BatteryFull, BatteryWarning, ArrowUpDown } from 'lucide-react';
+import {
+  Loader2,
+  RefreshCw,
+  Zap,
+  Battery,
+  BatteryLow,
+  BatteryMedium,
+  BatteryFull,
+  BatteryWarning,
+  ArrowUpDown,
+  type LucideIcon,
+} from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
+import { useNow } from '@/hooks/use-now';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -92,6 +106,10 @@ const STATUS_LABELS = {
 // channel still has quota left, otherwise the credit is wasted.
 const RESET_CREDIT_EXPIRING_SOON_MS = 72 * 60 * 60 * 1000;
 
+// Rows show countdowns in whole minutes, so a 30s clock keeps them current
+// while the popover stays open without re-rendering every row each second.
+const QUOTA_CLOCK_INTERVAL_MS = 30_000;
+
 function isResetCreditExpiringSoon(expiresAt?: string, now = Date.now()): boolean {
   if (!expiresAt) return false;
   const expiresAtMs = new Date(expiresAt).getTime();
@@ -153,20 +171,13 @@ function buildEffectiveModeByChannel(
 
 type BatteryLevel = 'full' | 'medium' | 'low' | 'empty' | 'warning';
 
-function getBatteryIcon(level: BatteryLevel) {
-  switch (level) {
-    case 'full':
-      return BatteryFull;
-    case 'medium':
-      return BatteryMedium;
-    case 'low':
-      return BatteryLow;
-    case 'warning':
-      return BatteryWarning;
-    default:
-      return Battery;
-  }
-}
+const BATTERY_ICONS: Record<BatteryLevel, LucideIcon> = {
+  full: BatteryFull,
+  medium: BatteryMedium,
+  low: BatteryLow,
+  warning: BatteryWarning,
+  empty: Battery,
+};
 
 // getBatteryLevel maps a 0-100 used percentage onto the battery icon. It only
 // accepts a known percentage; a pool with no current observation is handled by
@@ -375,7 +386,7 @@ function getChannelPercentage(channel: ProviderQuotaChannel): number | undefined
 function getApertisPercentage(qd: ProviderApertisQuotaData | undefined): number {
   if (!qd) return 0;
   if (qd.is_subscriber && qd.subscription?.cycle_quota_limit) {
-    return (qd.subscription.cycle_quota_used / qd.subscription.cycle_quota_limit) * 100;
+    return ((qd.subscription.cycle_quota_used ?? 0) / qd.subscription.cycle_quota_limit) * 100;
   }
   if (qd.payg && !qd.payg.token_is_unlimited && typeof qd.payg.token_total === 'number' && typeof qd.payg.token_used === 'number') {
     return (qd.payg.token_used / qd.payg.token_total) * 100;
@@ -1207,6 +1218,7 @@ function QuotaRow({
   const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const [isResetting, setIsResetting] = useState(false);
+  const now = useNow(QUOTA_CLOCK_INTERVAL_MS);
   const quota = channel.quotaStatus;
 
   const status = quota.status;
@@ -1227,7 +1239,7 @@ function QuotaRow({
   const percentage = getChannelPercentage(channel);
   const batteryUnknown = percentage === undefined;
   const batteryLevel = batteryUnknown ? 'warning' : getBatteryLevel(percentage, status);
-  const BatteryIcon = getBatteryIcon(batteryLevel);
+  const BatteryIcon = BATTERY_ICONS[batteryLevel];
 
   const handleResetCodexQuota = async () => {
     if (channel.type !== 'codex') return;
@@ -1256,13 +1268,12 @@ function QuotaRow({
 
   const getClaudeDurationPercent = (windowKey: string, resetTs?: number) => {
     if (!resetTs) return undefined;
-    let limit = 0;
+    let limit: number;
     if (windowKey === '5h') limit = 5 * 3600;
     else if (windowKey === '7d') limit = 7 * 24 * 3600;
     else return undefined;
 
-    const now = Date.now() / 1000;
-    const resetAfter = resetTs - now;
+    const resetAfter = resetTs - now / 1000;
     return calcDurationPercent(limit, resetAfter);
   };
 
@@ -1273,7 +1284,7 @@ function QuotaRow({
       last30d: 30 * 24 * 3600,
     };
     if (!window.next_reset_at) return undefined;
-    const resetAfter = (new Date(window.next_reset_at).getTime() - Date.now()) / 1000;
+    const resetAfter = (new Date(window.next_reset_at).getTime() - now) / 1000;
     return calcDurationPercent(limits[key], resetAfter);
   };
 
@@ -1292,14 +1303,13 @@ function QuotaRow({
 
     let resetTimeMs: number;
     if (typeof resetAtOrSeconds === 'number') {
-      resetTimeMs = Date.now() + resetAtOrSeconds * 1000;
+      resetTimeMs = now + resetAtOrSeconds * 1000;
     } else {
       resetTimeMs = new Date(resetAtOrSeconds).getTime();
     }
 
     if (usedPercent === 0) return t('quota.label.no_usage_yet');
 
-    const now = Date.now();
     const diffMs = resetTimeMs - now;
     const isRegen = regenerates != null && regenerates !== false;
     const regenPct = typeof regenerates === 'number' ? Math.round(regenerates * 100) : null;
@@ -1327,13 +1337,13 @@ function QuotaRow({
   const formatDate = (timestamp?: number) => {
     if (!timestamp) return '';
     const date = new Date(timestamp * 1000);
-    const now = new Date();
+    const today = new Date(now);
 
-    if (date.toDateString() === now.toDateString()) {
+    if (date.toDateString() === today.toDateString()) {
       return `${t('quota.label.today')}, ${date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}`;
     }
 
-    if (date.getFullYear() === now.getFullYear()) {
+    if (date.getFullYear() === today.getFullYear()) {
       return format(date, 'MM-dd HH:mm');
     }
 
@@ -1350,7 +1360,7 @@ function QuotaRow({
   // quota unit labels keep the hint localized without a second formatter key.
   const formatResetCreditRemaining = (expiresAt?: string) => {
     if (!expiresAt) return '';
-    const diffMs = new Date(expiresAt).getTime() - Date.now();
+    const diffMs = new Date(expiresAt).getTime() - now;
     if (Number.isNaN(diffMs)) return '';
     // Callers only pass credits that are still valid, but one less than a
     // minute from expiry must not read as "0m".
@@ -1521,7 +1531,7 @@ function QuotaRow({
                   </div>
                 )}
 
-                <ClaudeResetCredits channelID={channel.id} resets={qd._resets} />
+                <ClaudeResetCredits channelID={channel.id} resets={qd._resets} now={now} />
 
                 {(quota.nextResetAt || qd.representative_claim) && (
                   <div className='text-muted-foreground flex items-center justify-between pt-1 text-[11px]'>
@@ -1779,10 +1789,10 @@ function QuotaRow({
             const weekly = qd.billing?.weekly;
             const monthly = qd.billing?.monthly;
             const weeklyDurationPercent = weekly?.reset_at
-              ? calcDurationPercent(7 * 24 * 3600, (new Date(weekly.reset_at).getTime() - Date.now()) / 1000)
+              ? calcDurationPercent(7 * 24 * 3600, (new Date(weekly.reset_at).getTime() - now) / 1000)
               : undefined;
             const monthlyDurationPercent = monthly?.reset_at
-              ? calcDurationPercent(30 * 24 * 3600, (new Date(monthly.reset_at).getTime() - Date.now()) / 1000)
+              ? calcDurationPercent(30 * 24 * 3600, (new Date(monthly.reset_at).getTime() - now) / 1000)
               : undefined;
             return (
               <>
@@ -2010,7 +2020,7 @@ function QuotaRow({
               const total = (window.used ?? 0) + (window.remaining ?? 0);
               const totalStr = isTokens ? formatTokenCount(total) : `${total}`;
               const durationPct = window.resetAt
-                ? calcDurationPercent(isTokens ? 7 * 24 * 3600 : 24 * 3600, (new Date(window.resetAt).getTime() - Date.now()) / 1000)
+                ? calcDurationPercent(isTokens ? 7 * 24 * 3600 : 24 * 3600, (new Date(window.resetAt).getTime() - now) / 1000)
                 : undefined;
 
               items.push(
@@ -2235,7 +2245,7 @@ function QuotaRow({
               const usedPct = window.usage_percent ?? (capUsd > 0 ? (usedUsd / capUsd) * 100 : 0);
               let durationPct: number | undefined;
               if (window.reset_time) {
-                const resetAfter = (new Date(window.reset_time).getTime() - Date.now()) / 1000;
+                const resetAfter = (new Date(window.reset_time).getTime() - now) / 1000;
                 durationPct = calcDurationPercent(windowSeconds, resetAfter);
               }
               const resetText = window.reset_time ? formatTimeToReset(window.reset_time, usedPct === 0 ? undefined : usedPct) : '';
@@ -2282,7 +2292,7 @@ function QuotaRow({
             const monthlyUsed = monthlyLimit != null && monthlyRemaining != null ? Math.max(0, monthlyLimit - monthlyRemaining) : undefined;
             const monthlyPct = monthlyUsed != null && monthlyLimit != null && monthlyLimit > 0 ? (monthlyUsed / monthlyLimit) * 100 : 0;
             const monthlyDurationPct = qd.current_period_end
-              ? calcDurationPercent(30 * 24 * 3600, (new Date(qd.current_period_end).getTime() - Date.now()) / 1000)
+              ? calcDurationPercent(30 * 24 * 3600, (new Date(qd.current_period_end).getTime() - now) / 1000)
               : undefined;
             const monthlyResetText = qd.current_period_end
               ? formatTimeToReset(qd.current_period_end, monthlyUsed === 0 ? undefined : monthlyPct)
@@ -2487,7 +2497,7 @@ function QuotaRow({
                           usagePercent={row.intervalPercent}
                           durationPercent={
                             row.intervalResetAt
-                              ? calcDurationPercent(5 * 3600, (new Date(row.intervalResetAt).getTime() - Date.now()) / 1000)
+                              ? calcDurationPercent(5 * 3600, (new Date(row.intervalResetAt).getTime() - now) / 1000)
                               : undefined
                           }
                           tooltip={
@@ -2517,7 +2527,7 @@ function QuotaRow({
                             usagePercent={row.weeklyPercent}
                             durationPercent={
                               row.weeklyResetAt
-                                ? calcDurationPercent(7 * 24 * 3600, (new Date(row.weeklyResetAt).getTime() - Date.now()) / 1000)
+                                ? calcDurationPercent(7 * 24 * 3600, (new Date(row.weeklyResetAt).getTime() - now) / 1000)
                                 : undefined
                             }
                             tooltip={
@@ -2575,7 +2585,7 @@ function QuotaRow({
                           row.resetAt
                             ? calcDurationPercent(
                                 row.window === 'five_hour' ? 5 * 3600 : 7 * 24 * 3600,
-                                (new Date(row.resetAt).getTime() - Date.now()) / 1000
+                                (new Date(row.resetAt).getTime() - now) / 1000
                               )
                             : undefined
                         }
@@ -2643,7 +2653,7 @@ function QuotaRow({
                       usagePercent={usedPct}
                       durationPercent={
                         weeklyNextRegenAt
-                          ? calcDurationPercent(7 * 24 * 3600, (new Date(weeklyNextRegenAt).getTime() - Date.now()) / 1000)
+                          ? calcDurationPercent(7 * 24 * 3600, (new Date(weeklyNextRegenAt).getTime() - now) / 1000)
                           : undefined
                       }
                       tooltip={
@@ -2687,7 +2697,7 @@ function QuotaRow({
                       usagePercent={fiveHrUsedPct}
                       durationPercent={
                         qd.rollingFiveHourLimit.nextTickAt
-                          ? calcDurationPercent(5 * 3600, (new Date(qd.rollingFiveHourLimit.nextTickAt).getTime() - Date.now()) / 1000)
+                          ? calcDurationPercent(5 * 3600, (new Date(qd.rollingFiveHourLimit.nextTickAt).getTime() - now) / 1000)
                           : undefined
                       }
                       tooltip={
@@ -2745,7 +2755,7 @@ function QuotaRow({
                       usagePercent={searchUsedPct}
                       durationPercent={
                         searchHourly.renewsAt
-                          ? calcDurationPercent(3600, (new Date(searchHourly.renewsAt).getTime() - Date.now()) / 1000)
+                          ? calcDurationPercent(3600, (new Date(searchHourly.renewsAt).getTime() - now) / 1000)
                           : undefined
                       }
                       tooltip={
@@ -2946,9 +2956,9 @@ function QuotaRow({
             const items: React.ReactNode[] = [];
 
             // Subscription cycle quota (takes priority if subscriber)
-            if (qd.is_subscriber && qd.subscription && qd.subscription.cycle_quota_limit > 0) {
-              const subUsed = qd.subscription.cycle_quota_used;
-              const subTotal = qd.subscription.cycle_quota_limit;
+            if (qd.is_subscriber && qd.subscription && (qd.subscription.cycle_quota_limit ?? 0) > 0) {
+              const subUsed = qd.subscription.cycle_quota_used ?? 0;
+              const subTotal = qd.subscription.cycle_quota_limit ?? 0;
               const subPct = (subUsed / subTotal) * 100;
               const planLabel = qd.subscription.plan_type
                 ? `${qd.subscription.plan_type.charAt(0).toUpperCase() + qd.subscription.plan_type.slice(1)} Plan`
@@ -3030,7 +3040,7 @@ function QuotaRow({
             // For active subscribers without PAYG fallback, PAYG is only meaningful if there are real credits.
             // Otherwise it's just noise (0 credits, unlimited tokens, no fallback = nothing to show).
             const hasPaygCredits =
-              qd.payg && (qd.payg.account_credits > 0 || (typeof qd.payg.token_used === 'number' && qd.payg.token_used > 0));
+              qd.payg && ((qd.payg.account_credits ?? 0) > 0 || (typeof qd.payg.token_used === 'number' && qd.payg.token_used > 0));
             const isPaygRelevant =
               !qd.is_subscriber || qd.subscription?.status !== 'active' || qd.subscription?.payg_fallback_enabled || hasPaygCredits;
             if (
@@ -3130,7 +3140,10 @@ function QuotaRow({
               );
             }
 
-            if (quota.nextResetAt && (!qd.subscription || qd.subscription.cycle_quota_limit <= 0)) {
+            if (
+              quota.nextResetAt &&
+              (!qd.subscription || (qd.subscription.cycle_quota_limit !== undefined && qd.subscription.cycle_quota_limit <= 0))
+            ) {
               items.push(
                 <div key='reset' className='text-muted-foreground pt-1 text-right text-[11px]'>
                   {formatTimeToReset(quota.nextResetAt)}
@@ -3338,13 +3351,13 @@ function QuotaBadgeTrigger({ channels, isLoading, isError }: { channels: Provide
   const hasExhausted = channels.some((c) => c.quotaStatus.status === 'exhausted');
   const hasWarning = channels.some((c) => c.quotaStatus.status === 'warning');
 
-  let level: BatteryLevel = 'full';
+  let level: BatteryLevel;
   if (hasExhausted) level = 'warning';
   else if (hasWarning) level = 'low';
   else if (channels.length > 0 && percentages.length === 0) level = 'warning';
   else level = getBatteryLevel(highestUsed, 'available');
 
-  const BatteryIcon = getBatteryIcon(level);
+  const BatteryIcon = BATTERY_ICONS[level];
   const isWarning = level === 'warning';
   const textColor = isWarning ? 'text-red-500' : level === 'low' ? 'text-yellow-500' : 'text-muted-foreground';
 
@@ -3676,7 +3689,7 @@ export function QuotaBadges({ isRefreshing, onRefresh }: { isRefreshing: boolean
             </div>
           ) : (
             // Deliberately unmemoized: rows derive reset countdowns and
-            // elapsed-time markers from Date.now(), and React Query's
+            // elapsed-time markers from the current time, and React Query's
             // structural sharing keeps channel objects identical across
             // unchanged polls — memoizing here froze those clocks.
             <QuotaRow

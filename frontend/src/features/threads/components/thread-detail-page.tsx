@@ -23,7 +23,6 @@ import {
 import { Header } from '@/components/layout/header';
 import { Main } from '@/components/layout/main';
 import { ServerSidePagination } from '@/components/server-side-pagination';
-import { Badge } from '@/components/ui/badge';
 import type { Trace } from '@/features/traces/data/schema';
 import { useGeneralSettings } from '@/features/system/data/system';
 import { useThreadDetail, useArchiveThread, useUnarchiveThread, useRetainThread, useUnretainThread } from '../data/threads';
@@ -80,10 +79,8 @@ export default function ThreadDetailPage() {
     showArchivedTraces,
   });
 
-  const traces: Trace[] = useMemo(() => {
-    if (!thread?.tracesConnection) return [];
-    return thread.tracesConnection.edges.map(({ node }) => node);
-  }, [thread?.tracesConnection]);
+  const traceEdges = thread?.tracesConnection?.edges;
+  const traces: Trace[] = useMemo(() => traceEdges?.map(({ node }) => node) ?? [], [traceEdges]);
 
   const pageInfo = thread?.tracesConnection?.pageInfo;
   const totalCount = thread?.tracesConnection?.totalCount;

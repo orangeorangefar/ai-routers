@@ -131,6 +131,7 @@ func isAPIPath(path string) bool {
 func isStaticAssetPath(path string) bool {
 	if strings.HasPrefix(path, "/assets/") ||
 		strings.HasPrefix(path, "/images/") ||
+		strings.HasPrefix(path, "/fonts/") || // public/fonts/OFL.txt, the licence of the bundled fonts
 		path == "/favicon.ico" ||
 		strings.HasSuffix(path, ".js") ||
 		strings.HasSuffix(path, ".css") ||

@@ -20,6 +20,7 @@ import (
 	"github.com/looplj/axonhub/internal/log"
 	"github.com/looplj/axonhub/internal/objects"
 	"github.com/looplj/axonhub/internal/pkg/xcache"
+	"github.com/looplj/axonhub/internal/scopes"
 )
 
 type UserServiceParams struct {
@@ -36,6 +37,13 @@ type UserService struct {
 	UserCache           xcache.Cache[ent.User]
 	apiKeyService       *APIKeyService
 	permissionValidator *PermissionValidator
+
+	// OnPasswordChanged, when set, runs after a password change through UpdateUser, UpdateOwnProfile or
+	// ResetPassword is committed. ctx still carries the acting user and session, if any.
+	OnPasswordChanged func(ctx context.Context, userID int)
+
+	// OnUserDeactivated, when set, runs after a user's status is committed as deactivated.
+	OnUserDeactivated func(ctx context.Context, userID int)
 }
 
 func NewUserService(params UserServiceParams) *UserService {
@@ -190,9 +198,18 @@ func (s *UserService) UpdateUser(ctx context.Context, id int, input ent.UpdateUs
 
 	runAfterCommit(ctx, func(ctx context.Context) {
 		s.invalidateUserCache(ctx, id)
+		if input.Password != nil {
+			s.passwordChanged(ctx, id)
+		}
 	})
 
 	return user, nil
+}
+
+func (s *UserService) passwordChanged(ctx context.Context, id int) {
+	if s.OnPasswordChanged != nil {
+		s.OnPasswordChanged(ctx, id)
+	}
 }
 
 // UpdateOwnProfile updates fields users are allowed to change for their own account.
@@ -238,9 +255,33 @@ func (s *UserService) UpdateOwnProfile(ctx context.Context, input ent.UpdateUser
 
 		// Invalidate cache
 		s.invalidateUserCache(ctx, id)
+		if input.Password != nil {
+			runAfterCommit(ctx, func(ctx context.Context) { s.passwordChanged(ctx, id) })
+		}
 
 		return user, nil
 	})
+}
+
+// ResetPassword replaces a user's password without the permission checks of UpdateUser. The caller
+// must have proven the user's identity another way, such as an emailed code, and must run it under a
+// system bypass.
+func (s *UserService) ResetPassword(ctx context.Context, id int, password string) error {
+	hashedPassword, err := HashPassword(password)
+	if err != nil {
+		return err
+	}
+
+	if err := s.entFromContext(ctx).User.UpdateOneID(id).SetPassword(hashedPassword).Exec(ctx); err != nil {
+		return fmt.Errorf("failed to reset password: %w", err)
+	}
+
+	runAfterCommit(ctx, func(ctx context.Context) {
+		s.invalidateUserCache(ctx, id)
+		s.passwordChanged(ctx, id)
+	})
+
+	return nil
 }
 
 // UpdateUserStatus updates the status of a user.
@@ -273,6 +314,9 @@ func (s *UserService) UpdateUserStatus(ctx context.Context, id int, status user.
 
 		runAfterCommit(ctx, func(ctx context.Context) {
 			s.invalidateUserCache(ctx, id)
+			if status == user.StatusDeactivated && s.OnUserDeactivated != nil {
+				s.OnUserDeactivated(ctx, id)
+			}
 		})
 
 		return nil
@@ -432,8 +476,37 @@ func ConvertUserToUserInfo(ctx context.Context, u *ent.User) *objects.UserInfo {
 	}
 }
 
+// errProjectMemberNotAddable answers both an unauthorized caller and a missing target user, so
+// addUserToProject cannot be used to probe which accounts exist.
+var errProjectMemberNotAddable = fmt.Errorf("%w: user cannot be added to this project", privacy.Deny)
+
+// requireProjectMemberAdmin reserves adding existing accounts to system Owners and holders of
+// system-level write_users. Project owners invite members instead: every self-registered user owns
+// a project, and attaching arbitrary user IDs would expose every account through the member list.
+func (s *UserService) requireProjectMemberAdmin(ctx context.Context, userID int) error {
+	if p, ok := authz.GetPrincipal(ctx); (!ok || !p.IsTest()) && !scopes.UserHasScope(ctx, scopes.ScopeWriteUsers) {
+		return errProjectMemberNotAddable
+	}
+
+	exists, err := authz.RunAsHost(ctx, s.entFromContext(ctx), "project-member-target", func(ctx context.Context) (bool, error) {
+		return s.entFromContext(ctx).User.Query().Where(user.IDEQ(userID)).Exist(ctx)
+	})
+	if err != nil {
+		return fmt.Errorf("failed to check user: %w", err)
+	}
+	if !exists {
+		return errProjectMemberNotAddable
+	}
+
+	return nil
+}
+
 // AddUserToProject adds a user to a project with optional owner status, scopes, and roles.
 func (s *UserService) AddUserToProject(ctx context.Context, userID, projectID int, isOwner *bool, scopes []string, roleIDs []int) (*ent.UserProject, error) {
+	if err := s.requireProjectMemberAdmin(ctx, userID); err != nil {
+		return nil, err
+	}
+
 	ownerChange, err := s.permissionValidator.ownerChange(ctx, &projectID, isOwner, false)
 	if err != nil {
 		return nil, fmt.Errorf("permission denied: %w", err)
@@ -676,6 +749,9 @@ func (s *UserService) DeleteUser(ctx context.Context, id int) error {
 
 		runAfterCommit(ctx, func(ctx context.Context) {
 			s.invalidateUserCache(ctx, id)
+			if s.OnUserDeactivated != nil {
+				s.OnUserDeactivated(ctx, id)
+			}
 		})
 
 		return nil

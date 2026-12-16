@@ -757,3 +757,12 @@ func TestOpenAIHandlers_ListModels_ExtendedModeWithZeroAllowedModelsReturnsEmpty
 	require.NoError(t, json.NewDecoder(w.Body).Decode(&got))
 	require.Empty(t, got.Data, "API key with no matching models should return empty list")
 }
+
+func TestOpenAIHandlers_ExtendedModelHidesPricingForCommercial(t *testing.T) {
+	m := &ent.Model{ModelID: "gpt-4.1", ModelCard: &objects.ModelCard{Cost: objects.ModelCardCost{Input: 2, Output: 8}}}
+
+	require.NotNil(t, (&OpenAIHandlers{}).extendedModel(m, nil).Pricing)
+	got := (&OpenAIHandlers{hideModelPricing: true}).extendedModel(m, map[string]bool{"pricing": true, "context_length": true})
+	require.Nil(t, got.Pricing, "commercial billing charges model prices as upstream cost")
+	require.Equal(t, "gpt-4.1", got.ID)
+}

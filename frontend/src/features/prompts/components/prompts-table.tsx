@@ -19,6 +19,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { TableSkeleton } from '@/components/ui/table-skeleton';
+import { TableLoadError } from '@/components/table-load-error';
 import { PermissionGuard } from '@/components/permission-guard';
 import { ServerSidePagination } from '@/components/server-side-pagination';
 import { usePrompts } from '../context/prompts-context';
@@ -28,6 +29,9 @@ interface PromptsTableProps {
   columns: ColumnDef<Prompt>[];
   data: Prompt[];
   loading?: boolean;
+  loadFailed?: boolean;
+  fetching?: boolean;
+  onRetry?: () => void;
   pageInfo?: PromptConnection['pageInfo'];
   pageSize: number;
   totalCount?: number;
@@ -45,6 +49,9 @@ export function PromptsTable({
   columns,
   data,
   loading,
+  loadFailed,
+  fetching,
+  onRetry,
   pageInfo,
   pageSize,
   totalCount,
@@ -174,7 +181,13 @@ export function PromptsTable({
             ))}
           </TableHeader>
           <TableBody className='space-y-1 !bg-[var(--table-background)] p-2'>
-            {loading ? (
+            {loadFailed && onRetry ? (
+              <TableRow className='!bg-[var(--table-background)]'>
+                <TableCell colSpan={columns.length} className='border-0 !bg-[var(--table-background)] p-0'>
+                  <TableLoadError onRetry={onRetry} retrying={Boolean(fetching)} className='rounded-none border-0 shadow-none' />
+                </TableCell>
+              </TableRow>
+            ) : loading ? (
               <TableSkeleton rows={pageSize} columns={columns.length} />
             ) : table.getRowModel().rows?.length ? (
               table.getRowModel().rows.map((row) => (

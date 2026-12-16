@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { IconCheck, IconX } from '@tabler/icons-react';
 import { showSubmittedData } from '@/utils/show-submitted-data';
 import { Badge } from '@/components/ui/badge';
@@ -29,11 +29,12 @@ export function NewChat({ users, onOpenChange, open }: Props) {
     setSelectedUsers(selectedUsers.filter((user) => user.id !== userId));
   };
 
-  useEffect(() => {
-    if (!open) {
-      setSelectedUsers([]);
-    }
-  }, [open]);
+  // Closing the dialog clears the recipients.
+  const [prevOpen, setPrevOpen] = useState(open);
+  if (prevOpen !== open) {
+    setPrevOpen(open);
+    if (!open) setSelectedUsers([]);
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

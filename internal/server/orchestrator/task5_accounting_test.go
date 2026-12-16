@@ -442,7 +442,8 @@ func TestStreamDeliveryAccounting_AttributionAndQuota(t *testing.T) {
 		input, output, cached, reasoning int64
 		cost                             float64
 	}{
-		{input: 12, output: 34, cached: 2, reasoning: 3, cost: 0.00000078},
+		// configureTask5Price omits a dedicated cached-token item, so the 2 cached tokens bill at the regular input rate (12*0.01 + 34*0.02)/1e6.
+		{input: 12, output: 34, cached: 2, reasoning: 3, cost: 0.00000080},
 		{},
 	} {
 		project, err := client.Project.Create().SetName(fmt.Sprintf("task5-project-%d", i)).Save(ctx)

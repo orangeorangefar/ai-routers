@@ -5,11 +5,14 @@ import { createRootRoute, createRouter, RouterProvider } from '@tanstack/react-r
 import { I18nextProvider } from 'react-i18next';
 import i18n from '@/lib/i18n';
 import { ThemeProvider, useTheme } from '@/context/theme-context';
+import { useAuthStore } from '@/stores/authStore';
 import { useProjectStore } from '@/stores/projectStore';
 import { PluginFrame } from '@/features/plugins/components/plugin-frame';
 import { PluginHeaderActions } from '@/features/plugins/components/plugin-header-actions';
 
 const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+// Plugin entries are only queried with a session token; the GraphQL calls are mocked by the test.
+useAuthStore.getState().auth.setAccessToken('harness-token');
 useProjectStore.getState().setSelectedProjectId('gid://axonhub/Project/17');
 const mobile = new URLSearchParams(location.search).has('mobile');
 const withPage = new URLSearchParams(location.search).has('withPage');

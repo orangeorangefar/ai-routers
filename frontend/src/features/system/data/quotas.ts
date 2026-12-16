@@ -818,6 +818,9 @@ export type ProviderQuotaChannel = {
   sharedAccountNames?: string[];
   // Quota routing mode declared on the channel settings; INHERIT defers to the global default.
   quotaRoutingMode: ChannelQuotaRoutingMode;
+  // Only OpenAI-compatible channels set it (narrowed per member below). Declared here so callers can read it
+  // after checking channel.type, which does not narrow the channel object itself.
+  providerType?: string;
   quotaStatus: {
     status: 'available' | 'warning' | 'exhausted' | 'unknown';
     nextResetAt: string | null;
@@ -1286,9 +1289,10 @@ function parseChannelNode(node: QueryChannelNodeWithQuota): ProviderQuotaChannel
       quotaStatus: { ...base.quotaStatus, quotaData: node.providerQuotaStatus.quotaData as ProviderOllamaQuotaData },
     };
   }
+  // Every other member is handled above; these keep the common quota data shape.
   return {
     ...base,
-    type: node.type as ProviderQuotaChannel['type'],
+    type: node.type as 'xai_subscription' | 'mistral_studio' | 'mistral_vibe',
     quotaStatus: { ...base.quotaStatus, quotaData: node.providerQuotaStatus.quotaData as ProviderQuotaDataCommon },
   };
 }

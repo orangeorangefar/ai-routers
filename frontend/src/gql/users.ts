@@ -78,15 +78,6 @@ export const USERS_QUERY = `
   }
 `;
 
-export const USER_QUERY = `
-  query User($id: ID!, $includeRoles: Boolean!) {
-    user(id: $id) {
-      ${USER_FIELDS}
-      ${SYSTEM_ROLE_FIELDS}
-    }
-  }
-`;
-
 export const CREATE_USER_MUTATION = `
   mutation CreateUser($input: CreateUserInput!) {
     createUser(input: $input) {
@@ -114,31 +105,6 @@ export const UPDATE_USER_STATUS_MUTATION = `
 export const DELETE_USER_MUTATION = `
   mutation DeleteUser($id: ID!) {
     deleteUser(id: $id)
-  }
-`;
-
-export const SIGN_IN_MUTATION = `
-  mutation SignIn($input: SignInInput!) {
-    signIn(input: $input) {
-      user {
-        id
-        email
-        firstName
-        lastName
-        isOwner
-        preferLanguage
-        scopes
-        roles {
-          edges {
-            node {
-              id
-              name
-            }
-          }
-        }
-      }
-      token
-    }
   }
 `;
 

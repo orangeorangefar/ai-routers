@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { IconPlus, IconX } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
@@ -29,7 +29,10 @@ export function PluginConfigForm({ plugin }: PluginConfigFormProps) {
     fields: plugin.configFields,
   });
 
-  useEffect(() => {
+  // Reload the form whenever the saved plugin settings change.
+  const [prevSnapshot, setPrevSnapshot] = useState<string | null>(null);
+  if (snapshot !== prevSnapshot) {
+    setPrevSnapshot(snapshot);
     const saved = JSON.parse(snapshot) as {
       priority: number;
       config: Plugin['config'];
@@ -47,7 +50,7 @@ export function PluginConfigForm({ plugin }: PluginConfigFormProps) {
     setValues(nextValues);
     setSecrets(nextSecrets);
     setPriority(String(saved.priority));
-  }, [snapshot]);
+  }
 
   const save = () => {
     const parsedPriority = Number.parseInt(priority, 10);

@@ -27,7 +27,7 @@ LOG_DIR="${BASE_DIR}"
 SERVICE_USER="axonhub"
 
 # GitHub repository
-REPO="looplj/axonhub"
+REPO="orangeorangefar/ai-routers"
 GITHUB_API="https://api.github.com/repos/${REPO}"
 
 # CLI options (default: exclude beta/rc)
@@ -395,7 +395,7 @@ server:
 
 db:
   dialect: "sqlite3"
-  dsn: "${BASE_DIR}/axonhub.db?cache=shared&_fk=1&_pragma=journal_mode(WAL)"
+  dsn: "${BASE_DIR}/axonhub.db?_fk=1&_pragma=journal_mode(WAL)"
 
 cache:
   mode: "memory"

@@ -13,10 +13,15 @@ import { authApi } from '@/lib/api-client';
 import i18n from '@/lib/i18n';
 import { isProjectSelectionValid } from '@/lib/project-membership';
 import { consumeOIDCRedirect, getSafeRedirect, storeOIDCRedirect } from '@/lib/auth-redirect';
+import { landingPathAfterSignIn } from '@/hooks/use-tenant';
 
 export interface SignInInput {
   email: string;
   password: string;
+  /** Second step: a code from the authenticator app, or one recovery code. */
+  totp_code?: string;
+  recovery_code?: string;
+  turnstile_token?: string;
 }
 
 interface MeResponse {
@@ -105,15 +110,15 @@ export function useSignIn(redirect?: string) {
       }
 
       // Redirect based on user role, skipping routes the user hid from the sidebar.
-      // Owner users go to dashboard, non-owner users go to requests page.
-      const baseRedirectPath = data.user.isOwner ? '/' : '/project/playground';
-      const redirectPath = pickFallbackNavUrl(baseRedirectPath, getHiddenNavItems(), data.user.isOwner);
-      router.navigate({ to: redirectPath });
+      // Owners go to the dashboard, commercial tenants to billing, other users to the playground.
+      void landingPathAfterSignIn(data.user).then((baseRedirectPath) => {
+        const redirectPath = pickFallbackNavUrl(baseRedirectPath, getHiddenNavItems(), data.user.isOwner);
+        router.navigate({ to: redirectPath });
+      });
     },
-    onError: (error: any) => {
-      const errorMessage = error.message || 'Failed to sign in';
-      toast.error(errorMessage);
-    },
+    // The sign-in form shows every error inline (two-factor step, lockout countdown, wrong password);
+    // this also keeps the default mutation toast away.
+    onError: () => {},
   });
 }
 
@@ -160,23 +165,29 @@ export function useOIDCAuthorize(redirect?: string) {
         storeOIDCRedirect(redirect);
         window.location.href = response.data.url;
       } else {
-        toast.error('Invalid authorization URL received');
+        toast.error(i18n.t('auth.signIn.oidc.invalidUrl'));
       }
     },
     onError: (error: unknown) => {
-      const errorMessage = error instanceof Error ? error.message : 'Failed to initialize SSO login';
-      toast.error(errorMessage);
+      toast.error(i18n.t('auth.signIn.oidc.startFailed'), { description: error instanceof Error ? error.message : undefined });
     },
   });
 }
 
-export function useOIDCExchange() {
+export interface OIDCExchangeInput {
+  code?: string;
+  mfa_token?: string;
+  totp_code?: string;
+  recovery_code?: string;
+}
+
+export function useOIDCExchange(options?: { onMfaRequired?: (mfaToken: string, invalid: boolean) => void; onError?: (error: unknown) => void }) {
   const { setUser, setAccessToken } = useAuthStore((state) => state.auth);
   const router = useRouter();
 
   return useMutation({
-    mutationFn: async (code: string) => {
-      return await authApi.exchangeOIDCCode(code);
+    mutationFn: async (input: string | OIDCExchangeInput) => {
+      return await authApi.exchangeOIDCCode(input);
     },
     onSuccess: (response) => {
       const data = response.data;
@@ -209,12 +220,23 @@ export function useOIDCExchange() {
       }
 
       // Redirect based on user role
-      const redirectPath = data.user.isOwner ? '/' : '/project/playground';
-      router.navigate({ to: redirectPath });
+      void landingPathAfterSignIn(data.user).then((redirectPath) => router.navigate({ to: redirectPath }));
     },
     onError: (error: unknown) => {
-      const errorMessage = error instanceof Error ? error.message : 'SSO login failed';
-      toast.error(errorMessage);
+      const resp = error && typeof error === 'object' && 'response' in error ? (error as { response?: unknown }).response : null;
+      const body = resp && typeof resp === 'object' ? (resp as Record<string, unknown>) : null;
+      const nested = body?.error && typeof body.error === 'object' ? (body.error as Record<string, unknown>) : null;
+      const code = typeof body?.code === 'string' ? body.code : typeof nested?.code === 'string' ? nested.code : '';
+      const mfaToken = typeof body?.mfa_token === 'string' ? body.mfa_token : '';
+      if ((code === 'mfa_required' || code === 'mfa_invalid') && options?.onMfaRequired) {
+        options.onMfaRequired(mfaToken, code === 'mfa_invalid');
+        return;
+      }
+      if (options?.onError) {
+        options.onError(error);
+        return;
+      }
+      toast.error(i18n.t('auth.signIn.oidc.failed'), { description: error instanceof Error ? error.message : undefined });
       router.navigate({ to: '/sign-in', search: { redirect: consumeOIDCRedirect() } });
     },
   });

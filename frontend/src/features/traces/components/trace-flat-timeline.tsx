@@ -14,7 +14,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { formatDuration } from '../../../utils/format-duration';
 import type { Segment, RequestMetadata, Span } from '../data/schema';
 import { getSpanDisplayLabels, getSpanTypeTranslationKey, normalizeSpanType } from '../utils/span-display';
-import { getSpanIcon } from './constant';
+import { SpanTypeIcon } from './constant';
 
 type SpanKind = 'request' | 'response';
 
@@ -369,7 +369,6 @@ function SpanRow({ span, totalDuration, segmentSequentialOffset, onSelectSpan, s
   const spanDisplay = getSpanDisplayLabels(spanSource.span, t);
   const spanKindLabel = t(`traces.common.badges.${spanSource.spanKind}`);
   const normalizedSpanType = normalizeSpanType(spanSource.span.type);
-  const SpanIcon = getSpanIcon(normalizedSpanType);
   const toolType = spanSource.span.value?.toolUse?.type;
   const isResponsesCustomTool = normalizeSpanType(toolType) === 'responses_custom_tool';
 
@@ -392,7 +391,7 @@ function SpanRow({ span, totalDuration, segmentSequentialOffset, onSelectSpan, s
         <div className='flex h-4 w-4' />
 
         <div className='text-muted-foreground flex-shrink-0'>
-          <SpanIcon className='text-muted-foreground h-4 w-4' />
+          <SpanTypeIcon spanType={normalizedSpanType} className='text-muted-foreground h-4 w-4' />
         </div>
 
         <div className='flex min-w-0 flex-1 items-center gap-3'>
@@ -478,10 +477,12 @@ function findLatestEnd(segment: Segment): number | null {
   return times.length > 0 ? Math.max(...times) : null;
 }
 
+// Initial expansion until the stored or default one is applied; never mutated.
+const NOT_INITIALIZED: ReadonlySet<string> = new Set();
+
 export function TraceFlatTimeline({ trace, onSelectSpan, selectedSpanId }: TraceTimelineProps) {
   const { t } = useTranslation();
-  const [expandedSegments, setExpandedSegments] = useState<Set<string>>(new Set());
-  const [allExpanded, setAllExpanded] = useState(true);
+  const [expandedSegments, setExpandedSegments] = useState<ReadonlySet<string>>(NOT_INITIALIZED);
   const [selectedSpanTypes, setSelectedSpanTypes] = useState<Set<string>>(new Set());
   const initializedTraceIdRef = useRef<string | null>(null);
 
@@ -577,7 +578,6 @@ export function TraceFlatTimeline({ trace, onSelectSpan, selectedSpanId }: Trace
     }
 
     setExpandedSegments(nextExpanded);
-    setAllExpanded(nextExpanded.size === expandableSegments.length && expandableSegments.length > 0);
   }, [timelineData, trace.id]);
 
   useEffect(() => {
@@ -593,10 +593,11 @@ export function TraceFlatTimeline({ trace, onSelectSpan, selectedSpanId }: Trace
     }
   }, [expandedSegments, timelineData, trace.id]);
 
-  useEffect(() => {
-    if (!timelineData) return;
+  // Derived from the expanded set; reads as expanded until the initial expansion is applied.
+  const allExpanded = useMemo(() => {
+    if (!timelineData || expandedSegments === NOT_INITIALIZED) return true;
     const expandableCount = timelineData.flatSegments.filter((seg) => seg.spans.length > 0).length;
-    setAllExpanded(expandableCount > 0 && expandedSegments.size === expandableCount);
+    return expandableCount > 0 && expandedSegments.size === expandableCount;
   }, [expandedSegments, timelineData]);
 
   const handleToggleAll = () => {
@@ -751,7 +752,6 @@ export function TraceFlatTimeline({ trace, onSelectSpan, selectedSpanId }: Trace
                   {allSpanTypes.length > 0 ? (
                     <div className='space-y-1'>
                       {allSpanTypes.map((spanType) => {
-                        const SpanIcon = getSpanIcon(spanType);
                         const isChecked = selectedSpanTypes.has(spanType);
                         return (
                           <label
@@ -762,7 +762,7 @@ export function TraceFlatTimeline({ trace, onSelectSpan, selectedSpanId }: Trace
                               checked={isChecked}
                               onCheckedChange={() => handleToggleSpanType(spanType)}
                             />
-                            <SpanIcon className='text-muted-foreground h-4 w-4 flex-shrink-0' />
+                            <SpanTypeIcon spanType={spanType} className='text-muted-foreground h-4 w-4 flex-shrink-0' />
                             <span className='flex-1 text-sm'>
                               {t(`traces.timeline.spanTypes.${getSpanTypeTranslationKey(spanType)}`, spanType)}
                             </span>

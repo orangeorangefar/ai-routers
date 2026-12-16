@@ -42,7 +42,7 @@ type dbKind struct {
 }
 
 var dbKinds = []dbKind{
-	{Label: "SQLite", Dialect: "sqlite3", Example: "file:/path/to/axonhub.db?cache=shared&_fk=1"},
+	{Label: "SQLite", Dialect: "sqlite3", Example: "file:/path/to/axonhub.db?_fk=1"},
 	{Label: "MySQL", Dialect: "mysql", Example: "user:password@tcp(127.0.0.1:3306)/axonhub?charset=utf8mb4&parseTime=True"},
 	{Label: "PostgreSQL", Dialect: "postgres", Example: "postgres://user:password@127.0.0.1:5432/axonhub?sslmode=disable"},
 }

@@ -2,11 +2,11 @@ apiVersion: v2
 name: axonhub
 version: 0.1.0
 appVersion: "latest"
-description: A Helm chart for deploying AxonHub on Kubernetes
+description: A Helm chart for deploying AI Routers (based on AxonHub) on Kubernetes
 type: application
-home: https://github.com/looplj/axonhub
+home: https://github.com/orangeorangefar/ai-routers
 sources:
-  - https://github.com/looplj/axonhub
+  - https://github.com/orangeorangefar/ai-routers
 maintainers:
-  - name: AxonHub Team
-    email: team@axonhub.ai
+  - name: AI Routers maintainers
+    url: https://github.com/orangeorangefar/ai-routers

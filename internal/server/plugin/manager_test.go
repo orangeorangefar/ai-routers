@@ -905,7 +905,7 @@ func pointerString(value any) string {
 func assertNoRuntime(t *testing.T, gen *Generation) {
 	t.Helper()
 	require.Equal(t, 0, gen.VMCount())
-	typ := reflect.TypeOf(*gen)
+	typ := reflect.TypeOf(gen).Elem()
 	for field := range typ.Fields() {
 		name := strings.ToLower(field.Name)
 		require.NotContains(t, name, "runtime")

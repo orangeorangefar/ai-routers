@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { IconAlertCircle, IconSearch } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 import { useDebounce } from '@/hooks/use-debounce';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -20,10 +19,18 @@ export function ModelsUnassociatedDialog() {
 
   const isOpen = open === 'unassociated';
 
+  // 打开时清空搜索词（渲染期比较上一次的 isOpen）；effect 只负责打开时重新拉取。
+  const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
+  if (isOpen !== prevIsOpen) {
+    setPrevIsOpen(isOpen);
+    if (isOpen) {
+      setSearchQuery('');
+    }
+  }
+
   useEffect(() => {
     if (isOpen) {
       refetch();
-      setSearchQuery('');
     }
   }, [isOpen, refetch]);
 

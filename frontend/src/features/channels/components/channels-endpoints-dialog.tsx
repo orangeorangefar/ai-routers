@@ -559,9 +559,12 @@ export function ChannelsEndpointsDialog({ channel, open, onOpenChange }: Props) 
     [blockedEndpointRemoval, defaultEndpoints, modelProtocols]
   );
 
-  useEffect(() => {
+  // 可用协议变化时，去掉已不可用的勾选项（渲染期比较上一次的 availableProtocolFormats）。
+  const [prevAvailableProtocolFormats, setPrevAvailableProtocolFormats] = useState(availableProtocolFormats);
+  if (availableProtocolFormats !== prevAvailableProtocolFormats) {
+    setPrevAvailableProtocolFormats(availableProtocolFormats);
     setNewProtocolFormats((prev) => prev.filter((format) => availableProtocolFormats.includes(format)));
-  }, [availableProtocolFormats]);
+  }
 
   const handleToggleProtocolFormat = useCallback((format: string) => {
     setNewProtocolFormats((prev) => (prev.includes(format) ? prev.filter((f) => f !== format) : [...prev, format]));
