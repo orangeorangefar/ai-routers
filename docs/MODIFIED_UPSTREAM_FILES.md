@@ -8,7 +8,7 @@ This repository is a modified version of AxonHub (`looplj/axonhub`, Apache-2.0).
 
 - 上游 / Upstream: `upstream/unstable`
 - 合并基点 / Merge base: `11aae6c4f5f493e22e8fc6d21750215d483ee5da`
-- 文件数 / Files: 461
+- 文件数 / Files: 467
 
 - `.dockerignore`
 - `.github/ISSUE_TEMPLATE/bug_report.yml`
@@ -16,6 +16,7 @@ This repository is a modified version of AxonHub (`looplj/axonhub`, Apache-2.0).
 - `.github/ISSUE_TEMPLATE/optimization.yml`
 - `.github/ISSUE_TEMPLATE/questions.yml`
 - `.github/workflows/build.yml`
+- `.github/workflows/changes.yml`
 - `.github/workflows/desktop-release.yml`
 - `.github/workflows/docker-build.yml`
 - `.github/workflows/docker-pr.yml`
@@ -463,11 +464,16 @@ This repository is a modified version of AxonHub (`looplj/axonhub`, Apache-2.0).
 - `internal/server/static/embed_test.go`
 - `llm/httpclient/client.go`
 - `llm/httpclient/ssrf.go`
+- `llm/httpclient/ssrf_test.go`
+- `llm/httpclient/utils.go`
+- `llm/transformer/openai/image_inbound.go`
+- `llm/transformer/openai/inbound.go`
 - `llm/transformer/openai/responses/websocket_executor.go`
 - `scripts/README.md`
 - `scripts/e2e/E2E_QUICK_START.md`
 - `scripts/e2e/e2e-backend.sh`
 - `scripts/e2e/e2e-test.sh`
+- `scripts/lint/check-privacy-allow.sh`
 - `scripts/migration/migration-test.sh`
 - `scripts/release-download-notes.py`
 - `scripts/sync/sync-github-faq.js`
