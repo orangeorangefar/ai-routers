@@ -56,7 +56,7 @@ test.describe('Project Users Management', () => {
     await expect(addProjectUserButton).toBeVisible({ timeout: 5000 })
     await addProjectUserButton.click()
 
-    const dialog = page.getByRole('dialog')
+    const dialog = page.locator('[data-slot="dialog-content"]')
     await expect(dialog).toBeVisible()
     await expect(dialog).toContainText(/添加用户|Add User/i)
 
@@ -126,7 +126,7 @@ test.describe('Project Users Management', () => {
     await editMenuItem.waitFor({ state: 'visible', timeout: 5000 })
     await editMenuItem.click()
 
-    const editDialog = page.getByRole('dialog')
+    const editDialog = page.locator('[data-slot="dialog-content"]')
     await expect(editDialog).toBeVisible()
     await expect(editDialog).toContainText(/编辑|Edit/i)
 
@@ -189,6 +189,15 @@ test.describe('Project Users Management', () => {
     const confirmDialog = page.getByRole('alertdialog').or(page.getByRole('dialog'))
     await expect(confirmDialog).toBeVisible()
     await expect(confirmDialog).toContainText(/移除|Remove|删除/i)
+
+    const confirmInput = confirmDialog.getByTestId('remove-confirmation-input')
+    if (await confirmInput.count() > 0) {
+      const descText = (await confirmDialog.locator('p').first().textContent())?.trim() || ''
+      const match = descText.match(/(?:remove\s+|移除\s*)(.+?)(?:\s+from this project\?|\s*吗[？?])/i)
+      const fullName = match ? match[1].trim() : ''
+      expect(fullName, `failed to extract user name from dialog description: ${descText}`).toBeTruthy()
+      await confirmInput.fill(fullName)
+    }
 
     await Promise.all([
       waitForGraphQLOperation(page, 'RemoveUserFromProject'),

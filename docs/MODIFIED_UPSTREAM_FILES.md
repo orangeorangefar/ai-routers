@@ -8,7 +8,7 @@ This repository is a modified version of AxonHub (`looplj/axonhub`, Apache-2.0).
 
 - 上游 / Upstream: `upstream/unstable`
 - 合并基点 / Merge base: `11aae6c4f5f493e22e8fc6d21750215d483ee5da`
-- 文件数 / Files: 467
+- 文件数 / Files: 468
 
 - `.dockerignore`
 - `.github/ISSUE_TEMPLATE/bug_report.yml`
@@ -457,6 +457,7 @@ This repository is a modified version of AxonHub (`looplj/axonhub`, Apache-2.0).
 - `internal/server/orchestrator/request.go`
 - `internal/server/orchestrator/request_cost_test.go`
 - `internal/server/orchestrator/request_settings.go`
+- `internal/server/orchestrator/task5_accounting_test.go`
 - `internal/server/plugin/manager_test.go`
 - `internal/server/routes.go`
 - `internal/server/server.go`
