@@ -295,7 +295,11 @@ func (s *Store) subscribeTx(ctx context.Context, tx *sql.Tx, userID int, plan *P
 	if err != nil {
 		return nil, err
 	}
-	return &sub, nil
+	// Return the timestamps actually stored. PostgreSQL keeps microseconds and MySQL
+	// may round to seconds, so the in-memory expiry can disagree with the next read.
+	saved, _, err := scanSubscription(tx.QueryRowContext(ctx, s.rebind(
+		"SELECT "+subscriptionColumns+" FROM commercial_user_subscriptions s WHERE s.id = ?"), sub.ID))
+	return saved, err
 }
 
 // renewSubscriptionTx extends sub until expires with the period quota of plan, paid paid. It writes the whole

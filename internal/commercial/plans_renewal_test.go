@@ -53,6 +53,31 @@ type switchBlocked struct {
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
+func TestPlanPurchase_ReturnsStoredTimestamps(t *testing.T) {
+	ctx := t.Context()
+	store := newTestStore(t)
+	plan, err := store.CreatePlan(ctx, Plan{Slug: "clock", PriceMicro: 1_000_000, DurationDays: 10, DailyQuotaMicro: 1, Enabled: true})
+	require.NoError(t, err)
+	fund(t, store, 1, 2_000_000)
+
+	// Force sub-microsecond precision even on clocks that only tick in microseconds.
+	now := time.Now().UTC().Truncate(time.Second).Add(123_456_789 * time.Nanosecond)
+	tx, err := store.db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+	bought, err := store.subscribeTx(ctx, tx, 1, plan, plan.PriceMicro, nil, now)
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit())
+
+	stored, err := store.GetActiveSubscription(ctx, 1, nil)
+	require.NoError(t, err)
+	require.NotNil(t, stored)
+	require.Equal(t, bought.ID, stored.ID)
+	require.True(t, bought.ExpiresAt.Equal(stored.ExpiresAt), "returned %v, persisted %v", bought.ExpiresAt, stored.ExpiresAt)
+	require.True(t, bought.StartedAt.Equal(stored.StartedAt))
+	require.Equal(t, 10*24*time.Hour, stored.ExpiresAt.Sub(stored.StartedAt))
+}
+
 func TestPlanPurchase_RenewsTheSamePlanAndRefusesSwitching(t *testing.T) {
 	ctx := t.Context()
 	store := newTestStore(t)
