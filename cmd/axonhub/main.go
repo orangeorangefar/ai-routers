@@ -22,7 +22,6 @@ import (
 
 	"github.com/looplj/axonhub/conf"
 	"github.com/looplj/axonhub/internal/build"
-	"github.com/looplj/axonhub/internal/ent"
 	"github.com/looplj/axonhub/internal/log"
 	"github.com/looplj/axonhub/internal/metrics"
 	"github.com/looplj/axonhub/internal/server"
@@ -103,7 +102,7 @@ func serverOptions() []fx.Option {
 				},
 			})
 		}),
-		fx.Invoke(func(lc fx.Lifecycle, server *server.Server, provider *sdk.MeterProvider, ent *ent.Client, requestSvc *biz.RequestService) {
+		fx.Invoke(func(lc fx.Lifecycle, server *server.Server, provider *sdk.MeterProvider, requestSvc *biz.RequestService) {
 			lc.Append(fx.Hook{
 				OnStart: func(ctx context.Context) error {
 					if provider != nil {
@@ -147,11 +146,6 @@ func serverOptions() []fx.Option {
 					err := server.Shutdown(ctx)
 					if err != nil {
 						log.Error(context.Background(), "server shutdown error:", log.Cause(err))
-					}
-
-					err = ent.Close()
-					if err != nil {
-						log.Error(context.Background(), "ent close error:", log.Cause(err))
 					}
 
 					return nil

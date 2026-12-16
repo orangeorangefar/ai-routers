@@ -100,8 +100,7 @@ jobs:
         run: go test -count=1 -v ./internal/commercial/...
 
       - name: Test Commercial Layer on MySQL
-        # Not yet run against a real MySQL: make it blocking once it passes.
-        continue-on-error: true
+        if: ${{ !cancelled() }}
         env:
           AXONHUB_COMMERCIAL_TEST_MYSQL_DSN: root:root@tcp(127.0.0.1:3306)/?parseTime=true&charset=utf8mb4
         run: |

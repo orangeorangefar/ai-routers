@@ -31,7 +31,7 @@ server:
   # 管理员配置的出站 URL（渠道 Base URL、拉取模型列表、额度查询、通知 webhook）能否访问回环和内网地址。
   # 云元数据和链路本地地址始终拒绝。所有上游都在公网时建议改为 false。
   # 商业告警 webhook（alert_webhook_url）不受这一项影响，始终允许内网地址。
-  outbound_allow_private_networks: true
+  outbound_allow_private_networks: false
   # GraphQL 内省（__schema / __type）。前端不需要；只有用 GraphQL Playground 浏览 schema 时才临时打开。
   graphql_introspection: false
   # 初始化令牌请用环境变量 AXONHUB_SERVER_INIT_TOKEN 设置（见 .env.commercial.example）。
@@ -129,8 +129,10 @@ commercial:
   invite_rebate_fixed_micro_usd: 0
 
   # ---- 以下只能在服务器配置里设置，后台改不了 ----
-  # 预扣在 Redis 里的存活时间；进程崩溃时，未释放的预扣到期后自动归还。WebSocket/Realtime 至少 30m。
-  inflight_ttl: "5m"
+  # 预扣在 Redis 里的存活时间；请求在途时每 ttl/2 自动续期，进程崩溃时到期自动归还。WebSocket/Realtime 至少 30m。
+  inflight_ttl: "15m"
+  # 生产多副本部署建议开启：配置了 Redis 但启动连不上时直接报错退出，避免静默回退到进程内内存后端。
+  require_redis: true
   # 每个 IP 每小时最多注册几次（应用层限流，nginx 另有一层）。
   register_rate_limit_per_hour: 5
   # 沙箱支付的服务器锁。生产环境必须保持 false：为 false 时，后台无论怎么设置都不能开启沙箱支付。

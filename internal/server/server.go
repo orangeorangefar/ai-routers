@@ -13,6 +13,7 @@ import (
 	"go.uber.org/fx"
 
 	"github.com/looplj/axonhub/internal/commercial"
+	"github.com/looplj/axonhub/internal/ent"
 	"github.com/looplj/axonhub/internal/log"
 	"github.com/looplj/axonhub/internal/server/api"
 	"github.com/looplj/axonhub/internal/server/backup"
@@ -140,6 +141,18 @@ func AppOptions(opts ...fx.Option) []fx.Option {
 			fx.NopLogger,
 			fx.Provide(constructors...),
 			dependencies.Module,
+			// Register ent.Close before all downstream modules so Fx closes it last on shutdown,
+			// after the HTTP server and background workers (e.g. commercial reconciler/jobs) stop.
+			fx.Invoke(func(lc fx.Lifecycle, client *ent.Client) {
+				lc.Append(fx.Hook{
+					OnStop: func(context.Context) error {
+						if err := client.Close(); err != nil {
+							log.Error(context.Background(), "ent close error:", log.Cause(err))
+						}
+						return nil
+					},
+				})
+			}),
 			scheduler.Module,
 			biz.Module,
 			orchestrator.Module,
@@ -168,9 +181,7 @@ func AppOptions(opts ...fx.Option) []fx.Option {
 			}),
 			fx.Invoke(func(usageLogSvc *biz.UsageLogService, commercialSvc *commercial.Service) {
 				usageLogSvc.OnUsageLogCreated = gql.InvalidateAllTimeTokenStatsCache
-				if commercialSvc != nil {
-					usageLogSvc.OnUsageLogRecorded = commercialSvc.HandleUsageLogRecorded
-				}
+				usageLogSvc.OnUsageLogRecorded = commercialSvc.HandleUsageLogRecorded
 			}),
 			fx.Invoke(func(cfg Config) {
 				if cfg.Dashboard.AllTimeTokenStatsSoftTTL > 0 && cfg.Dashboard.AllTimeTokenStatsHardTTL > 0 {

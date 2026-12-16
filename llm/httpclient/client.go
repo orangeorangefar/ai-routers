@@ -1,3 +1,5 @@
+// Modified by AI Routers (2026-12-13) under LGPL-3.0-only: see NOTICE and docs/MODIFIED_UPSTREAM_FILES.md.
+
 package httpclient
 
 import (

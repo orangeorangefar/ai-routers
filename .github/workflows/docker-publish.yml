@@ -80,6 +80,7 @@ jobs:
             "${IMAGE_LOWER}:${TAG}-arm64"
 
       - name: Create & push manifest (GHCR - latest)
+        if: ${{ !contains(env.TAG, '-') }}
         env:
           IMAGE_REPO: ghcr.io/${{ github.repository }}
         run: |

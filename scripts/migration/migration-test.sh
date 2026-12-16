@@ -50,7 +50,7 @@ INIT_BRAND_NAME="${AXONHUB_INIT_BRAND_NAME:-AxonHub Migration Test}"
 INIT_TOKEN="${AXONHUB_SERVER_INIT_TOKEN:-$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')}"
 
 # GitHub repository
-REPO="looplj/axonhub"
+REPO="${AXONHUB_MIGRATION_REPO:-orangeorangefar/ai-routers}"
 GITHUB_API="https://api.github.com/repos/${REPO}"
 
 print_info() {
@@ -235,7 +235,7 @@ cleanup_database() {
 get_db_dsn() {
     case "$DB_TYPE" in
         sqlite)
-            echo "file:${DB_FILE}?cache=shared&_fk=1"
+            echo "file:${DB_FILE}?_fk=1"
             ;;
         mysql)
             echo "${MYSQL_USER}:${MYSQL_PASSWORD}@tcp(localhost:${MYSQL_PORT})/${MYSQL_DATABASE}?charset=utf8mb4&parseTime=True&loc=Local"

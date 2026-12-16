@@ -83,14 +83,15 @@ curl -sS https://api.example.com/admin/system/initialize \
 
 - 80 端口只响应证书校验（`/.well-known/acme-challenge/`）和健康检查，其余请求 301 跳转到 HTTPS。
 - HSTS 初始 `max-age=300`（5 分钟），证书和续期稳定运行后，在 `nginx.conf` 中逐步提高：`86400`（1 天）→ `604800`（1 周）→ `2592000`（30 天）→ `31536000`（1 年）。只有所有子域名都支持 HTTPS 时才加 `includeSubDomains`。浏览器会记住见过的最长有效期，调低对已缓存的客户端无效。
-- CSP 允许：Google Fonts（字体自托管前的临时放行）、`index.html` 里唯一的内联 onload（按哈希放行）、shiki 的 WebAssembly、任意 https 图片和媒体（品牌 LOGO、模型图标、请求追踪中的媒体）、同源 iframe（插件页面）、Cloudflare Turnstile（`https://challenges.cloudflare.com` 的脚本、iframe 和请求），以及支付宝表单。支付指令里只有支付宝（电脑网站支付和手机网站支付）是自动提交的表单：目标是 `payment.alipay_gateway_url`（默认 `https://openapi.alipay.com/gateway.do`），之后在 `*.alipay.com` 内跳转，沙箱在 `*.alipaydev.com`，`form-action` 只放行这两个域；把 `alipay_gateway_url` 改到其他域名时要同步加进去。Stripe Checkout、微信 H5 收银台和易支付是页面跳转，微信 Native 是页面内渲染的二维码，都不受 CSP 限制。后端自带 CSP 的页面（插件 UI、桌面登录页）保留自己的策略。改动前端外部资源时同步修改 `nginx.conf` 中的 `$ar_csp`，并在浏览器控制台确认没有 CSP 报错。
+- CSP 允许：自托管字体（`Geist` 与 `Geist Mono` woff2，同源 `font-src 'self' data:`）、shiki 的 WebAssembly、任意 https 图片和媒体（品牌 LOGO、模型图标、请求追踪中的媒体）、同源 iframe（插件页面）、Cloudflare Turnstile（`https://challenges.cloudflare.com` 的脚本、iframe 和请求），以及支付宝表单。支付指令里只有支付宝（电脑网站支付和手机网站支付）是自动提交的表单：目标是 `payment.alipay_gateway_url`（默认 `https://openapi.alipay.com/gateway.do`），之后在 `*.alipay.com` 内跳转，沙箱在 `*.alipaydev.com`，`form-action` 只放行这两个域；把 `alipay_gateway_url` 改到其他域名时要同步加进去。Stripe Checkout、微信 H5 收银台和易支付是页面跳转，微信 Native 是页面内渲染的二维码，都不受 CSP 限制。后端自带 CSP 的页面（插件 UI、桌面登录页）保留自己的策略。改动前端外部资源时同步修改 `nginx.conf` 中的 `$ar_csp`，并在浏览器控制台确认没有 CSP 报错。
 - 另有 `X-Content-Type-Options: nosniff`、`X-Frame-Options: SAMEORIGIN`、`Referrer-Policy: strict-origin-when-cross-origin` 和 `frame-ancestors 'self'`。
 - nginx 按客户端 IP 限流，超出返回 429；网关在应用层另有限流（登录：同一邮箱 15 分钟内失败 5 次或同一 IP 失败 20 次锁 15 分钟，30 天内登录成功过的 IP（IPv6 按 /64）对该邮箱另计 5 次，不受别处失败的影响；注册：每 IP 每小时 `register_rate_limit_per_hour` 次；验证码：同一邮箱 60 秒 1 次、每小时 5 次，同一 IP 每小时 20 次；按 IP 计数时 IPv6 都按 /64 计）。
 
   | 路径 | 每 IP 速率 | 突发 |
   | --- | --- | --- |
   | `/commercial/auth/register`、`/auth/invitations/<令牌>/register` | 3 次/分钟 | 5 |
-  | `/admin/auth/signin` | 15 次/分钟 | 15 |
+  | `/admin/auth/signin`、`/admin/auth/refresh` | 15 次/分钟 | 15 |
+  | `/admin/graphql` | 120 次/分钟 | 120 |
   | `/commercial/public/email-code`、`/commercial/auth/reset-password` | 两者合计 6 次/分钟 | 5 |
   | `/admin/commercial/orders`、`/admin/commercial/redeem`、`/admin/commercial/orders/<订单号>/cancel`（只计 POST） | 20 次/分钟 | 10 |
   | `/commercial/payments/webhook/<渠道>` | 10 次/秒 | 50 |
@@ -137,7 +138,7 @@ docker compose -f docker-compose.prod.yml ps
 
 回滚：把 `GATEWAY_TAG` 改回旧版本（必要时 `git checkout` 回旧标签），再执行同样的 `pull` 和 `up -d`。网关启动时会自动迁移数据库结构，旧版本会删除它不认识的列和索引，新版本写入这些列的数据随之丢失；如果新版本已经改过数据库结构，应同时按第 5 节恢复升级前的转储（升级之后产生的数据会丢失，回滚前先评估）。回滚到不支持渠道凭证加密的版本之前，先按第 8 节把渠道凭证解回明文。
 
-不使用镜像仓库时，可以在服务器上从源码构建：在 `.env` 中设置 `GATEWAY_IMAGE=ai-routers-gateway` 和 `GATEWAY_TAG=<版本或提交>`，执行 `docker compose -f docker-compose.prod.yml build gateway` 后再 `up -d`（此时跳过 `pull`）。之前构建的镜像仍保留在本地（`docker image ls ai-routers-gateway`），回滚时改回旧标签即可。
+不使用镜像仓库时，可以在服务器上从源码构建：在 `.env` 中设置 `GATEWAY_IMAGE=ai-routers-gateway` 和 `GATEWAY_TAG=<版本或提交>`，执行 `docker compose -f docker-compose.prod.yml build gateway` 后再 `up -d`（此时跳过 `pull`；中国大陆网络可传入 `--build-arg GOPROXY=https://goproxy.cn,direct` 与 `--build-arg npm_config_registry=https://registry.npmmirror.com` 加速依赖拉取）。之前构建的镜像仍保留在本地（`docker image ls ai-routers-gateway`），回滚时改回旧标签即可。
 
 ### 7. 日志、健康检查与排障
 
@@ -247,15 +248,16 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_commercial_rebates_invitee ON commer
 | `reconcile_interval` | `5m` | 对账任务的运行间隔。对账任务补结算请求路径上漏掉的用量 |
 | `reconcile_batch` | `500` | 对账每批处理的用量条数，每轮最多 10 批 |
 | `reconcile_window` | `48h` | 对账只回看这个时间窗口内的用量 |
-| `inflight_ttl` | `5m` | 预扣在 Redis 里的存活时间，进程崩溃时未释放的预扣到期自动归还；WebSocket/Realtime 至少 30 分钟 |
+| `inflight_ttl` | `5m`（生产示例 `15m`） | 预扣在 Redis 里的存活时间，请求进行中后台每 `ttl/2` 自动续期，进程崩溃时未释放的预扣到期自动归还；WebSocket/Realtime 至少 30 分钟 |
 | `register_rate_limit_per_hour` | `5` | 每个 IP 每小时最多注册几次 |
+| `require_redis` | `false`（生产示例 `true`） | 为 `true` 时若未配置 Redis 或启动时无法连通 Redis 则直接报错退出，防止多副本静默回退到进程内存 |
 | `migration_timeout` | `30m` | 启动时商业表迁移的总时限（不含其他启动步骤）。超时的迁移回滚，下次启动重跑；大表升级前按表的大小调高，并放宽编排平台的启动探针 |
 
 小于等于 0 的值按默认值处理；`commercial.enabled: false` 时对账任务不启动。多副本时对账任务靠数据库租约保证同一时刻只有一个副本在跑。
 
 #### 运行时设置
 
-以下字段由 Owner 调用 `PUT /admin/commercial/manage/settings` 修改：它整体替换运行时设置，要带回所有字段，密钥字段原样带回读出的 `***` 即保留原值。控制台目前只有 `min_reserve_micro_usd` 和 `enforce_for_owners` 的输入框，其余字段先读出、改好后整体写回（`$OWNER_TOKEN` 的获取方法见下文「上线前为所有模型定价」）：
+以下字段均可在商业运营后台「设置」页编辑，也可由 Owner 调用 `PUT /admin/commercial/manage/settings` 修改（接口整体替换运行时设置，要带回所有字段，密钥字段原样带回读出的 `***` 即保留原值；`$OWNER_TOKEN` 的获取方法见下文「上线前为所有模型定价」）：
 
 ```bash
 curl -sS https://api.example.com/admin/commercial/manage/settings -H "Authorization: Bearer $OWNER_TOKEN" \
@@ -329,7 +331,7 @@ curl -sS https://api.example.com/admin/commercial/manage/settings -H "Authorizat
 Stripe：
 
 - `stripe_secret_key` 以 `sk_live_` 或 `rk_live_` 开头（测试用 `sk_test_`、`rk_test_`），`stripe_webhook_secret` 以 `whsec_` 开头。
-- 在 Stripe 后台为 `https://<域名>/commercial/payments/webhook/stripe` 添加 Webhook 端点，订阅以下 6 个事件：`checkout.session.completed`、`checkout.session.async_payment_succeeded`、`checkout.session.async_payment_failed`、`checkout.session.expired`、`charge.refunded`、`charge.dispute.created`。
+- 在 Stripe 后台为 `https://<域名>/commercial/payments/webhook/stripe` 添加 Webhook 端点，订阅以下 8 个事件：`checkout.session.completed`、`checkout.session.async_payment_succeeded`、`checkout.session.async_payment_failed`、`checkout.session.expired`、`charge.refunded`、`charge.dispute.created`、`charge.dispute.updated`、`charge.dispute.closed`。
 
 ### 13. 告警
 
@@ -373,12 +375,23 @@ Stripe：
 - 主密钥已离线备份，所有副本相同；`commercial.enable_sandbox_payment` 为 `false`。
 - 「系统设置 → 通用」的货币是 USD 或 CNY，`cny_per_usd` 正确。
 - `/commercial/public/pricing` 里没有 `"priced": false` 的对外模型；开放的按次端点都配好了按次价格；套餐已定价并启用。
-- 每个支付渠道：商户产品已开通，回调地址已配置（Stripe 订阅了 6 个事件），渠道测试接口返回 `"ok": true`，用一笔小额真实订单走通付款、回调和退款。
+- 每个支付渠道：商户产品已开通，回调地址已配置（Stripe 订阅了 8 个事件），渠道测试接口返回 `"ok": true`，用一笔小额真实订单走通付款、回调和退款。
 - `public_web_base_url`、`public_api_base_url` 是公网 HTTPS 地址，`server.trusted_proxies` 与实际代理一致。
 - Redis 是 `noeviction` 策略并有内存监控；告警 webhook 能收到消息。
-- SMTP 已配置并测试通过。注册页支持之前不要打开邮箱验证和 Turnstile，否则网页注册会失败；控制台登录页支持之前，不要为使用控制台的账号开通两步验证（见运营指南第五、八节）。
-- 服务条款、隐私政策、退款政策、可接受使用政策（中英文各一份）已替换占位文本，前端 `/terms`、`/privacy` 页面的内置文本也已替换；填写了 `support_email` 或 `support_url`；中国大陆站点的页面上展示了 ICP 备案号和公安备案信息（前端目前不展示这些字段）。
-- 请求与响应正文的存储方式已确定：在系统设置的存储策略里关闭保存正文或开启定期清理，或改存到对象存储（见运营指南第三节）。
+- SMTP 已配置并测试通过；如需启用邮箱验证、Turnstile（同时保护登录、注册、发码和找回密码）和 TOTP 两步验证，请在后台及「账户与安全」页完成配置与验证（见运营指南第五、八节）。
+- 服务条款、隐私政策、退款政策、可接受使用政策（中英文各一份）已在运营后台替换占位文本（前端 `/terms`、`/privacy` 直接读取）；填写了 `support_email` 或 `support_url`；中国大陆站点已填写 `icp_number` 与公安备案信息（前端页脚会自动展示）。
+- 请求与响应正文的存储方式与保留期已确定：在系统设置的存储策略里关闭保存正文或开启定期清理，或改存到对象存储（见运营指南第三节）。默认保留期如下（上游 GC 任务默认 cron `0 2 * * *`，各项清理默认**关闭**，且 `StoreRequestBody` / `StoreResponseBody` 默认 `true`）：
+
+  | 数据项 | 默认保留期 / 策略 | 备注 |
+  | --- | --- | --- |
+  | `requests` | 3 天（GC 默认关闭） | 需在系统设置存储策略中手动启用 |
+  | `usage_logs` | 30 天（GC 默认关闭） | 需在系统设置存储策略中手动启用 |
+  | `request_bodies` / `response_bodies` | 7 天（GC 默认关闭） | 默认落库（`StoreRequestBody`/`StoreResponseBody=true`） |
+  | `response_chunks` | 3 天（GC 默认关闭） | 需在系统设置存储策略中手动启用 |
+  | `commercial_email_codes` | 7 天（惰性清理） | 商业层自动清理过期验证码 |
+  | `commercial_moderation_hits` | `moderation_hit_retention_days` 默认 180 天（`0` 永久保留） | 后台定时任务自动清理 |
+
+  > 请按所在司法辖区调整：例如中国大陆网络日志通常要求留存不少于 6 个月，而 GDPR 等法规要求最小化保留期限。
 - HSTS 按第 4 节逐步调高；备份已同步到异地，并做过一次恢复演练。
 
 ## English
@@ -462,14 +475,15 @@ Then configure the brand, public URLs and payment channels in the Commercial Adm
 
 - Port 80 only answers certificate challenges (`/.well-known/acme-challenge/`) and the health check; everything else gets a 301 to HTTPS.
 - HSTS starts at `max-age=300` (5 minutes). Once certificates and renewals have run reliably, raise it in `nginx.conf` step by step: `86400` (1 day) → `604800` (1 week) → `2592000` (30 days) → `31536000` (1 year). Add `includeSubDomains` only when every subdomain serves HTTPS. Browsers keep the longest max-age they have seen, so lowering it later does not help clients that cached it.
-- The CSP allows Google Fonts (temporarily, until the fonts are self-hosted), the single inline onload handler in `index.html` (by hash), shiki's WebAssembly, any https image or media (brand logo, model icons, media in request traces), same-origin iframes (plugin pages), Cloudflare Turnstile (scripts, frames and requests to `https://challenges.cloudflare.com`) and the Alipay form. Of the payment instructions, only Alipay (desktop website and mobile website payment) is an auto-submitted form: it posts to `payment.alipay_gateway_url` (by default `https://openapi.alipay.com/gateway.do`) and then redirects within `*.alipay.com`, or `*.alipaydev.com` in the sandbox, so `form-action` allows only those domains; add the host if you point `alipay_gateway_url` elsewhere. Stripe Checkout, the WeChat Pay H5 cashier and EasyPay are page navigations and WeChat Pay Native is a QR code rendered in the page, none of which CSP restricts. Pages that set their own CSP (plugin UI, desktop sign-in) keep it. When the frontend starts loading another external resource, update `$ar_csp` in `nginx.conf` and check the browser console for CSP errors.
+- The CSP allows self-hosted fonts (`Geist` and `Geist Mono` woff2 via `font-src 'self' data:`), shiki's WebAssembly, any https image or media (brand logo, model icons, media in request traces), same-origin iframes (plugin pages), Cloudflare Turnstile (scripts, frames and requests to `https://challenges.cloudflare.com`) and the Alipay form. Of the payment instructions, only Alipay (desktop website and mobile website payment) is an auto-submitted form: it posts to `payment.alipay_gateway_url` (by default `https://openapi.alipay.com/gateway.do`) and then redirects within `*.alipay.com`, or `*.alipaydev.com` in the sandbox, so `form-action` allows only those domains; add the host if you point `alipay_gateway_url` elsewhere. Stripe Checkout, the WeChat Pay H5 cashier and EasyPay are page navigations and WeChat Pay Native is a QR code rendered in the page, none of which CSP restricts. Pages that set their own CSP (plugin UI, desktop sign-in) keep it. When the frontend starts loading another external resource, update `$ar_csp` in `nginx.conf` and check the browser console for CSP errors.
 - Also sent: `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin` and `frame-ancestors 'self'`.
 - nginx rate-limits by client IP and answers 429 beyond these limits. The gateway applies its own limits as well (sign-in: an email with 5 failures or an IP with 20 failures within 15 minutes is locked for 15 minutes, and an IP (IPv6 /64) that signed in to the account within 30 days gets 5 attempts of its own that failures from elsewhere do not use up; sign-up: `register_rate_limit_per_hour` per IP per hour; email codes: one per address per 60 seconds and 5 per hour, 20 per IP per hour; every per-IP count takes an IPv6 /64 as one IP).
 
   | Path | Rate per IP | Burst |
   | --- | --- | --- |
   | `/commercial/auth/register`, `/auth/invitations/<token>/register` | 3 per minute | 5 |
-  | `/admin/auth/signin` | 15 per minute | 15 |
+  | `/admin/auth/signin`, `/admin/auth/refresh` | 15 per minute | 15 |
+  | `/admin/graphql` | 120 per minute | 120 |
   | `/commercial/public/email-code`, `/commercial/auth/reset-password` | 6 per minute across both | 5 |
   | `/admin/commercial/orders`, `/admin/commercial/redeem`, `/admin/commercial/orders/<order no>/cancel` (POST only) | 20 per minute | 10 |
   | `/commercial/payments/webhook/<provider>` | 10 per second | 50 |
@@ -516,7 +530,7 @@ A rolling upgrade of several replicas runs old and new versions side by side for
 
 Rollback: set `GATEWAY_TAG` back to the previous version (and `git checkout` the previous tag if the deployment files changed), then run the same `pull` and `up -d`. The gateway migrates the database schema at startup, and an older version drops the columns and indexes it does not know, together with the data the newer version wrote to them. If the newer version changed the schema, also restore the pre-upgrade dump as in section 5 (data written after the upgrade is lost, so weigh that first). Before rolling back to a version without channel credential encryption, decrypt the channel credentials as described in section 8.
 
-Without a registry, build from source on the server: set `GATEWAY_IMAGE=ai-routers-gateway` and `GATEWAY_TAG=<version or commit>` in `.env`, then run `docker compose -f docker-compose.prod.yml build gateway` followed by `up -d` (skip `pull` in this mode). Earlier builds stay in the local image store (`docker image ls ai-routers-gateway`), so a rollback is again just the previous tag.
+Without a registry, build from source on the server: set `GATEWAY_IMAGE=ai-routers-gateway` and `GATEWAY_TAG=<version or commit>` in `.env`, then run `docker compose -f docker-compose.prod.yml build gateway` followed by `up -d` (skip `pull` in this mode; pass `--build-arg GOPROXY=...` and `--build-arg npm_config_registry=...` if you need mirror registries). Earlier builds stay in the local image store (`docker image ls ai-routers-gateway`), so a rollback is again just the previous tag.
 
 ### 7. Logs, health and troubleshooting
 
@@ -626,7 +640,8 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_commercial_rebates_invitee ON commer
 | `reconcile_interval` | `5m` | How often the reconcile job runs. It settles usage that the request path left unsettled |
 | `reconcile_batch` | `500` | Usage records per reconcile batch, at most 10 batches per run |
 | `reconcile_window` | `48h` | How far back the reconcile job looks |
-| `inflight_ttl` | `5m` | How long a reservation lives in Redis, so reservations of a crashed process expire; at least 30 minutes for WebSocket/Realtime |
+| `inflight_ttl` | `5m` (`15m` in prod example) | How long a reservation lives in Redis; automatically renewed every `ttl/2` while the request runs so reservations of a crashed process still expire; at least 30 minutes for WebSocket/Realtime |
+| `require_redis` | `false` (`true` in prod example) | When `true`, startup fails if Redis is unconfigured or unreachable instead of silently falling back to in-memory state |
 | `register_rate_limit_per_hour` | `5` | Sign-ups per IP per hour |
 | `migration_timeout` | `30m` | Time limit for the commercial schema migrations at startup, apart from the other startup steps. A migration that runs out of time rolls back and runs again on the next start; raise it for large tables, together with the orchestrator's startup probe |
 
@@ -634,7 +649,7 @@ Values of 0 or less mean the default; with `commercial.enabled: false` the recon
 
 #### Runtime settings
 
-The Owner changes these fields through `PUT /admin/commercial/manage/settings`, which replaces the runtime settings as a whole: send every field back, and send secret fields back as the `***` they read as to keep their stored values. The console only has inputs for `min_reserve_micro_usd` and `enforce_for_owners`; for the other fields, read the settings, change them and write the whole object back (how to get `$OWNER_TOKEN` is under "Price every model before going live" below):
+The Owner can edit these fields in the Commercial Admin console Settings tab or via `PUT /admin/commercial/manage/settings`, which replaces the runtime settings as a whole: send every field back, and send secret fields back as the `***` they read as to keep their stored values (how to get `$OWNER_TOKEN` is under "Price every model before going live" below):
 
 ```bash
 curl -sS https://api.example.com/admin/commercial/manage/settings -H "Authorization: Bearer $OWNER_TOKEN" \
@@ -708,7 +723,7 @@ EasyPay:
 Stripe:
 
 - `stripe_secret_key` starts with `sk_live_` or `rk_live_` (`sk_test_` or `rk_test_` for testing), and `stripe_webhook_secret` with `whsec_`.
-- In the Stripe dashboard, add a webhook endpoint for `https://<domain>/commercial/payments/webhook/stripe` subscribed to these 6 events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `charge.refunded` and `charge.dispute.created`.
+- In the Stripe dashboard, add a webhook endpoint for `https://<domain>/commercial/payments/webhook/stripe` subscribed to these 8 events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `charge.refunded`, `charge.dispute.created`, `charge.dispute.updated` and `charge.dispute.closed`.
 
 ### 13. Alerts
 
@@ -752,10 +767,21 @@ Every alert is logged by the gateway at WARN (message `commercial alert`, with `
 - The master key is backed up offline and identical on every replica; `commercial.enable_sandbox_payment` is `false`.
 - The currency in Settings → General is USD or CNY, and `cny_per_usd` is right.
 - No public model shows `"priced": false` in `/commercial/public/pricing`; every per-call endpoint you offer has per-call prices; plans are priced and enabled.
-- For every payment provider: the merchant products are enabled, the callback URL is registered (with the 6 events for Stripe), the provider test endpoint returns `"ok": true`, and a small real order went through payment, callback and refund.
+- For every payment provider: the merchant products are enabled, the callback URL is registered (with the 8 events for Stripe), the provider test endpoint returns `"ok": true`, and a small real order went through payment, callback and refund.
 - `public_web_base_url` and `public_api_base_url` are public HTTPS addresses, and `server.trusted_proxies` matches the actual proxies.
 - Redis runs with `noeviction` and its memory is monitored; the alert webhook receives messages.
-- SMTP is configured and the test mail arrived. Leave email verification and Turnstile off until the sign-up page supports them, or web sign-up fails; do not turn on two-factor authentication for accounts that use the console until its sign-in page supports it (sections 5 and 8 of the operations guide).
-- The terms of service, privacy policy, refund policy and acceptable use policy (in Chinese and English) replace the placeholder text, and so does the text built into the frontend's `/terms` and `/privacy` pages; `support_email` or `support_url` is set; sites in mainland China show their ICP and public security filing details on their pages (the frontend does not show these fields yet).
-- Request and response body storage is settled: turn body storage off or enable cleanup in the storage policy of the system settings, or move bodies to object storage (section 3 of the operations guide).
+- SMTP is configured and the test mail arrived. If enabling email verification, Turnstile (protects sign-in, sign-up, email codes and password reset) or TOTP two-factor authentication, configure and verify them in the console and Account & security page (sections 5 and 8 of the operations guide).
+- The terms of service, privacy policy, refund policy and acceptable use policy (in Chinese and English) replace the placeholder text in the admin console (the frontend's `/terms` and `/privacy` pages load them directly); `support_email` or `support_url` is set; sites in mainland China have `icp_number` and public security filing details set (shown automatically in the footer).
+- Request and response body storage and retention are settled: turn body storage off or enable cleanup in the storage policy of the system settings, or move bodies to object storage (section 3 of the operations guide). Default retention values (upstream GC cron defaults to `0 2 * * *`, every GC switch defaults to **off**, and `StoreRequestBody` / `StoreResponseBody` default to `true`):
+
+  | Data | Default retention / policy | Notes |
+  | --- | --- | --- |
+  | `requests` | 3 days (GC off by default) | Enable manually in system storage policy |
+  | `usage_logs` | 30 days (GC off by default) | Enable manually in system storage policy |
+  | `request_bodies` / `response_bodies` | 7 days (GC off by default) | Stored in DB by default (`StoreRequestBody`/`StoreResponseBody=true`) |
+  | `response_chunks` | 3 days (GC off by default) | Enable manually in system storage policy |
+  | `commercial_email_codes` | 7 days (lazy cleanup) | Pruned automatically by the commercial layer |
+  | `commercial_moderation_hits` | `moderation_hit_retention_days` default 180 days (`0` keeps forever) | Pruned automatically by the background order/maintenance job |
+
+  > Adjust retention for your jurisdiction (for example, mainland China commonly requires keeping network logs for at least 6 months, whereas GDPR favors data minimization).
 - HSTS is raised step by step as in section 4; backups are copied off the server, and a restore has been rehearsed.

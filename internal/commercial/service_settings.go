@@ -398,6 +398,9 @@ func (s *Service) UpdateSettings(ctx context.Context, incoming RuntimeSettings) 
 	if err := normalizeModerationSettings(&incoming); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidInput, err)
 	}
+	if incoming.ModerationHitRetentionDays != nil && (*incoming.ModerationHitRetentionDays < 0 || *incoming.ModerationHitRetentionDays > 3650) {
+		return nil, fmt.Errorf("%w: moderation_hit_retention_days must be between 0 and 3650", ErrInvalidInput)
+	}
 
 	if err := s.saveSettings(ctx, &incoming); err != nil {
 		return nil, err

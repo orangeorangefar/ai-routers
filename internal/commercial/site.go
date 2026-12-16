@@ -52,6 +52,7 @@ type Announcement struct {
 	BodyZh    string     `json:"body_zh"`
 	BodyEn    string     `json:"body_en"`
 	Level     string     `json:"level"` // info | warning | critical
+	Pinned    bool       `json:"pinned"`
 	StartsAt  *time.Time `json:"starts_at"`
 	EndsAt    *time.Time `json:"ends_at"`
 	Enabled   bool       `json:"enabled"`
@@ -151,7 +152,13 @@ func normalizeAnnouncement(a *Announcement) error {
 	return nil
 }
 
-const announcementColumns = `id, title_zh, title_en, body_zh, body_en, level, starts_at, ends_at, enabled, created_at, updated_at`
+const announcementColumns = `id, title_zh, title_en, body_zh, body_en, level, pinned, starts_at, ends_at, enabled, created_at, updated_at`
+
+func migrateAnnouncementPinned(ctx context.Context, tx *sql.Tx, d dialect) error {
+	return addColumnIfNotExists(ctx, tx, d, "commercial_announcements", "pinned", map[dialect]string{
+		anyDialect: "BOOLEAN NOT NULL DEFAULT FALSE",
+	})
+}
 
 func (s *Store) queryAnnouncements(ctx context.Context, tail string, args ...any) ([]Announcement, error) {
 	rows, err := s.db.QueryContext(ctx, s.rebind(`SELECT `+announcementColumns+` FROM commercial_announcements `+tail), args...)
@@ -165,7 +172,7 @@ func (s *Store) queryAnnouncements(ctx context.Context, tail string, args ...any
 			a            Announcement
 			starts, ends sql.NullTime
 		)
-		if err := rows.Scan(&a.ID, &a.TitleZh, &a.TitleEn, &a.BodyZh, &a.BodyEn, &a.Level, &starts, &ends,
+		if err := rows.Scan(&a.ID, &a.TitleZh, &a.TitleEn, &a.BodyZh, &a.BodyEn, &a.Level, &a.Pinned, &starts, &ends,
 			&a.Enabled, &a.CreatedAt, &a.UpdatedAt); err != nil {
 			return nil, err
 		}
@@ -186,14 +193,14 @@ func (s *Store) ListAnnouncements(ctx context.Context, limit, offset int) ([]Ann
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM commercial_announcements`).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	items, err := s.queryAnnouncements(ctx, `ORDER BY id DESC LIMIT ? OFFSET ?`, limit, offset)
+	items, err := s.queryAnnouncements(ctx, `ORDER BY pinned DESC, id DESC LIMIT ? OFFSET ?`, limit, offset)
 	return items, total, err
 }
 
 // ListActiveAnnouncements returns the enabled announcements whose window contains now, newest first.
 func (s *Store) ListActiveAnnouncements(ctx context.Context, now time.Time) ([]Announcement, error) {
 	return s.queryAnnouncements(ctx, `WHERE enabled = TRUE AND (starts_at IS NULL OR starts_at <= ?)
-		AND (ends_at IS NULL OR ends_at > ?) ORDER BY id DESC LIMIT ?`, now, now, announcementPublicMax)
+		AND (ends_at IS NULL OR ends_at > ?) ORDER BY pinned DESC, id DESC LIMIT ?`, now, now, announcementPublicMax)
 }
 
 func (s *Store) GetAnnouncement(ctx context.Context, id int64) (*Announcement, error) {
@@ -210,9 +217,9 @@ func (s *Store) GetAnnouncement(ctx context.Context, id int64) (*Announcement, e
 func (s *Store) CreateAnnouncement(ctx context.Context, a Announcement) (*Announcement, error) {
 	now := time.Now().UTC()
 	const insert = `INSERT INTO commercial_announcements
-		(updated_at, created_at, title_zh, title_en, body_zh, body_en, level, starts_at, ends_at, enabled)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-	args := []any{now, now, a.TitleZh, a.TitleEn, a.BodyZh, a.BodyEn, a.Level, a.StartsAt, a.EndsAt, a.Enabled}
+		(updated_at, created_at, title_zh, title_en, body_zh, body_en, level, pinned, starts_at, ends_at, enabled)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	args := []any{now, now, a.TitleZh, a.TitleEn, a.BodyZh, a.BodyEn, a.Level, a.Pinned, a.StartsAt, a.EndsAt, a.Enabled}
 	var id int64
 	if s.dialect == "postgres" {
 		if err := s.db.QueryRowContext(ctx, s.rebind(insert+` RETURNING id`), args...).Scan(&id); err != nil {
@@ -234,8 +241,8 @@ func (s *Store) CreateAnnouncement(ctx context.Context, a Announcement) (*Announ
 func (s *Store) UpdateAnnouncement(ctx context.Context, a Announcement) (*Announcement, error) {
 	// MySQL reports 0 affected rows for an unchanged row, so existence comes from reading it back.
 	if _, err := s.db.ExecContext(ctx, s.rebind(`UPDATE commercial_announcements SET updated_at = ?, title_zh = ?,
-		title_en = ?, body_zh = ?, body_en = ?, level = ?, starts_at = ?, ends_at = ?, enabled = ? WHERE id = ?`),
-		time.Now().UTC(), a.TitleZh, a.TitleEn, a.BodyZh, a.BodyEn, a.Level, a.StartsAt, a.EndsAt, a.Enabled, a.ID); err != nil {
+		title_en = ?, body_zh = ?, body_en = ?, level = ?, pinned = ?, starts_at = ?, ends_at = ?, enabled = ? WHERE id = ?`),
+		time.Now().UTC(), a.TitleZh, a.TitleEn, a.BodyZh, a.BodyEn, a.Level, a.Pinned, a.StartsAt, a.EndsAt, a.Enabled, a.ID); err != nil {
 		return nil, err
 	}
 	return s.GetAnnouncement(ctx, a.ID)

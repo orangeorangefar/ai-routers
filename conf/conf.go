@@ -344,7 +344,7 @@ func setDefaults(v *viper.Viper) {
 
 	// Database defaults
 	v.SetDefault("db.dialect", "sqlite3")
-	v.SetDefault("db.dsn", "file:axonhub.db?cache=shared&_fk=1&_pragma=journal_mode(WAL)")
+	v.SetDefault("db.dsn", "file:axonhub.db?_fk=1&_pragma=journal_mode(WAL)")
 	v.SetDefault("db.disable_auto_migration", false)
 	v.SetDefault("db.disable_sqlite_auto_wal", false)
 	v.SetDefault("db.debug", false)
@@ -444,6 +444,7 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("commercial.enable_sandbox_payment", cd.EnableSandboxPayment)
 	v.SetDefault("commercial.migration_timeout", cd.MigrationTimeout.String())
 	v.SetDefault("commercial.secret_key", "")
+	v.SetDefault("commercial.require_redis", cd.RequireRedis)
 
 	// Work-stream regions: each stream appends only under its own heading.
 	// billing

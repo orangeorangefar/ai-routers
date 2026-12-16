@@ -56,8 +56,8 @@ This architecture ensures:
 ### Clone the Project
 
 ```bash
-git clone https://github.com/looplj/axonhub.git
-cd axonhub
+git clone https://github.com/orangeorangefar/ai-routers.git
+cd ai-routers
 ```
 
 ### Start Backend
@@ -202,5 +202,5 @@ When introducing a new provider channel, keep backend and frontend changes align
 
 5. **Add internationalization**
    - Add translation keys in both locale files:
-     - [frontend/src/locales/en.json](../../../frontend/src/locales/en.json)
-     - [frontend/src/locales/zh.json](../../../frontend/src/locales/zh.json)
+     - `frontend/src/locales/en/*.json`
+     - `frontend/src/locales/zh-CN/*.json`

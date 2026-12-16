@@ -76,11 +76,10 @@ echo ""
 # 2. 提取所有翻译文件中的 key
 echo "步骤 2: 扫描翻译文件中的所有 key..."
 
-# 使用 jq 提取所有 key（扁平化格式的 key 直接在顶层）
+# 使用 jq 提取所有叶子 key（同时兼容扁平与嵌套 JSON，如 commercial.json）
 extract_json_keys() {
   local file="$1"
-  # 扁平化格式：直接使用 keys[] 提取所有 key
-  jq -r 'keys[]' "$file" 2>/dev/null | sort -u
+  jq -r 'paths(scalars) | map(tostring) | join(".")' "$file" 2>/dev/null | sort -u
 }
 
 # 合并所有英文翻译文件的 key
@@ -144,8 +143,8 @@ if [ "$FIX_MODE" = true ] && [ "$UNUSED_KEYS_COUNT" -gt 0 ]; then
           if [ -f "$json_file" ]; then
             # 使用 temp 文件避免原地修改的问题
             TEMP_JSON=$(mktemp)
-            # 删除 key（扁平化格式直接使用 .["keyname"]）
-            jq "del(.[\"$key\"])" "$json_file" > "$TEMP_JSON"
+            # 先按扁平顶层键删除，否则按点分路径精确删除（避免误删整棵嵌套商业翻译树）
+            jq --arg k "$key" 'if has($k) then del(.[$k]) else delpaths([$k | split(".")]) end' "$json_file" > "$TEMP_JSON"
             mv "$TEMP_JSON" "$json_file"
           fi
         done

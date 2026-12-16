@@ -402,7 +402,7 @@ While {{brand}} employs adaptive latency routing and automatic failover across u
 
 ## 1. 账户与账务信息收集
 
-{{brand}} 仅收集您的注册邮箱、姓名、钱包账本、订单记录及 API Key 标识，用于身份认证、计费结算与风控审计。
+{{brand}} 会收集您的注册邮箱、姓名、钱包账本、订单记录、API Key 标识、访问 IP 与 User-Agent、条款同意记录、两步验证或 OIDC 绑定信息，以及在开启审核或正文存储时产生的相关记录，用于身份认证、计费结算、安全防护与合规审计。
 
 ## 2. 调用日志与元数据
 
@@ -414,7 +414,7 @@ While {{brand}} employs adaptive latency routing and automatic failover across u
 
 ## 4. 数据安全与删除申请
 
-系统对用户密码采用强哈希存储，并对支付密钥实施严格脱敏与隔离保护。如需导出数据或注销账号，请联系 {{email}}。
+系统对用户密码采用强哈希存储，并在配置主密钥时对支付密钥等敏感设置进行加密与脱敏保护。您可以在控制台「账号设置」中自助导出数据或注销账号；如需协助或注销前退款，请联系 {{email}}。
 `},
 	{Slug: LegalPrivacy, Locale: "en", Title: "Privacy Policy", BodyMarkdown: `> **Notice: this is placeholder text. Have a lawyer review and replace it (请由律师审阅后替换).**
 
@@ -422,7 +422,7 @@ Applies to all API, Console, and Billing services operated under {{brand}}.
 
 ## 1. Account & Billing Data
 
-{{brand}} collects your email address, profile name, wallet ledger, order metadata, and API key identifiers strictly to authenticate access, settle usage, and prevent billing fraud.
+{{brand}} collects your email address, profile name, wallet ledger, order metadata, API key identifiers, client IP and user agent, legal acceptance records, two-factor/OIDC bindings, and (when enabled) moderation hits and request/response bodies to authenticate access, settle usage, maintain security, and satisfy audit requirements.
 
 ## 2. API Request Metadata
 
@@ -434,7 +434,7 @@ Checkout transactions are processed through configured third-party gateways (Ali
 
 ## 4. Security & Data Inquiries
 
-All authentication credentials and gateway secrets are encrypted or hashed at rest. To request account deletion or data export, contact {{email}}.
+All passwords are stored as strong hashes, and gateway secrets are masked and encrypted at rest when a secret key is configured. You can export your data or delete your account from the Account settings page; for assistance or pre-deletion refunds, contact {{email}}.
 `},
 	{Slug: LegalRefund, Locale: "zh", Title: "退款政策", BodyMarkdown: `> **提示：本文为占位文本，请由律师审阅后替换。**
 

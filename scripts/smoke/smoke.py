@@ -205,7 +205,7 @@ class Smoke:
   port: {self.args.port}
 db:
   dialect: sqlite3
-  dsn: "file:{db}?cache=shared&_fk=1&_pragma=journal_mode(WAL)"
+  dsn: "file:{db}?_fk=1&_pragma=journal_mode(WAL)"
 log:
   level: info
   encoding: json

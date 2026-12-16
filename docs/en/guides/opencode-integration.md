@@ -294,7 +294,7 @@ You can configure multiple AxonHub instances as different providers:
       "npm": "@ai-sdk/anthropic",
       "name": "AxonHub Production",
       "options": {
-        "baseURL": "https://prod.axonhub.com/anthropic/v1",
+        "baseURL": "https://api.example.com/anthropic/v1",
         "apiKey": "prod-api-key"
       },
       "models": {
@@ -380,4 +380,4 @@ OpenCode can also use AxonHub's OpenAI-compatible endpoint:
 - [Model Management Guide](model-management.md)
 - [Channel Management Guide](channel-management.md)
 - [Anthropic API Reference](../api-reference/anthropic-api.md)
-- README sections on [Usage Guide](../../../README.en-US.md#usage-guide)
+- [Quick Start Guide](../getting-started/quick-start.md)

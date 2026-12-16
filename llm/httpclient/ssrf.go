@@ -1,3 +1,4 @@
+// Modified by AI Routers (2026-12-13) under LGPL-3.0-only: see NOTICE and docs/MODIFIED_UPSTREAM_FILES.md.
 // 职责: 校验出站 HTTP URL，并提供防 SSRF 的客户端，以及管理员配置 URL 用的出站守卫（拦云元数据与链路本地地址）。
 // 关联文件:
 //

@@ -158,7 +158,7 @@ case "${1:-}" in
           rm -f "$E2E_DB" "$E2E_DB-wal" "$E2E_DB-shm"
         fi
         DB_DIALECT="sqlite3"
-        DB_DSN="file:${E2E_DB}?cache=shared&_fk=1"
+        DB_DSN="file:${E2E_DB}?_fk=1"
         ;;
       mysql)
         if [ "$USE_EXISTING_DB" = "true" ]; then

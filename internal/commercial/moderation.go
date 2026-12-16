@@ -342,6 +342,31 @@ func migrateModerationHits(ctx context.Context, tx *sql.Tx, d dialect) error {
 	return err
 }
 
+const defaultModerationHitRetentionDays = 180
+
+func (rs *RuntimeSettings) moderationHitRetentionDays() int {
+	if rs == nil || rs.ModerationHitRetentionDays == nil {
+		return defaultModerationHitRetentionDays
+	}
+	if *rs.ModerationHitRetentionDays <= 0 {
+		return 0
+	}
+	return *rs.ModerationHitRetentionDays
+}
+
+func migrateModerationHitsCreatedIndex(ctx context.Context, tx *sql.Tx, d dialect) error {
+	return createIndexIfNotExists(ctx, tx, d, "idx_commercial_moderation_hits_created", "commercial_moderation_hits", "created_at", false)
+}
+
+// PruneModerationHits deletes moderation hit rows strictly older than cutoff (UTC).
+func (s *Store) PruneModerationHits(ctx context.Context, cutoff time.Time) (int64, error) {
+	res, err := s.db.ExecContext(ctx, s.rebind(`DELETE FROM commercial_moderation_hits WHERE created_at < ?`), cutoff.UTC())
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
 func (s *Store) InsertModerationHit(ctx context.Context, h ModerationHit) error {
 	_, err := s.db.ExecContext(ctx, s.rebind(`INSERT INTO commercial_moderation_hits (created_at, user_id, request_id, rule, action)
 		VALUES (?, ?, ?, ?, ?)`), h.CreatedAt, h.UserID, h.RequestID, h.Rule, h.Action)

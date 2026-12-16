@@ -20,10 +20,10 @@ AI Routers 基于开源项目 AxonHub 二次开发（Go + React 19 + TypeScript�
   - 按天计期的套餐，有日额度和周期额度，可用 `allowed_models` 限定模型（支持 `deepseek-*` 这样的前缀通配），套餐额度不够时扣钱包余额。
 - **国内外支付**：易支付（MD5）、支付宝（RSA2，电脑网站支付和手机网站支付）、微信支付 APIv3（Native 和 H5，验签并有 ±5 分钟防重放）、Stripe Checkout（HMAC-SHA256），以及需要登录、仅供开发联调的沙箱。回调核对签名、商户号或 AppID、币种和应付金额，幂等入账；回调丢失时后台主动查单补入账；支持全额、部分和线下登记的退款。
 - **增长与运营**：
-  - 中英双语门户 `/portal`：实时模型价格、费用计算器、路由模拟和 5 分钟接入示例。
+  - 中英双语门户 `/portal`：实时模型价格、费用计算器和 5 分钟接入示例。
   - 自助注册 `/sign-up`：按 IP 限流，注册模式分开放、仅邀请和关闭；自动创建个人项目和钱包；注册赠金默认关闭。兑换码批量发放，邀请返佣默认只返首单。
   - 仅系统 Owner 可用的商业运营后台 `/commercial`：按 `quota_timezone` 的日期统计毛利（收入为钱包实付的用量加套餐销售，对比已知上游成本，成本未知和估算的扣费单独列出）并可导出 CSV，管理钱包、套餐、订单和兑换码，修改品牌与支付设置。
-  - 只提供 HTTP 接口、控制台和登录注册页面尚未接入的功能：注册邮箱验证码和 Cloudflare Turnstile、TOTP 两步验证、会话吊销、找回密码、按版本保存的法律文档、站内公告与备案信息、关键词审核、个人数据导出与注销、退款、按次价格和每日消费上限。用法见 [运营指南](docs/commercial/COMMERCIAL_GUIDE.md)。
+  - 账户与合规功能已接入控制台和登录注册页面：注册邮箱验证码与 Cloudflare Turnstile（同时保护登录、注册、发码和找回密码）、TOTP 两步验证（含 OIDC 登录二次验证）、会话吊销、找回密码、按版本保存的法律文档（基础 Markdown，不含 GFM 表格插件）、站内公告（支持置顶）与备案信息、关键词审核、个人数据导出与注销、退款、按次价格和每日消费上限；退款目前仅支持管理员发起，不含用户自助申请，邮件与人机验证等外部凭证需自行配置。用法见 [运营指南](docs/commercial/COMMERCIAL_GUIDE.md)。
 
 ---
 
@@ -47,7 +47,7 @@ GOTOOLCHAIN=auto go build -ldflags "-s -w" -tags=nomsgpack -o ai-routers ./cmd/a
 ./ai-routers
 ```
 
-首次启动要先创建 Owner，这一步需要初始化令牌：在启动日志里找 WARN 级别、带 `init_token` 字段的一行，或启动前设置 `AXONHUB_SERVER_INIT_TOKEN`。初始化页 **http://localhost:8090/initialization** 有令牌输入框时直接填写；没有时提交会返回 403，改按 [部署指南第 3 节](docs/commercial/DEPLOYMENT.md#3-首次启动与-https) 用 curl 初始化。之后访问 **http://localhost:8090/portal**（门户）或 **http://localhost:8090/sign-in**（控制台）。
+首次启动要先创建 Owner，这一步需要初始化令牌：在启动日志里找 WARN 级别、带 `init_token` 字段的一行，或启动前设置 `AXONHUB_SERVER_INIT_TOKEN`。打开 **http://localhost:8090/initialization** 填写令牌与管理员信息即可（也可按 [部署指南第 3 节](docs/commercial/DEPLOYMENT.md#3-首次启动与-https) 用 curl 初始化）。之后访问 **http://localhost:8090/portal**（门户）或 **http://localhost:8090/sign-in**（控制台）。
 
 ### 2. 生产部署（PostgreSQL + Redis + Nginx + HTTPS）
 
@@ -69,7 +69,7 @@ docker compose -f docker-compose.prod.yml up -d
 
 ```bash
 GOTOOLCHAIN=auto go test -v -race ./internal/commercial/... ./internal/server/static/... ./conf/...
-cd frontend && node --test src/config/nav-items.test.mjs && pnpm exec tsc --noEmit -p tsconfig.app.json && pnpm exec tsc --noEmit -p tsconfig.node.json && pnpm lint && pnpm vite build
+cd frontend && pnpm test:unit && pnpm test && pnpm exec tsc --noEmit -p tsconfig.app.json && pnpm exec tsc --noEmit -p tsconfig.node.json && pnpm lint && pnpm vite build
 ```
 
 ---

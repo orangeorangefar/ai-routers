@@ -1,8 +1,8 @@
 # 商业化自主品牌 AI 聚合 API 平台 — 部署与运营指南 / Operations Guide
 
-本平台基于 AxonHub（`looplj/axonhub`，Apache-2.0）二次开发，保留其多渠道路由、负载均衡与熔断、协议互转、Prompt 防护和请求追踪，并新增独立的商业层：按价格预扣的计费、国内与国际支付、按天计期的套餐、兑换码、邀请返佣、账户安全和中英双语对外门户。部署见 [DEPLOYMENT.md](DEPLOYMENT.md)，从旧版本升级先读 [UPGRADE_NOTES.md](UPGRADE_NOTES.md)。
+本平台基于 AxonHub（`looplj/axonhub`，Apache-2.0；其中 `llm/` 模块为 LGPL-3.0-only）二次开发，保留其多渠道路由、负载均衡与熔断、协议互转、Prompt 防护和请求追踪，并新增独立的商业层：按价格预扣的计费、国内与国际支付、按天计期的套餐、兑换码、邀请返佣、账户安全和中英双语对外门户。部署见 [DEPLOYMENT.md](DEPLOYMENT.md)，从旧版本升级先读 [UPGRADE_NOTES.md](UPGRADE_NOTES.md)。
 
-This platform is built on AxonHub (`looplj/axonhub`, Apache-2.0). It keeps AxonHub's multi-channel routing, load balancing and circuit breaking, protocol conversion, prompt protection and request tracing, and adds a separate commercial layer: price-based reservations and billing, Chinese and international payments, day-based plans, redeem codes, invite rebates, account security and a bilingual public portal. Deployment is covered in [DEPLOYMENT.md](DEPLOYMENT.md); read [UPGRADE_NOTES.md](UPGRADE_NOTES.md) before upgrading from an earlier version.
+This platform is built on AxonHub (`looplj/axonhub`, Apache-2.0; the `llm/` module is LGPL-3.0-only). It keeps AxonHub's multi-channel routing, load balancing and circuit breaking, protocol conversion, prompt protection and request tracing, and adds a separate commercial layer: price-based reservations and billing, Chinese and international payments, day-based plans, redeem codes, invite rebates, account security and a bilingual public portal. Deployment is covered in [DEPLOYMENT.md](DEPLOYMENT.md); read [UPGRADE_NOTES.md](UPGRADE_NOTES.md) before upgrading from an earlier version.
 
 本文提到的 Owner 接口都在 `/admin/commercial/manage` 下，需要系统 Owner 登录后的令牌（`Authorization: Bearer <token>`）。商业运营后台还没有页面的功能，可以直接调用这些接口。
 
@@ -30,7 +30,7 @@ The Owner endpoints named here live under `/admin/commercial/manage` and need a 
 5. **账户与合规**
    - TOTP 两步验证、会话吊销、找回密码、个人数据导出与注销。
    - Owner 通过接口编辑、按版本保存的服务条款、隐私政策、退款政策和可接受使用政策（中英文），站内公告，ICP 与公安备案信息，关键词审核。
-   - 以上账户与合规功能，以及退款、按次价格、每日消费上限和 SMTP 设置，都可以在控制台操作（用户在「账户与安全」页，Owner 在运营后台），也可以直接调用 HTTP 接口。登录页支持两步验证，注册页支持邮箱验证码，注册和「忘记密码」页支持 Turnstile；登录接口目前不校验 Turnstile。用法见第五至八节。
+   - 以上账户与合规功能，以及退款、按次价格、每日消费上限和 SMTP 设置，都可以在控制台操作（用户在「账户与安全」页，Owner 在运营后台），也可以直接调用 HTTP 接口。登录页和 OIDC 回调支持两步验证，注册页支持邮箱验证码，登录、注册、发送验证码和「忘记密码」页均支持 Turnstile。用法见第五至八节。
 
 English:
 
@@ -52,31 +52,33 @@ English:
 5. **Accounts and compliance**
    - TOTP two-factor authentication, session revocation, password reset, personal data export and account deletion.
    - Terms of service, privacy policy, refund policy and acceptable use policy in Chinese and English, edited by the Owner through the API and kept by version; site announcements; ICP and public security filing details; keyword moderation.
-   - These account and compliance features, and refunds, per-call prices, daily spend caps and SMTP settings, can be managed in the console (users on the Account & security page, the Owner in the operations console) or through the HTTP endpoints. The sign-in page supports two-factor codes, the sign-up page email codes, and the sign-up and "forgot password" pages Turnstile; the sign-in endpoint does not check Turnstile yet. See sections 5 to 8.
+   - These account and compliance features, and refunds, per-call prices, daily spend caps and SMTP settings, can be managed in the console (users on the Account & security page, the Owner in the operations console) or through the HTTP endpoints. The sign-in page and OIDC callback support two-factor codes, the sign-up page supports email codes, and sign-in, sign-up, email-code requests and "forgot password" all support Turnstile. See sections 5 to 8.
 
 ---
 
 ## 二、本地开发与快速启动 / Local Development
 
 ```bash
-# 1. 构建前端并复制到 Go 嵌入目录 / build the frontend into the embedded static directory
+# 1. 安装前端依赖、构建前端并复制到 Go 嵌入目录 / install deps and build the frontend into the embedded static directory
+(cd frontend && pnpm install --frozen-lockfile)
 make build-frontend
 
-# 2. 构建后端（Go 1.27 工具链）/ build the backend (Go 1.27 toolchain)
+# 2. 构建后端（Go 1.27 工具链；产物与当前 OS/arch 一致）/ build the backend (Go 1.27 toolchain; matches host OS/arch)
 GOTOOLCHAIN=auto go build -ldflags "-s -w" -tags=nomsgpack -o ai-routers ./cmd/axonhub
 
-# 3. 启动（默认 SQLite + 内存缓存，端口 8090）/ start (SQLite and in-memory cache by default, port 8090)
+# 3. 启动（默认 SQLite + 内存缓存，端口 8090；本地联调沙箱支付可加 AXONHUB_COMMERCIAL_ENABLE_SANDBOX_PAYMENT=true）
+#    start (SQLite and in-memory cache by default, port 8090; add AXONHUB_COMMERCIAL_ENABLE_SANDBOX_PAYMENT=true for local sandbox payments)
 ./ai-routers
 ```
 
-- 首次打开 `http://localhost:8090/initialization` 创建 Owner 时需要初始化令牌：在启动日志里找 WARN 级别、带 `init_token` 字段的一行，或启动前设置 `AXONHUB_SERVER_INIT_TOKEN`。初始化页没有令牌输入框时，按 [DEPLOYMENT.md 第 3 节](DEPLOYMENT.md#3-首次启动与-https) 用 curl 调用接口。
+- 首次打开 `http://localhost:8090/initialization` 创建 Owner 时需要初始化令牌：在启动日志里找 WARN 级别、带 `init_token` 字段的一行，或启动前设置 `AXONHUB_SERVER_INIT_TOKEN`，在页面「初始化令牌」一栏填写即可（也可按 [DEPLOYMENT.md 第 3 节](DEPLOYMENT.md#3-首次启动与-https) 用 curl 调用接口）。
 - 本地不配 Redis 时，预扣和限流计数放在进程内存里，只适合单进程。
 - 页面：门户 `/portal`，注册 `/sign-up`，钱包与计费 `/billing`，商业运营后台 `/commercial`（系统 Owner）。
 - 沙箱支付要同时打开服务器配置 `commercial.enable_sandbox_payment` 和后台开关（第四节），只用于本地联调。
 
 English:
 
-- The first visit to `http://localhost:8090/initialization` creates the owner and needs the initialization token: find the WARN line with an `init_token` field in the startup log, or set `AXONHUB_SERVER_INIT_TOKEN` before starting. If the page has no token field, call the endpoint with curl as in [section 3 of DEPLOYMENT.md](DEPLOYMENT.md#3-first-start-and-https).
+- The first visit to `http://localhost:8090/initialization` creates the owner and needs the initialization token: find the WARN line with an `init_token` field in the startup log, or set `AXONHUB_SERVER_INIT_TOKEN` before starting, and enter it in the page's initialization-token field (or call the endpoint with curl as in [section 3 of DEPLOYMENT.md](DEPLOYMENT.md#3-first-start-and-https)).
 - Without Redis, reservations and rate-limit counters live in process memory, which only suits a single process.
 - Pages: portal `/portal`, sign-up `/sign-up`, wallet and billing `/billing`, Commercial Admin console `/commercial` (System Owner).
 - The sandbox payment needs both the server config `commercial.enable_sandbox_payment` and the console switch (section 四); use it for local testing only.
@@ -97,7 +99,7 @@ Register these callback URLs with each provider (replace `https://api.example.co
 - 易支付 / EasyPay: `https://api.example.com/commercial/payments/webhook/easypay`
 - 支付宝 / Alipay: `https://api.example.com/commercial/payments/webhook/alipay`
 - 微信支付 / WeChat Pay: `https://api.example.com/commercial/payments/webhook/wechat`
-- Stripe: `https://api.example.com/commercial/payments/webhook/stripe`，订阅 6 个事件 / subscribed to 6 events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `charge.refunded`, `charge.dispute.created`
+- Stripe: `https://api.example.com/commercial/payments/webhook/stripe`，订阅 8 个事件 / subscribed to 8 events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `charge.refunded`, `charge.dispute.created`, `charge.dispute.updated`, `charge.dispute.closed`
 
 ### 运营安全检查清单 / Operations checklist
 
@@ -145,8 +147,8 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 
 ### 两步验证（TOTP）
 - 登录用户可调用 `/admin/commercial/mfa` 下的接口开通 TOTP 两步验证（Google Authenticator、1Password 等均可）：开通时需输入当前密码，扫码后提交一次验证码才生效，并一次性返回 10 个恢复码。仅限 SSO 登录的账号不能开通。
-- 开通后，密码登录 `POST /admin/auth/signin` 还需提交 `totp_code` 或 `recovery_code`。验证码错误与密码错误一样计入登录失败次数。OIDC 登录和 API Key 不受影响。
-- 控制台登录页目前不能填写两步验证码：开通两步验证的账号在网页登录时会一直收到 401 `mfa_required`，只能通过上面的接口登录。登录页支持之前，不要为需要使用控制台的账号开通，尤其是唯一的 Owner。
+- 开通后，密码登录 `POST /admin/auth/signin` 还需提交 `totp_code` 或 `recovery_code`；OIDC 登录在未启用 `trust_idp_mfa`（默认关闭）时也会在 `/oauth/oidc/exchange` 返回 401 `mfa_required` 及 `mfa_token` 并要求二次验证。验证码错误与密码错误一样计入登录失败次数。API Key 不受影响。
+- 控制台登录页和 OIDC 回调页均已支持输入两步验证码或恢复码；开通与管理请在「账户与安全」页完成。
 - 用户丢失验证器和恢复码时，由系统 Owner 调用 `DELETE /admin/commercial/manage/mfa/:userId` 为其重置，操作写入审计日志。
 - 唯一的 Owner 自己丢失验证器时：临时设置 `commercial.enabled: false` 并重启（此时登录不校验两步验证），用密码登录后调用上面的重置接口，再改回 `true` 重启。也可以直接删除 `commercial_user_mfa` 表中该用户的行。
 - 关闭商业模块时，登录不校验两步验证，两步验证接口返回 404。
@@ -161,8 +163,8 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 
 ### Two-factor authentication (TOTP)
 - Signed-in users enroll in TOTP two-factor authentication through the endpoints under `/admin/commercial/mfa` (Google Authenticator, 1Password and similar apps work). Setup asks for the current password, MFA turns on only after one code from the app checks out, and the response returns 10 recovery codes once. Accounts that sign in with SSO only cannot enroll.
-- With MFA on, password sign-in at `POST /admin/auth/signin` also needs `totp_code` or `recovery_code`. A wrong code counts as a failed sign-in, the same as a wrong password. OIDC sign-in and API keys are not affected.
-- The console sign-in page cannot take a two-factor code yet: accounts with MFA on get 401 `mfa_required` there and can sign in through the endpoint above only. Until the page supports it, do not turn MFA on for accounts that use the console, least of all the only Owner.
+- With MFA on, password sign-in at `POST /admin/auth/signin` also needs `totp_code` or `recovery_code`; unless `trust_idp_mfa` is enabled (off by default), OIDC sign-in also answers 401 `mfa_required` with an `mfa_token` at `/oauth/oidc/exchange` and requires a second factor. A wrong code counts as a failed sign-in, the same as a wrong password. API keys are not affected.
+- Both the console sign-in page and the OIDC callback page support entering a two-factor code or recovery code; enrollment and management live on the Account & security page.
 - When a user loses both the authenticator and the recovery codes, the System Owner resets their MFA with `DELETE /admin/commercial/manage/mfa/:userId`; the reset is audited.
 - If the only Owner loses their authenticator: set `commercial.enabled: false` and restart (sign-in then skips the second factor), sign in with the password, call the reset endpoint above, and set it back to `true`. Deleting the user's row from the `commercial_user_mfa` table also works.
 - With the commercial module off, sign-in does not check the second factor and the MFA endpoints answer 404.
@@ -295,7 +297,7 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 - 注册模式 `registration_mode`：`open`（默认）、`invite_only`（必须填有效的邀请码）或 `closed`。`allow_self_registration: false` 或关闭商业模块时，无论模式如何都视为关闭。
 - 注册赠金 `welcome_credit_micro_usd` 默认 0；每个 IP（IPv6 按 /64 计）每小时最多注册 `register_rate_limit_per_hour`（默认 5）次。
 - 已被占用的邮箱注册时，与其他失败一样返回 400 `registration_failed`，不透露账号是否存在。密码 7 个字符到 72 字节。
-- 项目邀请（上游的 `/auth/invitations/<令牌>/register`）：有系统级 `write_users` 的用户随时可以发出邀请；项目管理员只能在注册没有关闭时发出。
+- 项目邀请（上游的 `/auth/invitations/<令牌>/register`）：有系统级 `write_users` 的用户随时可以发出邀请；项目管理员只能在注册模式为 `open` 时发出（`invite_only` 下仅系统管理员可创建邀请）。
 
 ### 邮箱验证码与找回密码
 - 发信要先配置 SMTP：`smtp_host`、`smtp_port`、`smtp_username`、`smtp_password`、`smtp_from`、`smtp_tls_mode`（`starttls`、`tls` 或 `none`），只支持 AUTH PLAIN；用 `POST /admin/commercial/manage/smtp/test` 测试。
@@ -305,8 +307,8 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 - 验证码 10 分钟有效，最多试 5 次；同一邮箱 60 秒 1 次、每小时 5 次，同一 IP 每小时 20 次。接口对存在和不存在的邮箱回答相同；已注册的邮箱申请注册验证码时会收到「你已有账号」提醒。
 
 ### 人机验证
-- 同时填写 `turnstile_site_key` 和 `turnstile_secret_key` 后，注册、发送验证码和找回密码都要通过 Cloudflare Turnstile。校验服务不可达或密钥无效时拒绝请求（503 `captcha_unavailable`）并告警。
-- 注册页目前不显示 Turnstile 组件，也不提交 `turnstileToken`：两个密钥都填写后，网页注册会返回 400 `captcha_failed`。
+- 同时填写 `turnstile_site_key` 和 `turnstile_secret_key` 后，登录、注册、发送验证码和找回密码都要通过 Cloudflare Turnstile。校验服务不可达或密钥无效时拒绝请求（503 `captcha_unavailable`）并告警。
+- 控制台的登录、注册和「忘记密码」页均已接入 Turnstile 组件，会自动提交 `turnstile_token`。
 
 ### 会话
 - 改密码、找回密码、用户自己「退出所有设备」（`POST /admin/commercial/sessions/logout-all`）、Owner 强制下线（`POST /admin/commercial/manage/users/<用户 ID>/sessions/revoke`，全站用 `POST /admin/commercial/manage/sessions/revoke-all`）都会吊销会话。本进程立即生效，其他副本最多晚 30 秒。
@@ -319,13 +321,13 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 ### 法律文档
 - 服务条款 `terms`、隐私政策 `privacy`、退款政策 `refund`、可接受使用政策 `acceptable_use` 各有中英文。Owner 用 `PUT /admin/commercial/manage/legal-docs/<slug>/<zh|en>`（`{"title":"...","body_markdown":"..."}`）编辑，每次保存生成新版本，旧版本保留。公开读取：`GET /commercial/public/legal/<slug>?locale=zh|en`。
 - 初始内容是占位文本（带「请由律师审阅后替换」提示），上线前必须替换。正文中的 `{{brand}}` 和 `{{email}}` 会换成品牌名和客服联系方式。
-- 前端的 `/terms` 和 `/privacy` 页面目前显示前端内置的文本，不读取这里保存的文档。上线前两处都要换成正式文本，前端文本需要修改源码后重新构建。
+- 前端的 `/terms` 和 `/privacy` 页面会直接读取此处保存的当前版本（渲染基础 Markdown，不含 GFM 表格插件）；上线前在运营后台替换占位文本即可。
 - 注册时记录用户同意的服务条款和隐私政策版本；用户注册期间文档改了版本时返回 409 `legal_outdated`，需要重新确认。
 
 ### 公告与站点信息
 - Owner 在 `/admin/commercial/manage/announcements` 增删改公告：中英文标题和正文、`level`（`info`、`warning` 或 `critical`）、起止时间和启用开关。生效的公告由 `GET /commercial/public/site` 返回，最多 20 条，缓存 10 秒。
 - 客服与备案信息：`support_email`（默认空，为空时不对外返回）、`support_url`、`icp_number`、`police_record_number`、`police_record_url`，同样由 `GET /commercial/public/site` 返回。
-- 前端页面目前不展示公告和这些字段。面向中国大陆的站点须展示 ICP 备案号和公安备案信息，前端接入之前要另外在页面上加上。
+- 前端页面已接入公告横幅（置顶公告优先）以及页脚中的客服与备案信息展示。
 
 ### 关键词审核
 - 设置 `moderation_enabled`、`moderation_keywords`（每行一条：普通行按不区分大小写的子串匹配，`re:` 开头的行是 Go 正则）和 `moderation_action`（`block` 或 `log`，默认 `block`）。
@@ -342,7 +344,7 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 - `registration_mode` is `open` (the default), `invite_only` (a valid invite code is required) or `closed`. With `allow_self_registration: false` or the commercial module off, sign-up is closed whatever the mode says.
 - The sign-up credit `welcome_credit_micro_usd` defaults to 0; each IP (IPv6 per /64) may sign up `register_rate_limit_per_hour` (default 5) times per hour.
 - Signing up with an email already in use answers 400 `registration_failed`, like any other failure, so it does not reveal that the account exists. Passwords are 7 characters to 72 bytes.
-- Project invitations (upstream's `/auth/invitations/<token>/register`): holders of the system-level `write_users` scope can invite at any time; project administrators only while sign-up is not closed.
+- Project invitations (upstream's `/auth/invitations/<token>/register`): holders of the system-level `write_users` scope can invite at any time; project administrators only while `registration_mode` is `open` (under `invite_only`, only system administrators may create invitations).
 
 ### Email codes and password reset
 - Email needs SMTP: `smtp_host`, `smtp_port`, `smtp_username`, `smtp_password`, `smtp_from` and `smtp_tls_mode` (`starttls`, `tls` or `none`); only AUTH PLAIN is supported. Test it with `POST /admin/commercial/manage/smtp/test`.
@@ -352,8 +354,8 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 - Codes are valid for 10 minutes and allow 5 attempts; an address can request one every 60 seconds and 5 per hour, an IP 20 per hour. The endpoint answers the same for known and unknown addresses; a registered address that asks for a sign-up code gets an "you already have an account" email instead.
 
 ### Bot protection
-- With both `turnstile_site_key` and `turnstile_secret_key` set, sign-up, email-code requests and password reset require Cloudflare Turnstile. When its verification API is unreachable or the secret is invalid, requests are refused (503 `captcha_unavailable`) and an alert goes out.
-- The sign-up page does not show the Turnstile widget or send `turnstileToken` yet: with both keys set, web sign-up answers 400 `captcha_failed`.
+- With both `turnstile_site_key` and `turnstile_secret_key` set, sign-in, sign-up, email-code requests and password reset all require Cloudflare Turnstile. When its verification API is unreachable or the secret is invalid, requests are refused (503 `captcha_unavailable`) and an alert goes out.
+- The console's sign-in, sign-up and "forgot password" pages render the Turnstile widget and submit `turnstile_token` automatically.
 
 ### Sessions
 - Password changes, password resets, a user's own "sign out everywhere" (`POST /admin/commercial/sessions/logout-all`) and Owner sign-outs (`POST /admin/commercial/manage/users/<user id>/sessions/revoke`, or `POST /admin/commercial/manage/sessions/revoke-all` for everyone) revoke sessions. This takes effect at once in the same process and within 30 seconds on other replicas.
@@ -366,13 +368,13 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 ### Legal documents
 - Terms of service `terms`, privacy policy `privacy`, refund policy `refund` and acceptable use policy `acceptable_use` each exist in Chinese and English. The Owner edits them with `PUT /admin/commercial/manage/legal-docs/<slug>/<zh|en>` (`{"title":"...","body_markdown":"..."}`); every save creates a new version and older ones are kept. Public reads: `GET /commercial/public/legal/<slug>?locale=zh|en`.
 - The initial text is a placeholder (with a note to have a lawyer replace it) and must be replaced before going live. `{{brand}}` and `{{email}}` in the text are replaced with the brand name and the support contact.
-- The frontend's `/terms` and `/privacy` pages show text built into the frontend and do not read the documents stored here yet. Replace both before going live; the frontend text needs a source change and a rebuild.
+- The frontend's `/terms` and `/privacy` pages load the active versions stored here (basic Markdown rendering without GFM table plugins); replace the placeholder text in the admin console before going live.
 - Sign-up records the versions of the terms and privacy policy the user accepted; if a document changes while someone signs up, the answer is 409 `legal_outdated` and they confirm again.
 
 ### Announcements and site details
 - The Owner manages announcements at `/admin/commercial/manage/announcements`: titles and bodies in Chinese and English, `level` (`info`, `warning` or `critical`), start and end times and an enabled switch. Active announcements are returned by `GET /commercial/public/site`, at most 20, cached for 10 seconds.
 - Support and filing details: `support_email` (empty by default, and left out of public responses while empty), `support_url`, `icp_number`, `police_record_number` and `police_record_url`, also returned by `GET /commercial/public/site`.
-- The frontend does not show announcements or these fields yet. Sites serving mainland China must show their ICP number and public security filing, so add them to the pages until the frontend does.
+- The frontend displays active announcements (pinned first) in the announcement bar and shows support and filing details in the footer.
 
 ### Keyword moderation
 - Settings: `moderation_enabled`, `moderation_keywords` (one rule per line: plain lines match as case-insensitive substrings, lines starting with `re:` are Go regular expressions) and `moderation_action` (`block` or `log`, default `block`).
@@ -394,11 +396,11 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 - 每个测试新建一个以 `ct_` 开头的库，测试结束时删除，因此账号需要建库和删库权限。库名是固定的，开库前会先删除中断运行留下的同名库，所以一台数据库服务器同一时间只能跑一个测试进程。不要把测试指向存有真实数据的实例。
 - 依赖 SQLite 的测试在其他数据库上会跳过，原因写在 `-v` 输出里。
 - MySQL 的 `binlog_format` 不能是 `STATEMENT`（8.0 默认为 `ROW`）：订单入账和退款在 READ COMMITTED 隔离级别下执行，InnoDB 在 STATEMENT 格式下会拒绝这类写入。生产环境同样如此。
-- CI 的「Commercial tests (PostgreSQL, MySQL)」任务在 `postgres:16` 和 `mysql:8.0` 上各跑一遍。MySQL 这一步暂不阻塞合并。
+- CI 的「Commercial tests (PostgreSQL, MySQL)」任务在 `postgres:16` 和 `mysql:8.0` 上各跑一遍，两个数据库均阻塞合并。
 
 ### Running on PostgreSQL and MySQL
 - `go test ./internal/commercial/...` uses in-memory SQLite by default. Set `AXONHUB_COMMERCIAL_TEST_PG_DSN` (for example `postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable`) or `AXONHUB_COMMERCIAL_TEST_MYSQL_DSN` (for example `root:root@tcp(127.0.0.1:3306)/?parseTime=true&charset=utf8mb4`) to run the same tests on that database. Set only one of them; with both set, PostgreSQL is used.
 - Each test creates its own database, named `ct_…`, and drops it when it ends, so the account must be able to create and drop databases. The names are fixed, and a database left behind by an interrupted run is dropped first, so run only one test process against a database server at a time. Never point the tests at a server that holds real data.
 - Tests that depend on SQLite are skipped on the other databases, with the reason in the `-v` output.
 - MySQL's `binlog_format` must not be `STATEMENT` (8.0 defaults to `ROW`): order settlement and refunds run at READ COMMITTED, and InnoDB refuses their writes with a STATEMENT-format binlog. The same holds in production.
-- The CI job "Commercial tests (PostgreSQL, MySQL)" runs them on `postgres:16` and `mysql:8.0`. The MySQL step does not block merges yet.
+- The CI job "Commercial tests (PostgreSQL, MySQL)" runs them on `postgres:16` and `mysql:8.0`; both databases block merges.

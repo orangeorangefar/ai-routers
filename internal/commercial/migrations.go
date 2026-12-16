@@ -73,6 +73,8 @@ var migrations = []migration{
 	{ID: "20261213_accounts_0004_legal_docs", Up: migrateLegalDocs},
 	{ID: "20261213_accounts_0005_legal_acceptances", Up: migrateLegalAcceptances},
 	{ID: "20261213_accounts_0006_moderation_hits", Up: migrateModerationHits},
+	{ID: "20261216_accounts_0001_announcement_pinned", Up: migrateAnnouncementPinned},
+	{ID: "20261216_accounts_0002_moderation_hits_created_idx", Up: migrateModerationHitsCreatedIndex},
 }
 
 const (

@@ -20,10 +20,10 @@ AI Routers is built on the open-source AxonHub project (Go + React 19 + TypeScri
   - Day-based plans with daily and period quotas, an optional `allowed_models` list (prefix globs such as `deepseek-*` work), and the wallet paying whatever the plan quota does not cover.
 - **Chinese and international payments**: EasyPay (MD5), Alipay (RSA2, desktop and mobile website payment), WeChat Pay APIv3 (Native and H5, signature verification with a ±5-minute replay window), Stripe Checkout (HMAC-SHA256), and an authenticated sandbox for development only. Callbacks are checked for signature, merchant or app ID, currency and the exact amount due, and credited idempotently; when a callback is lost, the gateway queries the provider and credits the order; full, partial and offline-recorded refunds are supported.
 - **Growth and operations**:
-  - Bilingual portal `/portal` with live model prices, a cost calculator, a routing simulator and five-minute quickstarts.
+  - Bilingual portal `/portal` with live model prices, a cost calculator and five-minute quickstarts.
   - Self sign-up `/sign-up` with per-IP rate limits and open, invite-only or closed registration; it creates a personal project and wallet, and the sign-up credit is off by default. Redeem codes come in batches, and invite rebates cover the first paid order by default.
   - Commercial Admin console `/commercial`, for the System Owner only: gross profit by `quota_timezone` day (revenue from wallet-paid usage and plan sales against known upstream cost, with unknown-cost and estimated charges listed apart) with CSV export, plus wallets, plans, orders, redeem codes, and brand and payment settings.
-  - Available through HTTP endpoints only, with no console pages and no support in the sign-in and sign-up pages yet: sign-up email codes and Cloudflare Turnstile, TOTP two-factor authentication, session revocation, password reset, versioned legal documents, site announcements and filing details, keyword moderation, personal data export and account deletion, refunds, per-call prices and daily spend caps. See the [operations guide](docs/commercial/COMMERCIAL_GUIDE.md).
+  - Account and compliance features wired into the console and auth pages: sign-up email codes and Cloudflare Turnstile (protecting sign-in, sign-up, email codes and password reset), TOTP two-factor authentication (including after OIDC sign-in), session revocation, password reset, versioned legal documents (basic Markdown without GFM table plugins), site announcements (with pinning) and filing details, keyword moderation, personal data export and account deletion, refunds, per-call prices and daily spend caps. Refunds are admin-initiated (no self-service refund flow), and external credentials (SMTP, Turnstile, payment gateways) are configured by the operator. See the [operations guide](docs/commercial/COMMERCIAL_GUIDE.md).
 
 ---
 
@@ -47,7 +47,7 @@ GOTOOLCHAIN=auto go build -ldflags "-s -w" -tags=nomsgpack -o ai-routers ./cmd/a
 ./ai-routers
 ```
 
-On first start, create the owner. This needs the initialization token: find the WARN line with an `init_token` field in the startup log, or set `AXONHUB_SERVER_INIT_TOKEN` before starting. If the page at **http://localhost:8090/initialization** has a token field, enter it there; if it has none, submitting answers 403, so initialize with curl as in [section 3 of the deployment guide](docs/commercial/DEPLOYMENT.md#3-first-start-and-https). Then visit **http://localhost:8090/portal** (portal) or **http://localhost:8090/sign-in** (console).
+On first start, create the owner. This needs the initialization token: find the WARN line with an `init_token` field in the startup log, or set `AXONHUB_SERVER_INIT_TOKEN` before starting. Open **http://localhost:8090/initialization** and enter the token together with the owner details (or initialize via curl as in [section 3 of the deployment guide](docs/commercial/DEPLOYMENT.md#3-first-start-and-https)). Then visit **http://localhost:8090/portal** (portal) or **http://localhost:8090/sign-in** (console).
 
 ### 2. Production deployment (PostgreSQL + Redis + Nginx + HTTPS)
 
@@ -69,7 +69,7 @@ The [production deployment guide](docs/commercial/DEPLOYMENT.md) covers HTTPS, t
 
 ```bash
 GOTOOLCHAIN=auto go test -v -race ./internal/commercial/... ./internal/server/static/... ./conf/...
-cd frontend && node --test src/config/nav-items.test.mjs && pnpm exec tsc --noEmit -p tsconfig.app.json && pnpm exec tsc --noEmit -p tsconfig.node.json && pnpm lint && pnpm vite build
+cd frontend && pnpm test:unit && pnpm test && pnpm exec tsc --noEmit -p tsconfig.app.json && pnpm exec tsc --noEmit -p tsconfig.node.json && pnpm lint && pnpm vite build
 ```
 
 ---

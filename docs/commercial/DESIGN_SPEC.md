@@ -2,7 +2,7 @@
 
 ## 1. Overview & Goals
 
-This repository builds a white-label, bilingual (**zh-CN / en**) commercial AI API gateway on top of **`looplj/axonhub`** (Apache-2.0).
+This repository builds a white-label, bilingual (**zh-CN / en**) commercial AI API gateway on top of **`looplj/axonhub`** (Apache-2.0; the `llm/` module is LGPL-3.0-only).
 
 Core design objectives:
 1. **Upgrade-safe upstream isolation**: commercial code lives in its own backend package (`internal/commercial/`), frontend feature folder (`frontend/src/features/commercial/`) and i18n namespaces (`frontend/src/locales/{en,zh-CN}/commercial.json`). AxonHub core is touched only at the hook seams listed in section 2; [MODIFIED_UPSTREAM_FILES.md](../MODIFIED_UPSTREAM_FILES.md) lists every changed upstream file.
@@ -63,13 +63,13 @@ internal/commercial/
 3. **Database**: `internal/server/db/ent.go` exports the SQL opener so the commercial store shares the dialect and pool settings.
 4. **Billing hooks**: `internal/server/biz/usage_log.go` and `realtime_billing.go` (`OnUsageLogRecorded`), `internal/server/routes.go` and `codex_routes.go` (`BillingMiddleware` on every metered group), and the new `internal/server/biz/commercial_price.go` (read-only price lookups).
 5. **Authentication and sessions**: `internal/server/api/auth.go` (sign-in limits, second factor), `internal/server/biz/auth.go` and `internal/server/middleware/auth.go` (session auth time for revocation; `biz/auth.go` also accepts a uniquely matching email casing at sign-in and limits the old-password checks of `internal/server/gql/me.resolvers.go` per account), `internal/server/biz/user.go` (password change hook, project member checks), and the new `signin_limiter.go` and `signin_second_factor.go`.
-6. **Permissions**: `internal/scopes/*` and `internal/authz/scope.go`: project roles grant project scopes only, never system scopes. `internal/ent/schema/request_execution.go` and `channel_probe.go` add query privacy policies (request executions follow their request's read rules; channel probes need `read_channels`), and `internal/ent/` holds the code generated from them. `internal/server/biz/api_key.go`, `api_key_profile_template.go` and `quota.go` keep cost quotas from callers who may not see upstream cost, and `prompt_protection_preview.go` needs `read_channels`.
+6. **Permissions**: `internal/scopes/*` and `internal/authz/scope.go`: project roles grant project scopes only, never system scopes. `internal/ent/schema/request_execution.go`, `channel_probe.go` and `provider_quota_status.go` add query privacy policies (request executions follow their request's read rules; channel probes and provider quota statuses need `read_channels`), and `internal/ent/` holds the code generated from them. `internal/server/biz/api_key.go`, `api_key_profile_template.go` and `quota.go` keep cost quotas from callers who may not see upstream cost, and `prompt_protection_preview.go` needs `read_channels`.
 7. **GraphQL**: `internal/server/gql/graphql.go` and `openapi/graphql.go` (introspection switch, complexity limit), `axonhub.resolvers.go`, `dashboard.resolvers.go`, `system.resolvers.go` (scope checks on provider quota and update checks), `plugin_task_graphql.go`, and the new `gql/costmask/costmask.go` (upstream cost hidden from tenants).
 8. **Initialization**: `internal/server/api/system.go` and `internal/server/biz/system.go` (init token, one-time initialization); the desktop app supplies its own token (`cmd/axonhub-desktop/main.go`, `session.go`).
 9. **Outbound guard** in the LGPL-3.0 `llm/` module: `llm/httpclient/client.go`, `ssrf.go` and `llm/transformer/openai/responses/websocket_executor.go`.
-10. **Other**: `internal/objects/response.go` (error `code` field), `internal/server/static/embed.go` (`/commercial` as an API prefix for JSON 404s), `internal/server/biz/version.go` (release repository for update checks).
+10. **Other**: `internal/objects/response.go` (error `code` field), `internal/server/static/embed.go` (`/commercial/auth`, `/commercial/payments`, `/commercial/public` as API prefixes for JSON 404s), `internal/server/biz/version.go` (release repository for update checks).
 
-Commercial tables are not Ent schemas: the commercial migrations create them. The only Ent schema changes are the two query privacy policies under item 6.
+Commercial tables are not Ent schemas: the commercial migrations create them. The only Ent schema changes are the three query privacy policies under item 6.
 
 ---
 
@@ -100,11 +100,11 @@ Commercial tables are not Ent schemas: the commercial migrations create them. Th
   - `portal/` — public landing page, retail model prices and integration docs (`/portal`).
   - `billing/` — wallet, top-up checkout (Alipay / WeChat Pay / EasyPay / Stripe / Sandbox), ledger, subscriptions, redeem codes, invites and rebates (`/billing`).
   - `admin/` — revenue and gross profit dashboard, orders, payment and brand settings, plans, redeem codes, wallets (`/commercial`). Owner endpoints without a console page are documented in [COMMERCIAL_GUIDE.md](COMMERCIAL_GUIDE.md).
-  - `legal/` — public `/terms` and `/privacy` pages with text built into the frontend; they do not read the versioned legal documents from `GET /commercial/public/legal/:slug` yet.
+  - `legal/` — public `/terms` and `/privacy` pages reading versioned legal documents from `GET /commercial/public/legal/:slug` (basic Markdown rendering without GFM table plugins).
 - Auth integration:
   - `/sign-up` supports commercial self sign-up (with an optional `?ref=` invite code) and upstream `?invite=` project invitations.
   - `/sign-in` links to `/sign-up` and `/portal` and has a zh/en language switch.
-  - Not wired in yet: two-factor codes at sign-in, email codes and Turnstile at sign-up, password reset (the upstream "forgot password" page sends no request), and announcements and filing details from `GET /commercial/public/site`.
+  - Wired in: two-factor codes at sign-in and after OIDC exchange, email codes and Turnstile (sign-in, sign-up, email codes and password reset), password reset via `/forgot-password`, and announcements (with pinning) and filing details from `GET /commercial/public/site`.
 
 ---
 

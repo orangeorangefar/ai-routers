@@ -20,6 +20,7 @@ import (
 	"github.com/looplj/axonhub/internal/ent/migrate/datamigrate"
 	"github.com/looplj/axonhub/internal/ent/migrate/schemahook"
 	_ "github.com/looplj/axonhub/internal/ent/runtime"
+	"github.com/looplj/axonhub/internal/log"
 	_ "github.com/looplj/axonhub/internal/pkg/sqlite"
 )
 
@@ -99,6 +100,9 @@ func NewEntClient(cfg Config) *ent.Client {
 func ensureSQLiteDSN(dialectName, dsn string, disableWAL bool) string {
 	switch dialectName {
 	case "sqlite3", "sqlite":
+		if strings.Contains(dsn, "cache=shared") && !strings.Contains(dsn, "mode=memory") {
+			log.Warn(context.Background(), "SQLite file DSN includes cache=shared, which can cause SQLITE_LOCKED deadlocks under concurrent writes (busy_timeout does not retry it); remove cache=shared from db.dsn")
+		}
 		if !disableWAL && !strings.Contains(dsn, "journal_mode") {
 			dsn = appendSQLiteDSNParam(dsn, "_pragma=journal_mode(WAL)")
 		}

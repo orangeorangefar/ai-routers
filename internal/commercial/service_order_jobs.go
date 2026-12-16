@@ -70,6 +70,16 @@ func (s *Service) runOrderJobs(ctx context.Context) {
 	}
 	s.pollOrders(ctx)
 	s.pollRefunds(ctx)
+	if rs, err := s.GetSettings(ctx); err == nil {
+		if days := rs.moderationHitRetentionDays(); days > 0 {
+			cutoff := time.Now().UTC().AddDate(0, 0, -days)
+			if n, err := s.store.PruneModerationHits(ctx, cutoff); err != nil {
+				log.Error(ctx, "commercial moderation hit cleanup failed", log.Cause(err))
+			} else if n > 0 {
+				log.Info(ctx, "commercial moderation hits pruned", log.Int64("count", n), log.Int("retention_days", days))
+			}
+		}
+	}
 }
 
 // pollOrders queries the gateways about unpaid orders whose next poll is due, in case their callback got

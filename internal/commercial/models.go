@@ -159,6 +159,8 @@ type RuntimeSettings struct {
 	ModerationEnabled  bool   `json:"moderation_enabled"`
 	ModerationKeywords string `json:"moderation_keywords"`
 	ModerationAction   string `json:"moderation_action"`
+	// ModerationHitRetentionDays deletes moderation hits older than this many days; nil defaults to 180, 0 keeps forever.
+	ModerationHitRetentionDays *int `json:"moderation_hit_retention_days,omitempty"`
 }
 
 // PublicBrandInfo is returned by GET /commercial/public/brand without authentication.

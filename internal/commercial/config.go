@@ -76,6 +76,9 @@ type Config struct {
 	// with SecretKey, and does nothing without one. false stores them in plaintext and decrypts the
 	// rows already sealed: the way to roll back, or to upgrade replicas one at a time before enabling it.
 	EncryptChannelCredentials bool `conf:"encrypt_channel_credentials" yaml:"encrypt_channel_credentials" json:"encrypt_channel_credentials"`
+	// RequireRedis fails startup instead of falling back to in-memory reservations and rate limiters
+	// when Redis is configured and unreachable. Enable in multi-replica production deployments.
+	RequireRedis bool `conf:"require_redis" yaml:"require_redis" json:"require_redis"`
 
 	// accounts
 }

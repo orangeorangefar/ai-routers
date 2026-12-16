@@ -113,9 +113,16 @@ jobs:
           IMAGE_LOWER=$(printf '%s' "$IMAGE_REPO" | tr '[:upper:]' '[:lower:]')
           case "$MODE" in
             release)
-              printf -v TAGS '%s\n%s' \
-                "${IMAGE_LOWER}:${TAG}-${ARCH}" \
-                "${IMAGE_LOWER}:latest-${ARCH}"
+              case "$TAG" in
+                *-*)
+                  TAGS="${IMAGE_LOWER}:${TAG}-${ARCH}"
+                  ;;
+                *)
+                  printf -v TAGS '%s\n%s' \
+                    "${IMAGE_LOWER}:${TAG}-${ARCH}" \
+                    "${IMAGE_LOWER}:latest-${ARCH}"
+                  ;;
+              esac
               ;;
             unstable)
               printf -v TAGS '%s\n%s' \

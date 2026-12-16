@@ -1,6 +1,6 @@
 # Upstream Sync & Maintenance Runbook (`looplj/axonhub`)
 
-This project is built on **`looplj/axonhub`** (Apache-2.0). Commercial capabilities are kept apart from AxonHub's code as far as possible, so pulling upstream protocol and performance updates conflicts only at a known set of hook seams.
+This project is built on **`looplj/axonhub`** (Apache-2.0; the `llm/` module is LGPL-3.0-only). Commercial capabilities are kept apart from AxonHub's code as far as possible, so pulling upstream protocol and performance updates conflicts only at a known set of hook seams.
 
 ## Branch & Remote Convention
 
@@ -16,7 +16,7 @@ This project is built on **`looplj/axonhub`** (Apache-2.0). Commercial capabilit
 | Commercial frontend | `frontend/src/features/commercial/**`, `frontend/src/config/brand.ts` | None (own feature folder) |
 | Commercial i18n | `frontend/src/locales/en/commercial.json`, `frontend/src/locales/zh-CN/commercial.json` | None (loaded by `import.meta.glob`) |
 | Production deploy stack | `deploy/commercial/**`, `docs/commercial/**` | None |
-| Hook seams in AxonHub code | Grouped by purpose in [DESIGN_SPEC.md section 2](DESIGN_SPEC.md#upstream-touchpoints); every changed file is listed in [MODIFIED_UPSTREAM_FILES.md](../MODIFIED_UPSTREAM_FILES.md) | Expect conflicts there: config, startup wiring, auth and sessions, scopes, the Ent privacy policies of `request_execution.go` and `channel_probe.go`, GraphQL, initialization, the outbound guard in `llm/httpclient`, branding and release files |
+| Hook seams in AxonHub code | Grouped by purpose in [DESIGN_SPEC.md section 2](DESIGN_SPEC.md#upstream-touchpoints); every changed file is listed in [MODIFIED_UPSTREAM_FILES.md](../MODIFIED_UPSTREAM_FILES.md) | Expect conflicts there: config, startup wiring, auth and sessions, scopes, the Ent privacy policies of `request_execution.go`, `channel_probe.go` and `provider_quota_status.go`, GraphQL, initialization, the outbound guard in `llm/httpclient`, branding and release files |
 
 ## Syncing Upstream Releases
 
@@ -34,17 +34,19 @@ git merge upstream/unstable
 make generate
 
 # 5. Verify backend + commercial unit & race tests (llm/ is a separate module)
-GOTOOLCHAIN=auto go test -race ./internal/commercial/... ./internal/server/...
+make test-backend-all
 (cd llm && GOTOOLCHAIN=auto go test ./...)
 
-# 6. Verify frontend i18n + build
-(cd frontend && ./src/locales/check_translation_keys.sh && pnpm vite build)
+# 6. Verify frontend routes, i18n, unit tests, typecheck, lint & build
+(cd frontend && pnpm exec tsr generate && ./src/locales/check_translation_keys.sh && pnpm test:unit && pnpm exec tsc --noEmit -p tsconfig.app.json && pnpm exec tsc --noEmit -p tsconfig.node.json && pnpm lint && pnpm vite build)
 
 # 7. Regenerate the list of modified upstream files and commit it with the merge
 scripts/list-modified-upstream-files.sh --markdown > docs/MODIFIED_UPSTREAM_FILES.md
 ```
 
 The script compares `HEAD` with its merge base on `upstream/main`, or on `upstream/HEAD` when there is no `upstream/main`; pass another ref as an argument (for example `scripts/list-modified-upstream-files.sh --markdown upstream/unstable`). It lists only files that exist upstream and differ here, not files added by this project.
+
+If a sync causes regressions after merging, revert the merge commit on a new branch (`git revert -m 1 <merge-sha>`) rather than force-pushing, and restore the pre-upgrade database backup if new migrations ran (see `DEPLOYMENT.md` section 6).
 
 ## License Compliance
 

@@ -14,7 +14,7 @@
 4. 多副本滚动升级：先设 `commercial.encrypt_channel_credentials: false`，所有副本升级完之前不要在后台保存设置（DEPLOYMENT.md 第 8 节）。
 5. 上线前为所有对外模型定价，并为开放的按次端点配置按次价格，否则请求返回 403 `model_not_priced`（DEPLOYMENT.md 第 11 节）。
 6. 系统货币必须是 USD 或 CNY，否则计费请求全部返回 503。
-7. 两步验证、注册邮箱验证码和 Turnstile 已接入控制台：登录页会要求两步验证的验证码或恢复码，「账户与安全」页可以开通两步验证，注册页会先获取邮箱验证码再提交，注册和「忘记密码」页显示 Turnstile。登录接口目前不校验 Turnstile（[COMMERCIAL_GUIDE.md](COMMERCIAL_GUIDE.md) 第五、八节）。
+7. 两步验证、注册邮箱验证码和 Turnstile 已接入控制台：登录页和 OIDC 回调页会要求两步验证的验证码或恢复码，「账户与安全」页可以开通两步验证，注册页会先获取邮箱验证码再提交，登录、注册和「忘记密码」页均显示 Turnstile（[COMMERCIAL_GUIDE.md](COMMERCIAL_GUIDE.md) 第五、八节）。
 
 ### 2. 默认值变化
 
@@ -34,7 +34,12 @@
 | 示例套餐 | 写入时即启用 | 写入时未启用（只在套餐表为空时写入，已有的套餐不变） |
 | 渠道凭证 | 明文落库 | 配置主密钥后加密落库（`commercial.encrypt_channel_credentials`，默认 true） |
 | 运行时设置里的密钥 | 明文落库 | 配置主密钥后保存时加密（`enc:v1:` 前缀） |
-| 管理员配置的出站地址（渠道 Base URL、拉取模型、额度查询、通知 webhook） | 不限制目标 | 云元数据和链路本地地址一律拒绝；`server.outbound_allow_private_networks`（默认 true）控制内网地址 |
+| 管理员配置的出站地址（渠道 Base URL、拉取模型、额度查询、通知 webhook） | 不限制目标 | 云元数据和链路本地地址一律拒绝；`server.outbound_allow_private_networks`（默认 true，生产示例 false）控制内网地址 |
+| 单次调用费用上限 `max_charge_per_call_micro` | 不限 | `$50`（未设置时；`0` 表示不限），准入超出返回 400 `max_charge_per_call_exceeded`，结算超出触发 `charge_exceeded_cap` 告警 |
+| 审核命中记录保留天数 `moderation_hit_retention_days` | 永久保留 | 180 天（未设置时；`0` 表示永久保留，最大 3650） |
+| Redis 强制要求 `commercial.require_redis` | 未连通时静默回退内存 | 默认 `false`（生产示例 `true`）；为 `true` 且未配置或连不上 Redis 时启动报错退出 |
+| OIDC 信任 IdP MFA `trust_idp_mfa` | OIDC 登录跳过本地 MFA | 默认 `false`；开启了 TOTP 的账号经 OIDC 登录时需在 `/oauth/oidc/exchange` 完成二次验证（401 `mfa_required`） |
+| SQLite 文件 DSN `cache=shared` | 示例配置包含 `cache=shared` | 已从全部文件型 SQLite DSN 移除；已有生产/本地 `config.yml` 若仍含 `cache=shared` 请手动删除以避免并发写入触发 `SQLITE_LOCKED`（`busy_timeout` 不会重试） |
 
 已经保存过的运行时设置保留库里的值：例如以前保存过 $1 的注册赠金、示例客服邮箱，升级后仍然生效，要在后台手动修改。库里没有的新字段取新默认值，所以只返首单和新账号限额在升级后立即生效。
 
@@ -59,8 +64,9 @@
 - `GET /admin/commercial/manage/overview`：收入改为钱包实付的用量加套餐销售，套餐额度支付的用量不再计入；`total_retail_charge_micro` 等旧字段名保留但含义随之改变。套餐销售额减去的退款记在退款当天，单日可能为负；新增 `topup_refunds_micro`、`forfeited_micro`；`paid_orders`、`topup_micro` 包含之后退款的订单。毛利再减去发放的赠送额度，新增 `bonus_micro`。`reports/export` 的 CSV 末尾新增 `topup_refund_usd`、`forfeited_usd`、`bonus_usd` 三列，并多出订单退款（`refund`）、注销放弃余额（`account_closure`）和赠送额度（`welcome_bonus`、`redeem`、`invite_rebate`、`rebate_reversal`、管理员加款 `admin_adjust`）的行。
 - `PUT /admin/commercial/manage/settings`：以 `enc:v1:` 开头的密钥值返回 400；库里的密钥解不开时，设置接口返回 500、计费请求返回 503。`alert_webhook_url` 改为密钥字段：读取时返回 `***`，原样提交即保留原值，保存时加密。
 - `POST /admin/commercial/manage/redeem-codes/batch`：`expires_in_days` 超过 3650 返回 400。
-- `POST /admin/invitations`：没有系统级 `write_users` 时，需要对该项目有 `write_users`，并且注册没有关闭。
+- `POST /admin/invitations`：没有系统级 `write_users` 时，需要对该项目有 `write_users`，并且注册模式必须为 `open`（`invite_only` 下仅系统管理员可创建邀请）。
 - 渠道 OAuth 辅助接口（`/admin/{codex,xai,claudecode,antigravity,copilot}/...`）需要系统级 `write_channels`；Playground 指定 `channel_id` 需要系统级 `read_channels`。
+- 补充变化：登录接口 `POST /admin/auth/signin` 在配置 Turnstile 后强制校验人机验证；`public_web_base_url` 为空时先回退到 `server.public_url`；易支付强制校验 `easypay_alipay`/`easypay_wechat` 子渠道开关且 `easypay_base_url` 必须为 `https://`（回环地址除外）；`overview` 的 `rebates_micro` 改为扣除返佣冲回（`rebate_reversal`）后的净额；公告新增 `pinned` 置顶字段；按次价格新增 `description` 说明字段；新增 `GET /admin/commercial/ledger/export` 流式 CSV 导出与 `reports/export?user_id=` 筛选；`GET /admin/commercial/manage/audit-logs` 支持 `from`/`to` 日期筛选；`GET /admin/commercial/invites` 支持分页并返回 `records_total`。
 
 GraphQL：
 
@@ -87,7 +93,7 @@ GraphQL：
 
 网关启动时自动执行以下迁移，已执行过的会跳过：
 
-`20261212_base_0001_baseline`、`20261212_base_0002_audit_logs`、`20261213_billing_0001_settlement_cost_unknown` 至 `20261213_billing_0012_ledger_currency_usd`、`20261213_payments_0001_payment_events` 至 `20261213_payments_0007_plan_order_subscriptions`、`20261213_security_0001_user_mfa`、`20261213_accounts_0001_email_codes` 至 `20261213_accounts_0006_moderation_hits`。
+`20261212_base_0001_baseline`、`20261212_base_0002_audit_logs`、`20261213_billing_0001_settlement_cost_unknown` 至 `20261213_billing_0012_ledger_currency_usd`、`20261213_payments_0001_payment_events` 至 `20261213_payments_0007_plan_order_subscriptions`、`20261213_security_0001_user_mfa`、`20261213_accounts_0001_email_codes` 至 `20261213_accounts_0006_moderation_hits`、`20261216_billing_0001_call_price_description`、`20261216_billing_0002_reconcile_failures`、`20261216_accounts_0001_announcement_pinned`、`20261216_accounts_0002_moderation_hits_created_idx`。
 
 迁移只会前进。回滚到旧版本时，同时恢复升级前的数据库转储（升级之后写入的数据会丢失）；回滚前先按 DEPLOYMENT.md 第 8 节把渠道凭证解回明文。
 
@@ -103,7 +109,7 @@ These notes list the default changes, breaking changes and deployment changes of
 4. Rolling upgrades of several replicas: set `commercial.encrypt_channel_credentials: false` first, and do not save settings in the console until every replica is upgraded (section 8 of DEPLOYMENT.md).
 5. Before going live, price every public model and give the per-call endpoints you offer per-call prices, or requests get 403 `model_not_priced` (section 11 of DEPLOYMENT.md).
 6. The system currency must be USD or CNY, or every metered request gets 503.
-7. Two-factor authentication, sign-up email codes and Turnstile are in the console: the sign-in page asks for the two-factor code or a recovery code, the Account & security page turns two-factor on, the sign-up page requests the email code before signing up, and the sign-up and "forgot password" pages show Turnstile. The sign-in endpoint does not check Turnstile yet (sections 5 and 8 of [COMMERCIAL_GUIDE.md](COMMERCIAL_GUIDE.md)).
+7. Two-factor authentication, sign-up email codes and Turnstile are in the console: the sign-in and OIDC callback pages ask for the two-factor code or a recovery code, the Account & security page turns two-factor on, the sign-up page requests the email code before signing up, and the sign-in, sign-up and "forgot password" pages all show Turnstile (sections 5 and 8 of [COMMERCIAL_GUIDE.md](COMMERCIAL_GUIDE.md)).
 
 ### 2. Default changes
 
@@ -123,7 +129,12 @@ These notes list the default changes, breaking changes and deployment changes of
 | Example plans | enabled when written | disabled when written (only written into an empty plan table; existing plans are untouched) |
 | Channel credentials | stored in plaintext | encrypted once the master key is set (`commercial.encrypt_channel_credentials`, default true) |
 | Secrets in the runtime settings | stored in plaintext | encrypted when saved once the master key is set (`enc:v1:` prefix) |
-| Admin-configured outbound URLs (channel base URLs, model fetching, quota checks, notifier webhooks) | any destination | cloud metadata and link-local addresses are always refused; `server.outbound_allow_private_networks` (default true) governs private addresses |
+| Admin-configured outbound URLs (channel base URLs, model fetching, quota checks, notifier webhooks) | any destination | cloud metadata and link-local addresses are always refused; `server.outbound_allow_private_networks` (default true, prod example false) governs private addresses |
+| Per-call charge cap `max_charge_per_call_micro` | unlimited | `$50` when unset (`0` = unlimited); admission past cap returns 400 `max_charge_per_call_exceeded`, settlement past cap emits `charge_exceeded_cap` |
+| Moderation hit retention `moderation_hit_retention_days` | kept forever | 180 days when unset (`0` = forever, max 3650) |
+| Require Redis `commercial.require_redis` | falls back to memory | `false` (`true` in prod example); when `true`, startup fails if Redis is unconfigured or unreachable |
+| OIDC trust IdP MFA `trust_idp_mfa` | OIDC bypassed local MFA | `false`; TOTP-enrolled users signing in via OIDC must complete MFA at `/oauth/oidc/exchange` (401 `mfa_required`) |
+| SQLite file DSN `cache=shared` | included in example configs | removed from all file-backed SQLite DSNs; remove `cache=shared` from existing `config.yml` files to avoid `SQLITE_LOCKED` under concurrent writes (`busy_timeout` does not retry it) |
 
 Runtime settings saved earlier keep their stored values: a $1 sign-up credit or the example support email saved before still apply after the upgrade and must be changed in the console. New fields missing from the stored settings take the new defaults, so first-order-only rebates and the new-account limit apply right after the upgrade.
 
@@ -148,8 +159,9 @@ Admin endpoints:
 - `GET /admin/commercial/manage/overview`: revenue is now usage paid from wallets plus plan sales, and usage paid from plan quota no longer counts; old field names such as `total_retail_charge_micro` stay but follow the new meaning. Refunds come off plan sales on the day refunded, so a day's plan sales can be negative; `topup_refunds_micro` and `forfeited_micro` are new; `paid_orders` and `topup_micro` include orders refunded since. Gross profit also subtracts the free credit granted, in the new `bonus_micro`. The `reports/export` CSV gains three last columns, `topup_refund_usd`, `forfeited_usd` and `bonus_usd`, and rows for order refunds (`refund`), forfeited balances (`account_closure`) and free credit (`welcome_bonus`, `redeem`, `invite_rebate`, `rebate_reversal` and admin credits, `admin_adjust`).
 - `PUT /admin/commercial/manage/settings`: secret values starting with `enc:v1:` answer 400; when stored secrets cannot be decrypted, the settings endpoints answer 500 and metered requests 503. `alert_webhook_url` is a secret now: it reads as `***`, sending `***` back keeps the stored value, and it is encrypted when saved.
 - `POST /admin/commercial/manage/redeem-codes/batch`: `expires_in_days` above 3650 answers 400.
-- `POST /admin/invitations`: without the system-level `write_users` scope, the caller needs `write_users` on the project and sign-up must not be closed.
+- `POST /admin/invitations`: without the system-level `write_users` scope, the caller needs `write_users` on the project and registration mode must be `open` (under `invite_only`, only system admins may create invitations).
 - Channel OAuth helpers (`/admin/{codex,xai,claudecode,antigravity,copilot}/...`) need system-level `write_channels`; choosing a `channel_id` in the Playground needs system-level `read_channels`.
+- Additional updates: `POST /admin/auth/signin` enforces Turnstile when configured; `public_web_base_url` falls back to `server.public_url`; EasyPay enforces `easypay_alipay`/`easypay_wechat` sub-channel toggles and requires `https://` for `easypay_base_url` (except loopback); `overview.rebates_micro` is now net of `rebate_reversal` entries; announcements gain `pinned`; per-call prices gain `description`; added streaming `GET /admin/commercial/ledger/export` CSV and `reports/export?user_id=` filter; `GET /admin/commercial/manage/audit-logs` supports `from`/`to` date filters; `GET /admin/commercial/invites` supports pagination with `records_total`.
 
 GraphQL:
 
@@ -176,6 +188,6 @@ GraphQL:
 
 The gateway runs these migrations at startup and skips the ones already applied:
 
-`20261212_base_0001_baseline`, `20261212_base_0002_audit_logs`, `20261213_billing_0001_settlement_cost_unknown` to `20261213_billing_0012_ledger_currency_usd`, `20261213_payments_0001_payment_events` to `20261213_payments_0007_plan_order_subscriptions`, `20261213_security_0001_user_mfa`, and `20261213_accounts_0001_email_codes` to `20261213_accounts_0006_moderation_hits`.
+`20261212_base_0001_baseline`, `20261212_base_0002_audit_logs`, `20261213_billing_0001_settlement_cost_unknown` to `20261213_billing_0012_ledger_currency_usd`, `20261213_payments_0001_payment_events` to `20261213_payments_0007_plan_order_subscriptions`, `20261213_security_0001_user_mfa`, `20261213_accounts_0001_email_codes` to `20261213_accounts_0006_moderation_hits`, `20261216_billing_0001_call_price_description`, `20261216_billing_0002_reconcile_failures`, `20261216_accounts_0001_announcement_pinned`, and `20261216_accounts_0002_moderation_hits_created_idx`.
 
 Migrations only go forward. To roll back to an earlier version, also restore the pre-upgrade database dump (data written after the upgrade is lost), and decrypt the channel credentials first as described in section 8 of DEPLOYMENT.md.

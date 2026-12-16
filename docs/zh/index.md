@@ -69,9 +69,9 @@
 
 ## 🔗 相关链接
 
-- [GitHub 仓库](https://github.com/looplj/axonhub)
-- [DeepWiki 文档](https://deepwiki.com/looplj/axonhub)
-- [Zread AI](https://zread.ai/looplj/axonhub)
+- [GitHub 仓库](https://github.com/orangeorangefar/ai-routers)
+- [上游 AxonHub DeepWiki 文档](https://deepwiki.com/looplj/axonhub)
+- [上游 AxonHub Zread AI](https://zread.ai/looplj/axonhub)
 
 ## 🌐 多语言文档
 
