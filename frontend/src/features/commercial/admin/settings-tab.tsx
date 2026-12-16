@@ -39,7 +39,7 @@ import {
 const SETTINGS_KEY = ['commercial-admin', 'settings'];
 
 const ALERT_GROUPS: Record<string, string[]> = {
-  billing: ['wallet_negative', 'model_not_priced', 'unpriced_usage', 'billing_currency_unsupported', 'billing_unavailable', 'settlement_failed', 'rate_limiter_unavailable'],
+  billing: ['wallet_negative', 'model_not_priced', 'unpriced_usage', 'billing_currency_unsupported', 'billing_unavailable', 'settlement_failed', 'rate_limiter_unavailable', 'charge_exceeded_cap'],
   payment: [
     'payment_settle_failed',
     'payment_query_failed',
@@ -143,6 +143,9 @@ export function SettingsTab() {
     <QueryBlock query={settings} count={seed ? 1 : 0} empty={t('commercialAdmin.common.noData')}>
       <SettingsContext value={state}>
         <div className='space-y-6'>
+          <p className='border-border bg-muted/50 text-muted-foreground rounded-md border px-3 py-2 text-xs'>
+            {t('commercialAdmin.settings.dbOverridesNotice')}
+          </p>
           {error && !error.key && error.text && (
             <p role='alert' className='text-destructive text-sm break-words'>
               {error.text}
@@ -220,6 +223,7 @@ export function SettingsTab() {
             <TextSetting k='max_inflight_per_user' numeric />
             <TextSetting k='default_rpm_per_user' numeric />
             <TextSetting k='default_daily_spend_cap_micro' numeric />
+            <TextSetting k='max_charge_per_call_micro' numeric placeholder='50' />
             <TextSetting k='quota_timezone' placeholder='Asia/Shanghai' />
           </Section>
 
@@ -260,6 +264,7 @@ export function SettingsTab() {
           <Section title={t('commercialAdmin.settings.sections.moderation')} description={t('commercialAdmin.settings.sectionDesc.moderation')}>
             <SwitchSetting k='moderation_enabled' />
             <SelectSetting k='moderation_action' options={['block', 'log']} fallback='block' />
+            <TextSetting k='moderation_hit_retention_days' numeric placeholder='180' />
             <div className='space-y-1.5 sm:col-span-2'>
               <TextSetting k='moderation_keywords' multiline />
               <p className={`text-xs ${overLimit ? 'text-destructive' : 'text-muted-foreground'}`}>

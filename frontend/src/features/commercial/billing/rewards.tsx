@@ -7,10 +7,10 @@
 //   frontend/src/locales/zh-CN/commercial.json
 // 注意事项:
 //   被邀请人邮箱由后端打码（a***@example.com），前端原样显示，不要拼用户 ID 之类的替代标识。
-//   后端只返回最近 50 条返佣记录，列表下方要说明。
+//   返佣记录支持后端分页（limit/offset + records_total）。
 //   累计返佣是扣掉退款扣回后的净额；规则按后端返回的首单、单笔封顶和每人累计上限逐条写明，不写「可能」之类的猜测。
 import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Gift } from 'lucide-react';
 import { toast } from 'sonner';
@@ -22,7 +22,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { commercialUserApi, formatUSD, type InviteOverview } from '../api';
 import { formatDateTime } from '../dates';
 import { apiErrorInfo, errorMessage } from '../errors';
-import { CopyIconButton, LoadError, StatusRow } from './parts';
+import { CopyIconButton, LoadError, Pager, StatusRow } from './parts';
 import { invalidateBilling } from './payment';
 
 export function RedeemCard() {
@@ -89,8 +89,11 @@ export function RedeemCard() {
   );
 }
 
+const INVITE_PAGE_SIZE = 20;
+
 export function InvitesTab() {
   const { t, i18n } = useTranslation();
+  const [page, setPage] = useState(0);
   // The same caps the backend applies when it pays a rebate (store_rebates.go payRebateTx).
   const rebateRule = (d: InviteOverview) => {
     const amount = formatUSD(d.rebate_fixed_cap_micro > 0 ? Math.min(d.rebate_fixed_micro, d.rebate_fixed_cap_micro) : d.rebate_fixed_micro, 2);
@@ -106,7 +109,11 @@ export function InvitesTab() {
     if (d.rebate_max_per_invitee_micro <= 0) return rule;
     return `${rule} ${t('commercial.billing.invites.rebateInviteeCap', { amount: formatUSD(d.rebate_max_per_invitee_micro, 2) })}`;
   };
-  const query = useQuery({ queryKey: ['commercial', 'invites'], queryFn: () => commercialUserApi.getInvites() });
+  const query = useQuery({
+    queryKey: ['commercial', 'invites', page],
+    queryFn: () => commercialUserApi.getInvites(INVITE_PAGE_SIZE, page * INVITE_PAGE_SIZE),
+    placeholderData: keepPreviousData,
+  });
   const data = query.data;
   const records = data?.records ?? [];
   const link = data?.invite_code ? `${window.location.origin}${appPath('/sign-up')}?ref=${encodeURIComponent(data.invite_code)}` : '';
@@ -201,6 +208,7 @@ export function InvitesTab() {
               </tbody>
             </table>
           </div>
+          <Pager page={page} pageSize={INVITE_PAGE_SIZE} total={data.records_total ?? records.length} onPage={setPage} />
         </CardContent>
       </Card>
       )}

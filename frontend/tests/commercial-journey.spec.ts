@@ -78,6 +78,7 @@ test.describe('Commercial tenant journey', () => {
       await page.getByLabel('Last Name').fill('Tenant')
       await page.getByLabel('Password', { exact: true }).fill(password)
       await page.getByLabel('Confirm Password').fill(password)
+      await page.getByTestId('sign-up-legal-checkbox').click()
       await page.getByTestId('sign-up-submit').click()
       await expect(page).toHaveURL(/\/billing/)
       await expect(page.getByTestId('wallet-available')).toHaveText('$0.0000')

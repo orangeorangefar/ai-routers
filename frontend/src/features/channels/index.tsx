@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useDebounce } from '@/hooks/use-debounce';
 import { usePaginationSearch } from '@/hooks/use-pagination-search';
 import { usePermissions } from '@/hooks/usePermissions';
+import { queryLoadFailed } from '@/lib/query-load';
 import { Main } from '@/components/layout/main';
 import { PageHeader } from '@/components/layout/page-header';
 import { createColumns } from './components/channels-columns';
@@ -172,6 +173,10 @@ function ChannelsContent() {
   const {
     data,
     isLoading,
+    isFetching,
+    failureCount,
+    errorUpdateCount,
+    refetch,
     error: _error,
   } = useQueryChannels({
     ...paginationArgs,
@@ -305,6 +310,9 @@ function ChannelsContent() {
       <ChannelsTypeTabs typeCounts={channelTypeCounts} selectedTab={selectedTypeTab} onTabChange={handleTabChange} className={showTypeTabs ? '' : 'hidden'} />
       <ChannelsTable
         loading={isLoading}
+        loadFailed={queryLoadFailed({ data, failureCount, errorUpdateCount })}
+        fetching={isFetching}
+        onRetry={refetch}
         data={channelsWithProbeData}
         columns={columns}
         pageInfo={data?.pageInfo}

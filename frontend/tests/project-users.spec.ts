@@ -69,17 +69,10 @@ test.describe('Project Users Management', () => {
     const newUserOption = page.getByRole('option', { name: new RegExp(email, 'i') })
     await newUserOption.click()
 
-    // Optionally assign roles - click on role checkboxes if available
-    const roleCheckboxes = dialog.getByRole('checkbox').filter({ hasText: /role/i })
+    // Optionally assign roles/scopes without toggling the isOwner checkbox
+    const roleCheckboxes = dialog.locator('[id^="role-"]')
     if (await roleCheckboxes.count() > 0) {
       await roleCheckboxes.first().click()
-    }
-
-    // Optionally assign scopes
-    const scopeCheckboxes = dialog.getByRole('checkbox')
-    if (await scopeCheckboxes.count() > 1) {
-      await scopeCheckboxes.nth(0).click()
-      await scopeCheckboxes.nth(1).click()
     }
 
     // Submit the form
@@ -137,8 +130,8 @@ test.describe('Project Users Management', () => {
     await expect(editDialog).toBeVisible()
     await expect(editDialog).toContainText(/编辑|Edit/i)
 
-    // Toggle some role or scope checkboxes
-    const checkboxes = editDialog.getByRole('checkbox')
+    // Toggle a role checkbox (avoiding the isOwner checkbox)
+    const checkboxes = editDialog.locator('[id^="role-"]')
     if (await checkboxes.count() > 0) {
       await checkboxes.first().click()
     }
@@ -213,7 +206,7 @@ test.describe('Project Users Management', () => {
     const usersTable = page.locator('[data-testid="users-table"]')
     
     // Find the search input
-    const searchInput = page.getByPlaceholder(/搜索|Search|名称|Name|邮箱|Email/i)
+    const searchInput = page.getByPlaceholder(/筛选|Filter|搜索|Search|名称|Name|邮箱|Email/i)
     if (await searchInput.count() === 0) {
       test.skip()
       return

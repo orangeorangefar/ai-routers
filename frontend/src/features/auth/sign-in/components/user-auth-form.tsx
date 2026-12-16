@@ -7,7 +7,7 @@
 //   frontend/src/locales/en/commercial.json
 //   frontend/src/locales/zh-CN/commercial.json
 // 注意事项:
-//   登录接口还不校验 Turnstile：有 token 就带上，没有也能提交，免得挂件加载失败把管理员挡在外面。
+//   开启 Turnstile 时登录接口会强制校验人机验证；无 token 时阻止提交并提示先完成验证。
 //   mfa_required 不计入失败次数，第二步用同一组邮箱密码加验证码重新提交。
 //   这里只校验密码非空：商业注册允许 7 位密码，不能套用创建密码时的长度规则。
 import { HTMLAttributes, useState } from 'react';
@@ -75,6 +75,10 @@ export function UserAuthForm({ className, redirect, ...props }: UserAuthFormProp
 
   function submit(input: SignInInput) {
     setError('');
+    if (siteKey && !turnstileToken) {
+      setError(t('commercial.auth.turnstile.required'));
+      return;
+    }
     signInMutation.mutate(
       { ...input, turnstile_token: turnstileToken ?? undefined },
       {

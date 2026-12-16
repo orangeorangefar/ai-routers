@@ -284,7 +284,7 @@ export default function DashboardChannelSuccessRates() {
 
         {/* Empty state */}
         {!isLoading && paginatedChannels.length === 0 && (
-          <div className="py-12 text-center text-muted-foreground">暂无数据</div>
+          <div className="py-12 text-center text-muted-foreground">{t('dashboard.channelSuccessRates.noData')}</div>
         )}
 
         {/* Channel cards grid */}
@@ -313,7 +313,7 @@ export default function DashboardChannelSuccessRates() {
                         <span className={`text-2xl font-bold ${getSuccessRateColor(channel.successRate)}`}>
                           {channel.successRate.toFixed(1)}%
                         </span>
-                        <span className="text-xs text-muted-foreground">{formatNumber(channel.totalCount)} total</span>
+                        <span className="text-xs text-muted-foreground">{formatNumber(channel.totalCount)} {t('dashboard.channelSuccessRates.total')}</span>
                       </div>
 
                       {/* Progress bar */}
@@ -369,7 +369,7 @@ export default function DashboardChannelSuccessRates() {
                 {t('dashboard.channelSuccessRates.next')}
               </Button>
               <Button onClick={scrollToTop} variant="outline" size="sm">
-                回到顶部
+                {t('dashboard.channelSuccessRates.backToTop')}
               </Button>
             </div>
           </div>

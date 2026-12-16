@@ -10,6 +10,8 @@
 //   commercialAdminApi 与管理端类型由商业运营后台使用，改动前先确认 features/commercial/admin。
 
 import { apiRequest } from '@/lib/api-client';
+import { appPath } from '@/lib/app-path';
+import { ensureFreshAccessToken } from '@/lib/auth-session';
 import type { AuthUser } from '@/stores/authStore';
 
 export { formatCNY, formatUSD, MICRO_USD_PER_USD, microToUSD } from './money';
@@ -266,6 +268,7 @@ export interface InviteOverview {
   /** 0 means no cap. */
   rebate_fixed_cap_micro: number;
   records: RebateRecord[];
+  records_total?: number;
 }
 
 export interface PaymentProviderSettings {
@@ -374,6 +377,7 @@ export interface Announcement {
   body_zh: string;
   body_en: string;
   level: 'info' | 'warning' | 'critical';
+  pinned?: boolean;
   starts_at: string | null;
   ends_at: string | null;
   created_at: string;
@@ -489,7 +493,27 @@ export const commercialUserApi = {
       body: { code },
       requireAuth: true,
     }),
-  getInvites: () => apiRequest<InviteOverview>('/admin/commercial/invites', { requireAuth: true }),
+  downloadLedger: async (entryType = ''): Promise<{ blob: Blob; filename: string }> => {
+    const token = await ensureFreshAccessToken();
+    const qs = entryType ? `?entry_type=${encodeURIComponent(entryType)}` : '';
+    const resp = await fetch(appPath(`/admin/commercial/ledger/export${qs}`), {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!resp.ok) {
+      const body: unknown = await resp.json().catch(() => null);
+      const message = body && typeof body === 'object' && 'error' in body && typeof body.error === 'string' ? body.error : `HTTP ${resp.status}`;
+      throw Object.assign(new Error(message), { status: resp.status, response: body });
+    }
+    const match = /filename="?([^";]+)"?/i.exec(resp.headers.get('Content-Disposition') ?? '');
+    return { blob: await resp.blob(), filename: match?.[1] ?? 'ai-routers-ledger.csv' };
+  },
+  getInvites: (limit?: number, offset?: number) => {
+    const q = new URLSearchParams();
+    if (limit !== undefined) q.set('limit', String(limit));
+    if (offset !== undefined) q.set('offset', String(offset));
+    const qs = q.toString();
+    return apiRequest<InviteOverview>(`/admin/commercial/invites${qs ? `?${qs}` : ''}`, { requireAuth: true });
+  },
 };
 
 export interface MfaStatus {

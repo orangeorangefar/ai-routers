@@ -3,8 +3,8 @@
 //   frontend/src/features/requests/data/retail-charges.ts
 //   frontend/src/features/requests/components/requests-columns.tsx
 //   frontend/src/features/requests/components/request-detail-content.tsx
-//   frontend/src/locales/en.json
-//   frontend/src/locales/zh.json
+//   frontend/src/locales/en/requests.json
+//   frontend/src/locales/zh-CN/requests.json
 // 遵循的 Rules:
 //   .agents/rules/frontend-i18n.md
 // 注意事项:

@@ -6,6 +6,7 @@ import { useDebounce } from '@/hooks/use-debounce';
 import { usePaginationSearch } from '@/hooks/use-pagination-search';
 import { usePermissions } from '@/hooks/usePermissions';
 import { Button } from '@/components/ui/button';
+import { queryLoadFailed } from '@/lib/query-load';
 import { Main } from '@/components/layout/main';
 import { PageHeader } from '@/components/layout/page-header';
 import { PermissionGuard } from '@/components/permission-guard';
@@ -61,7 +62,7 @@ function RulesContent() {
     }
   })();
 
-  const { data, isLoading } = useQueryPromptProtectionRules({
+  const { data, isLoading, isFetching, failureCount, errorUpdateCount, refetch } = useQueryPromptProtectionRules({
     ...paginationArgs,
     where: whereClause,
     orderBy: currentOrderBy,
@@ -104,6 +105,9 @@ function RulesContent() {
         data={data?.edges?.map((edge) => edge.node) || []}
         columns={columns}
         loading={isLoading}
+        loadFailed={queryLoadFailed({ data, failureCount, errorUpdateCount })}
+        fetching={isFetching}
+        onRetry={refetch}
         pageInfo={data?.pageInfo}
         pageSize={pageSize}
         totalCount={data?.totalCount}

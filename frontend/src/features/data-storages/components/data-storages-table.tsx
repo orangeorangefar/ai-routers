@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { TableSkeleton } from '@/components/ui/table-skeleton';
+import { TableLoadError } from '@/components/table-load-error';
 import { ServerSidePagination } from '@/components/server-side-pagination';
 import { DataStorage } from '../data/data-storages';
 
@@ -13,6 +14,9 @@ interface DataStoragesTableProps {
   data: DataStorage[];
   columns: ColumnDef<DataStorage>[];
   loading?: boolean;
+  loadFailed?: boolean;
+  fetching?: boolean;
+  onRetry?: () => void;
   pageInfo?: PageInfo;
   pageSize: number;
   totalCount?: number;
@@ -31,6 +35,9 @@ export function DataStoragesTable({
   data,
   columns,
   loading,
+  loadFailed,
+  fetching,
+  onRetry,
   pageInfo,
   pageSize,
   totalCount,
@@ -73,7 +80,13 @@ export function DataStoragesTable({
             ))}
           </TableHeader>
           <TableBody className='space-y-1 !bg-[var(--table-background)] p-2'>
-            {loading ? (
+            {loadFailed && onRetry ? (
+              <TableRow className='!bg-[var(--table-background)]'>
+                <TableCell colSpan={columns.length} className='border-0 !bg-[var(--table-background)] p-0'>
+                  <TableLoadError onRetry={onRetry} retrying={Boolean(fetching)} className='rounded-none border-0 shadow-none' />
+                </TableCell>
+              </TableRow>
+            ) : loading ? (
               <TableSkeleton rows={pageSize} columns={columns.length} />
             ) : table.getRowModel().rows?.length ? (
               table.getRowModel().rows.map((row) => (

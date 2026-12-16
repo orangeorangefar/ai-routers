@@ -47,7 +47,8 @@ export function CallPricesTab() {
     : [];
 
   const toggle = useMutation({
-    mutationFn: (p: CallPrice) => adminApi.updateCallPrice(p.id, { model: p.model, price_micro: p.price_micro, enabled: !p.enabled }),
+    mutationFn: (p: CallPrice) =>
+      adminApi.updateCallPrice(p.id, { model: p.model, price_micro: p.price_micro, enabled: !p.enabled, description: p.description ?? '' }),
     onSuccess: () => refresh(),
     onError: (e) => toastError(e, t('commercialAdmin.callPrices.title')),
   });
@@ -100,17 +101,21 @@ export function CallPricesTab() {
                 <TableRow>
                   <TableHead>{t('commercialAdmin.callPrices.model')}</TableHead>
                   <TableHead>{t('commercialAdmin.callPrices.price')}</TableHead>
+                  <TableHead>{t('commercialAdmin.callPrices.description')}</TableHead>
                   <TableHead>{t('commercialAdmin.common.enabled')}</TableHead>
                   <TableHead>{t('commercialAdmin.common.updatedAt')}</TableHead>
                   <TableHead>{t('commercialAdmin.common.actions')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                <QueryRows query={prices} colSpan={5} count={items.length} empty={t('commercialAdmin.callPrices.empty')}>
+                <QueryRows query={prices} colSpan={6} count={items.length} empty={t('commercialAdmin.callPrices.empty')}>
                   {items.map((p) => (
                     <TableRow key={p.id}>
                       <TableCell className='font-mono text-xs font-semibold'>{p.model}</TableCell>
                       <TableCell className='font-mono text-xs'>{formatUSD(p.price_micro, 4)}</TableCell>
+                      <TableCell className='text-muted-foreground max-w-60 truncate text-xs' title={p.description}>
+                        {p.description || '-'}
+                      </TableCell>
                       <TableCell>
                         <Switch
                           checked={p.enabled}
@@ -169,16 +174,19 @@ function CallPriceDialog({ price, suggestions, onClose }: { price: CallPrice | {
   const existing = 'id' in price ? price : null;
   const [model, setModel] = useState(price.model);
   const [usd, setUsd] = useState(existing ? microToUsdInput(existing.price_micro) : '');
+  const [description, setDescription] = useState(existing?.description ?? '');
   const [enabled, setEnabled] = useState(existing?.enabled ?? true);
 
   const micro = usdToMicro(usd);
   const modelBytes = new TextEncoder().encode(model.trim()).length;
+  const descBytes = new TextEncoder().encode(description.trim()).length;
   const modelValid = modelBytes >= 1 && modelBytes <= 128;
+  const descValid = descBytes <= 512;
   const priceValid = micro !== null && micro >= 0 && micro <= MAX_PRICE_MICRO;
 
   const save = useMutation({
     mutationFn: () => {
-      const input = { model: model.trim(), price_micro: micro ?? 0, enabled };
+      const input = { model: model.trim(), price_micro: micro ?? 0, description: description.trim(), enabled };
       return existing ? adminApi.updateCallPrice(existing.id, input) : adminApi.createCallPrice(input);
     },
     onSuccess: () => {
@@ -212,6 +220,19 @@ function CallPriceDialog({ price, suggestions, onClose }: { price: CallPrice | {
           >
             <Input id='call-price-usd' inputMode='decimal' value={usd} aria-invalid={Boolean(usd) && !priceValid} onChange={(e) => setUsd(e.target.value)} />
           </FormField>
+          <FormField
+            id='call-price-desc'
+            label={t('commercialAdmin.callPrices.description')}
+            error={!descValid ? t('commercialAdmin.common.tooLong', { max: 512 }) : undefined}
+          >
+            <Input
+              id='call-price-desc'
+              value={description}
+              placeholder={t('commercialAdmin.callPrices.descriptionPlaceholder')}
+              aria-invalid={!descValid}
+              onChange={(e) => setDescription(e.target.value)}
+            />
+          </FormField>
           <div className='flex items-center justify-between rounded-md border p-3'>
             <Label htmlFor='call-price-enabled'>{t('commercialAdmin.common.enabled')}</Label>
             <Switch id='call-price-enabled' checked={enabled} onCheckedChange={setEnabled} />
@@ -221,7 +242,7 @@ function CallPriceDialog({ price, suggestions, onClose }: { price: CallPrice | {
           <Button variant='outline' onClick={onClose}>
             {t('common.buttons.cancel')}
           </Button>
-          <Button disabled={!modelValid || !usd || !priceValid || save.isPending} onClick={() => save.mutate()}>
+          <Button disabled={!modelValid || !descValid || !usd || !priceValid || save.isPending} onClick={() => save.mutate()}>
             {save.isPending ? t('common.buttons.saving') : t('common.buttons.save')}
           </Button>
         </DialogFooter>

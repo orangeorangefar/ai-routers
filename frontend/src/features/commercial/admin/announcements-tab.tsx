@@ -9,10 +9,11 @@
 //   正文是纯文本或 Markdown，预览不渲染原始 HTML；PUT 整体替换，编辑时要带上全部字段。
 import { useState } from 'react';
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
-import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { Pencil, Pin, Plus, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { ConfirmDialog } from '@/components/confirm-dialog';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -96,7 +97,17 @@ export function AnnouncementsTab() {
               <QueryRows query={list} colSpan={6} count={items.length} empty={t('commercialAdmin.announcements.empty')}>
                 {items.map((a) => (
                   <TableRow key={a.id}>
-                    <TableCell className='max-w-72 truncate text-sm font-medium'>{(zh ? a.title_zh || a.title_en : a.title_en || a.title_zh) || '-'}</TableCell>
+                    <TableCell className='max-w-72 truncate text-sm font-medium'>
+                      <span className='inline-flex items-center gap-1.5'>
+                        {a.pinned && (
+                          <Badge variant='secondary' className='gap-1 px-1.5 py-0 text-[10px]'>
+                            <Pin className='size-2.5' aria-hidden='true' />
+                            {t('commercialAdmin.announcements.pinned')}
+                          </Badge>
+                        )}
+                        <span className='truncate'>{(zh ? a.title_zh || a.title_en : a.title_en || a.title_zh) || '-'}</span>
+                      </span>
+                    </TableCell>
                     <TableCell>
                       <StatusBadge status={a.level} />
                     </TableCell>
@@ -160,6 +171,7 @@ function AnnouncementDialog({ announcement, onClose }: { announcement: Announcem
     starts: toLocalInput(announcement?.starts_at),
     ends: toLocalInput(announcement?.ends_at),
     enabled: announcement?.enabled ?? true,
+    pinned: announcement?.pinned ?? false,
   });
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => setForm((f) => ({ ...f, [key]: value }));
 
@@ -193,6 +205,7 @@ function AnnouncementDialog({ announcement, onClose }: { announcement: Announcem
         starts_at: starts,
         ends_at: ends,
         enabled: form.enabled,
+        pinned: form.pinned,
       };
       return announcement ? adminApi.updateAnnouncement(announcement.id, input) : adminApi.createAnnouncement(input);
     },
@@ -271,9 +284,15 @@ function AnnouncementDialog({ announcement, onClose }: { announcement: Announcem
             <Input id='ann-ends' type='datetime-local' value={form.ends} aria-invalid={Boolean(errors.window)} onChange={(e) => set('ends', e.target.value)} />
           </FormField>
         </div>
-        <div className='flex items-center justify-between rounded-md border p-3'>
-          <Label htmlFor='ann-enabled'>{t('commercialAdmin.common.enabled')}</Label>
-          <Switch id='ann-enabled' checked={form.enabled} onCheckedChange={(v) => set('enabled', v)} />
+        <div className='grid gap-3 sm:grid-cols-2'>
+          <div className='flex items-center justify-between rounded-md border p-3'>
+            <Label htmlFor='ann-enabled'>{t('commercialAdmin.common.enabled')}</Label>
+            <Switch id='ann-enabled' checked={form.enabled} onCheckedChange={(v) => set('enabled', v)} />
+          </div>
+          <div className='flex items-center justify-between rounded-md border p-3'>
+            <Label htmlFor='ann-pinned'>{t('commercialAdmin.announcements.pinned')}</Label>
+            <Switch id='ann-pinned' checked={form.pinned} onCheckedChange={(v) => set('pinned', v)} />
+          </div>
         </div>
         <DialogFooter>
           <Button variant='outline' onClick={onClose}>

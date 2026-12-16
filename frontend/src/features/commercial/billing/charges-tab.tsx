@@ -32,6 +32,7 @@ const GATEWAY_ERRORS = [
   [403, 'account_disabled'],
   [400, 'content_blocked'],
   [400, 'invalid_request_body'],
+  [400, 'max_charge_per_call_exceeded'],
   [503, 'service_unavailable'],
   [503, 'billing_currency_unsupported'],
 ] as const;

@@ -75,7 +75,8 @@
         "resendIn": "Resend in {{seconds}}s",
         "codeSent": "Code sent. Check your inbox (valid for 10 minutes), and your spam folder if it isn't there.",
         "inviteCodeRequiredLabel": "Invite code",
-        "legalConsent": "By creating an account, you agree to the <terms>{{termsTitle}}</terms>{{termsVersion}} and the <privacy>{{privacyTitle}}</privacy>{{privacyVersion}}.",
+        "legalConsent": "I have read and agree to the <terms>{{termsTitle}}</terms>{{termsVersion}} and the <privacy>{{privacyTitle}}</privacy>{{privacyVersion}}.",
+        "legalRequired": "Please agree to the Terms of Service and Privacy Policy.",
         "legalVersion": " (version {{version}})",
         "legalOutdated": "The terms or privacy policy were just updated. The latest versions are linked below; review them before submitting."
       },
@@ -195,6 +196,7 @@
       },
       "signUp": "Sign up",
       "menu": "Menu",
+      "pinned": "Pinned",
       "dismissAnnouncement": "Dismiss announcement"
     },
     "legal": {
@@ -214,6 +216,13 @@
       "notFoundSubtitle": "The page you requested does not exist or has been moved.",
       "generalTitle": "Something went wrong",
       "generalSubtitle": "Try again in a moment. If it keeps happening, reload the page.",
+      "unauthorizedTitle": "Unauthorized Access",
+      "unauthorizedSubtitle": "Please sign in with the appropriate credentials to access this page.",
+      "forbiddenTitle": "Access Forbidden",
+      "forbiddenSubtitle": "You don't have permission to view this page.",
+      "maintenanceTitle": "Service Unavailable",
+      "maintenanceSubtitle": "The site is temporarily unavailable or under maintenance. Please try again shortly.",
+      "reload": "Reload",
       "goHome": "Back to Home",
       "goBack": "Go Back",
       "goPortal": "Go to Portal",
@@ -277,6 +286,9 @@
         "content_blocked": "Content blocked: the request triggered the content policy.",
         "invalid_request_body": "The request body could not be read; the upload may have been cut off. Send the request again.",
         "service_unavailable": "Billing is temporarily unavailable. Try again shortly.",
+        "gateway_checkout_failed": "The payment gateway could not create a checkout session. Please try again later.",
+        "rate_limiter_unavailable": "Rate limiting is temporarily unavailable. Please try again shortly.",
+        "max_charge_per_call_exceeded": "This request exceeds the site's per-call spend cap. Lower max tokens or contact support.",
         "billing_currency_unsupported": "Billing is paused because the site's currency setting can't be billed. Contact the site operator."
       }
     },
@@ -411,6 +423,8 @@
         "exportCsv": "Export CSV",
         "exporting": "Exporting...",
         "exported": "Exported {{n}} entries.",
+        "exportedFile": "Ledger CSV downloaded.",
+        "exportIncomplete": "The export stopped midway and may be incomplete. Please try again later.",
         "types": {
           "topup": "Top-up",
           "usage": "API charge",
@@ -502,7 +516,7 @@
         "rebateFixedEvery": "You earn {{amount}} on every paid order of the friends you invite, never more than the order amount.",
         "rebateInviteeCap": "Rebates from one friend add up to at most {{amount}}.",
         "historyTitle": "Rebate history",
-        "historyNote": "Showing the latest 50.",
+        "historyNote": "All recorded referral rebates and reversals, newest first.",
         "invitee": "Invitee",
         "orderAmount": "Order amount",
         "rebateAmount": "Rebate",

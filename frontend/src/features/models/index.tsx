@@ -6,6 +6,7 @@ import { useDebounce } from '@/hooks/use-debounce';
 import { usePermissions } from '@/hooks/usePermissions';
 import { revealFocusedHorizontalButton, useHorizontalScroll } from '@/hooks/use-horizontal-scroll';
 import { Button } from '@/components/ui/button';
+import { queryLoadFailed } from '@/lib/query-load';
 import { Main } from '@/components/layout/main';
 import { PageHeader } from '@/components/layout/page-header';
 import { PermissionGuard } from '@/components/permission-guard';
@@ -51,7 +52,7 @@ function ModelsContent() {
     return undefined;
   })();
 
-  const { data, isLoading } = useQueryAllModels({
+  const { data, isLoading, isFetching, failureCount, errorUpdateCount, refetch } = useQueryAllModels({
     where: whereClause,
   });
 
@@ -70,6 +71,9 @@ function ModelsContent() {
         data={data?.edges?.map((edge) => edge.node) || []}
         columns={columns}
         loading={isLoading}
+        loadFailed={queryLoadFailed({ data, failureCount, errorUpdateCount })}
+        fetching={isFetching}
+        onRetry={refetch}
         totalCount={data?.totalCount}
         nameFilter={nameFilter}
         sorting={sorting}

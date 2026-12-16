@@ -108,6 +108,7 @@ export interface PaymentSettings {
   alipay_private_key: string;
   alipay_public_key: string;
   alipay_gateway_url: string;
+  alipay_seller_id?: string;
   alipay_wap_enabled: boolean;
   wechat_enabled: boolean;
   wechat_app_id: string;
@@ -253,6 +254,7 @@ export interface CallPrice {
   id: number;
   model: string;
   price_micro: number;
+  description?: string;
   enabled: boolean;
   updated_at: string;
 }
@@ -264,6 +266,7 @@ export interface Announcement {
   body_zh: string;
   body_en: string;
   level: 'info' | 'warning' | 'critical';
+  pinned?: boolean;
   starts_at: string | null;
   ends_at: string | null;
   enabled: boolean;
@@ -311,10 +314,11 @@ export interface ModerationHit {
 export const adminApi = {
   getOverview: (range: ReportRange) => manage<Overview>(`/overview${rangeQuery(range)}`),
 
-  /** Downloads the report CSV for the range; resolves with the file name the server chose. */
-  downloadReport: async (range: ReportRange): Promise<{ blob: Blob; filename: string }> => {
+  /** Downloads the report CSV for the range (optionally scoped to one user); resolves with the file name the server chose. */
+  downloadReport: async (range: ReportRange, userId?: number): Promise<{ blob: Blob; filename: string }> => {
     const token = await ensureFreshAccessToken();
-    const resp = await fetch(appPath(`${MANAGE}/reports/export${rangeQuery(range)}`), {
+    const qs = 'days' in range ? query({ days: range.days, user_id: userId }) : query({ from: range.from, to: range.to, user_id: userId });
+    const resp = await fetch(appPath(`${MANAGE}/reports/export${qs}`), {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
     if (!resp.ok) {
@@ -370,8 +374,8 @@ export const adminApi = {
   deletePlan: (id: number) => manage<{ deleted: boolean }>(`/plans/${id}`, 'DELETE'),
 
   listCallPrices: () => manage<{ items: CallPrice[] }>('/call-prices'),
-  createCallPrice: (input: Pick<CallPrice, 'model' | 'price_micro' | 'enabled'>) => manage<CallPrice>('/call-prices', 'POST', input),
-  updateCallPrice: (id: number, input: Pick<CallPrice, 'model' | 'price_micro' | 'enabled'>) =>
+  createCallPrice: (input: Pick<CallPrice, 'model' | 'price_micro' | 'enabled' | 'description'>) => manage<CallPrice>('/call-prices', 'POST', input),
+  updateCallPrice: (id: number, input: Pick<CallPrice, 'model' | 'price_micro' | 'enabled' | 'description'>) =>
     manage<CallPrice>(`/call-prices/${id}`, 'PUT', input),
   deleteCallPrice: (id: number) => manage<{ deleted: boolean }>(`/call-prices/${id}`, 'DELETE'),
 
@@ -395,6 +399,7 @@ export const adminApi = {
   saveLegalDoc: (slug: string, locale: string, title: string, bodyMarkdown: string) =>
     manage<LegalDoc>(`/legal-docs/${seg(slug)}/${seg(locale)}`, 'PUT', { title, body_markdown: bodyMarkdown }),
 
-  listAuditLogs: (action: string, limit: number, offset: number) => manage<Page<AuditLog>>(`/audit-logs${query({ action, limit, offset })}`),
+  listAuditLogs: (action: string, limit: number, offset: number, from?: string, to?: string) =>
+    manage<Page<AuditLog>>(`/audit-logs${query({ action, limit, offset, from, to })}`),
   listModerationHits: (limit: number, offset: number) => manage<Page<ModerationHit>>(`/moderation/hits${query({ limit, offset })}`),
 };

@@ -75,6 +75,7 @@ export function PaymentSettings() {
           <SwitchSetting k='payment.alipay_enabled' className='sm:col-span-2' />
           <TextSetting k='payment.alipay_app_id' />
           <TextSetting k='payment.alipay_gateway_url' placeholder='https://' />
+          <TextSetting k='payment.alipay_seller_id' className='sm:col-span-2' />
           <SecretSetting k='payment.alipay_private_key' pem />
           <SecretSetting k='payment.alipay_public_key' pem />
           <SwitchSetting k='payment.alipay_wap_enabled' className='sm:col-span-2' />

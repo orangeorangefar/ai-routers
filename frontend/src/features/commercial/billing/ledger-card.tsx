@@ -1,13 +1,14 @@
 // 职责: 钱包账变流水：按类型筛选、分页查看，并把当前筛选下的全部记录导出为 CSV。
 // 关联文件:
 //   frontend/src/features/commercial/api.ts
-//   frontend/src/features/commercial/csv.ts
+//   frontend/src/features/commercial/admin/hooks.ts
+//   frontend/src/features/commercial/admin/utils.ts
 //   frontend/src/features/commercial/billing/index.tsx
 //   frontend/src/locales/en/commercial.json
 //   frontend/src/locales/zh-CN/commercial.json
 // 注意事项:
 //   类型要覆盖后端所有 entry_type（internal/commercial/models.go 等处的 LedgerType*），新增类型时同步文案。
-//   后端没有用户侧流水导出接口，CSV 逐页（每页 200 条）拉全量。
+//   CSV 导出直接调用后端流式接口 GET /admin/commercial/ledger/export，不含上游成本，并检测尾部 error,export incomplete 标记。
 import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -16,8 +17,9 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { commercialUserApi, formatUSD, type LedgerEntry, microToUSD } from '../api';
-import { downloadSafeCsv } from '../csv';
+import { commercialUserApi, formatUSD } from '../api';
+import { downloadBlob } from '../admin/hooks';
+import { reportExportIncomplete } from '../admin/utils';
 import { formatDateTime } from '../dates';
 import { errorMessage } from '../errors';
 import { Pager, StatusRow } from './parts';
@@ -36,9 +38,6 @@ const LEDGER_TYPES = [
   'account_closure',
 ] as const;
 const PAGE_SIZE = 20;
-const EXPORT_PAGE = 200;
-// ponytail: client-side export stops at 10,000 rows; add a server export when accounts outgrow it.
-const EXPORT_MAX = 10_000;
 
 export function LedgerCard() {
   const { t, i18n } = useTranslation();
@@ -58,34 +57,14 @@ export function LedgerCard() {
   const exportCsv = async () => {
     setExporting(true);
     try {
-      const rows: LedgerEntry[] = [];
-      for (let offset = 0, total = 1; offset < total && offset < EXPORT_MAX; offset += EXPORT_PAGE) {
-        const res = await commercialUserApi.listLedger(filter, EXPORT_PAGE, offset);
-        rows.push(...res.items);
-        total = res.items.length ? res.total : 0;
+      const { blob, filename } = await commercialUserApi.downloadLedger(filter);
+      const tail = await blob.slice(Math.max(0, blob.size - 256)).text();
+      if (reportExportIncomplete(tail)) {
+        toast.error(t('commercial.billing.ledger.exportIncomplete'));
+        return;
       }
-      downloadSafeCsv(
-        `ledger-${new Date().toISOString().slice(0, 10)}.csv`,
-        [
-          t('commercial.billing.ledger.time'),
-          t('commercial.billing.ledger.type'),
-          t('commercial.billing.ledger.deltaUsd'),
-          t('commercial.billing.ledger.balanceAfterUsd'),
-          t('commercial.billing.ledger.model'),
-          t('commercial.billing.ledger.reference'),
-          t('commercial.billing.ledger.note'),
-        ],
-        rows.map((e) => [
-          new Date(e.created_at).toISOString(),
-          typeLabel(e.entry_type),
-          microToUSD(e.delta_micro).toFixed(6),
-          microToUSD(e.balance_after_micro).toFixed(6),
-          e.model_id ?? '',
-          e.ref_id ?? '',
-          e.note ?? '',
-        ])
-      );
-      toast.success(t('commercial.billing.ledger.exported', { n: rows.length }));
+      downloadBlob(blob, filename);
+      toast.success(t('commercial.billing.ledger.exportedFile'));
     } catch (err) {
       toast.error(errorMessage(t, err));
     } finally {

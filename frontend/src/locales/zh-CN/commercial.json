@@ -75,7 +75,8 @@
         "resendIn": "{{seconds}} 秒后重发",
         "codeSent": "验证码已发送，请查收邮件（10 分钟内有效）。没收到请检查垃圾邮件箱。",
         "inviteCodeRequiredLabel": "邀请码",
-        "legalConsent": "创建账号即表示你同意<terms>{{termsTitle}}</terms>{{termsVersion}}与<privacy>{{privacyTitle}}</privacy>{{privacyVersion}}。",
+        "legalConsent": "我已阅读并同意<terms>{{termsTitle}}</terms>{{termsVersion}}与<privacy>{{privacyTitle}}</privacy>{{privacyVersion}}。",
+        "legalRequired": "请先勾选同意服务条款与隐私政策。",
         "legalVersion": "（第 {{version}} 版）",
         "legalOutdated": "服务条款或隐私政策刚刚更新，已显示最新版本，请阅读后再提交。"
       },
@@ -195,6 +196,7 @@
       },
       "signUp": "注册",
       "menu": "菜单",
+      "pinned": "置顶",
       "dismissAnnouncement": "关闭公告"
     },
     "legal": {
@@ -214,6 +216,13 @@
       "notFoundSubtitle": "您访问的页面不存在或已被移除。",
       "generalTitle": "页面出错了",
       "generalSubtitle": "请稍后再试；如果一直出错，请刷新页面。",
+      "unauthorizedTitle": "未授权访问",
+      "unauthorizedSubtitle": "请使用有效账号登录后再访问此页面。",
+      "forbiddenTitle": "无权访问",
+      "forbiddenSubtitle": "你没有权限查看此页面。",
+      "maintenanceTitle": "服务维护中",
+      "maintenanceSubtitle": "站点暂时不可用或正在维护，请稍后再试。",
+      "reload": "刷新重试",
       "goHome": "返回首页",
       "goBack": "返回上一页",
       "goPortal": "前往官网首页",
@@ -277,6 +286,9 @@
         "content_blocked": "内容被拦截：请求内容触发了内容安全策略。",
         "invalid_request_body": "请求体读取失败，上传可能中断了，请重新发送请求。",
         "service_unavailable": "计费服务暂时不可用，请稍后重试。",
+        "gateway_checkout_failed": "支付渠道创建收银台失败，请稍后重试。",
+        "rate_limiter_unavailable": "限流服务暂时不可用，请稍后重试。",
+        "max_charge_per_call_exceeded": "本次请求预估费用超过站点单次调用上限，请降低输出上限或联系客服。",
         "billing_currency_unsupported": "站点的币种设置无法计费，计费已暂停，请联系运营方。"
       }
     },
@@ -411,6 +423,8 @@
         "exportCsv": "导出 CSV",
         "exporting": "正在导出...",
         "exported": "已导出 {{n}} 条流水。",
+        "exportedFile": "账单流水 CSV 已开始下载。",
+        "exportIncomplete": "流水导出中途中断，文件可能不完整，请稍后重试。",
         "types": {
           "topup": "充值",
           "usage": "调用扣费",
@@ -502,7 +516,7 @@
         "rebateFixedEvery": "好友的每笔付款订单，你都获得 {{amount}} 返佣，不超过订单金额。",
         "rebateInviteeCap": "来自同一位好友的返佣累计最多 {{amount}}。",
         "historyTitle": "返佣记录",
-        "historyNote": "显示最近 50 条。",
+        "historyNote": "按时间倒序列出全部邀请返佣与冲回记录。",
         "invitee": "被邀请人",
         "orderAmount": "订单金额",
         "rebateAmount": "返佣",

@@ -10,7 +10,7 @@
 //   关闭记录按 id + updated_at 记：运营方修改公告后会重新显示；只保留仍在列表里的记录，不会无限增长。
 //   公告正文是纯文本或 Markdown，只能经 SafeMarkdown 渲染，不能当 HTML。
 import { useState } from 'react';
-import { X } from 'lucide-react';
+import { Pin, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import type { Announcement } from '../api';
@@ -67,6 +67,12 @@ export function AnnouncementBar() {
           <div key={a.id} role={a.level === 'info' ? 'status' : 'alert'} className={cn('text-sm', LEVEL_STYLES[a.level] ?? LEVEL_STYLES.info)}>
             <div className='mx-auto flex max-w-[1360px] items-start gap-3 px-4 py-2.5 sm:px-6'>
               <div className='min-w-0 flex-1 break-words'>
+                {a.pinned && (
+                  <span className='bg-foreground/10 mr-2 inline-flex items-center gap-1 rounded px-1.5 py-0.5 align-middle text-[11px] font-medium'>
+                    <Pin className='size-3' aria-hidden='true' />
+                    {t('commercial.portal.pinned')}
+                  </span>
+                )}
                 {title && <span className='mr-2 font-semibold'>{title}</span>}
                 {body && <SafeMarkdown inline text={body} className='inline' />}
               </div>

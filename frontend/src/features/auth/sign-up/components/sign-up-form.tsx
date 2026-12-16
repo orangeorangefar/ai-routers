@@ -26,6 +26,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { useProjectStore } from '@/stores/projectStore';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -61,6 +62,7 @@ function createSchema(t: (key: string) => string, opts: { emailCode: boolean; in
         ? z.string().trim().regex(/^\d{6}$/, { message: t('commercial.auth.signUp.emailCodeRequired') })
         : z.string(),
       inviteCode: opts.inviteRequired ? z.string().trim().min(1, { message: t('commercial.auth.signUp.inviteCodeRequired') }) : z.string().trim(),
+      acceptLegal: z.boolean().refine((v) => v === true, { message: t('commercial.auth.signUp.legalRequired') }),
     })
     .refine((data) => data.password === data.confirmPassword, {
       message: t('commercial.auth.signUp.passwordsMismatch'),
@@ -144,7 +146,7 @@ function CommercialSignUpForm({
   const schema = createSchema(t, { emailCode: needEmailCode, inviteRequired });
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),
-    defaultValues: { email: '', firstName: '', lastName: '', password: '', confirmPassword: '', emailCode: '', inviteCode: referralCode },
+    defaultValues: { email: '', firstName: '', lastName: '', password: '', confirmPassword: '', emailCode: '', inviteCode: referralCode, acceptLegal: false },
   });
 
   const renewTurnstile = () => {
@@ -391,21 +393,41 @@ function CommercialSignUpForm({
         />
         {siteKey && <Turnstile key={turnstileKey} siteKey={siteKey} onToken={setTurnstileToken} />}
 
-        <p className='text-muted-foreground text-xs leading-relaxed' data-testid='sign-up-legal'>
-          <Trans
-            i18nKey='commercial.auth.signUp.legalConsent'
-            values={{
-              termsTitle: terms.data?.title || t('commercial.legal.termsTitle'),
-              privacyTitle: privacy.data?.title || t('commercial.legal.privacyTitle'),
-              termsVersion: terms.data ? t('commercial.auth.signUp.legalVersion', { version: terms.data.version }) : '',
-              privacyVersion: privacy.data ? t('commercial.auth.signUp.legalVersion', { version: privacy.data.version }) : '',
-            }}
-            components={{
-              terms: <Link to='/terms' target='_blank' className='text-foreground font-medium underline underline-offset-4' />,
-              privacy: <Link to='/privacy' target='_blank' className='text-foreground font-medium underline underline-offset-4' />,
-            }}
-          />
-        </p>
+        <FormField
+          control={form.control}
+          name='acceptLegal'
+          render={({ field }) => (
+            <FormItem className='space-y-1' data-testid='sign-up-legal'>
+              <div className='flex items-start gap-2'>
+                <FormControl>
+                  <Checkbox
+                    id='sign-up-legal-checkbox'
+                    checked={field.value}
+                    onCheckedChange={(v) => field.onChange(v === true)}
+                    className='mt-0.5'
+                    data-testid='sign-up-legal-checkbox'
+                  />
+                </FormControl>
+                <FormLabel htmlFor='sign-up-legal-checkbox' className='text-muted-foreground block text-xs leading-relaxed font-normal'>
+                  <Trans
+                    i18nKey='commercial.auth.signUp.legalConsent'
+                    values={{
+                      termsTitle: terms.data?.title || t('commercial.legal.termsTitle'),
+                      privacyTitle: privacy.data?.title || t('commercial.legal.privacyTitle'),
+                      termsVersion: terms.data ? t('commercial.auth.signUp.legalVersion', { version: terms.data.version }) : '',
+                      privacyVersion: privacy.data ? t('commercial.auth.signUp.legalVersion', { version: privacy.data.version }) : '',
+                    }}
+                    components={{
+                      terms: <Link to='/terms' target='_blank' className='text-foreground font-medium underline underline-offset-4' />,
+                      privacy: <Link to='/privacy' target='_blank' className='text-foreground font-medium underline underline-offset-4' />,
+                    }}
+                  />
+                </FormLabel>
+              </div>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
 
         {error && (
           <p role='alert' className='text-destructive text-sm' data-testid='sign-up-error'>

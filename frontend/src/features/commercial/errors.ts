@@ -48,18 +48,21 @@ export const KNOWN_ERROR_CODES = [
   'plan_switch_blocked',
   'plan_expiry_too_late',
   'topup_limit_new_account',
+  'gateway_checkout_failed',
   // API gateway billing
   'insufficient_balance',
   'wallet_in_debt',
   'too_many_inflight',
   'rate_limit_exceeded',
   'daily_spend_cap_exceeded',
+  'max_charge_per_call_exceeded',
   'model_not_priced',
   'account_disabled',
   'content_blocked',
   'invalid_request_body',
   // 503 with type billing_unavailable: the code is what tells the two apart
   'service_unavailable',
+  'rate_limiter_unavailable',
   'billing_currency_unsupported',
 ] as const;
 

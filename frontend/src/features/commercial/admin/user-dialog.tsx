@@ -7,7 +7,7 @@
 //   frontend/src/locales/en/commercialAdmin.json
 //   frontend/src/locales/zh-CN/commercialAdmin.json
 // 注意事项:
-//   后端没有按用户查扣费明细的 Owner 接口：这里下载全站报表 CSV 后按 user_id 列过滤，区间越长下载越大。
+//   后端 /manage/reports/export 支持 ?user_id= 筛选，前端只下载该用户的报表 CSV。
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -297,7 +297,7 @@ function ChargesSection({ userId }: { userId: number }) {
 
   const load = useMutation({
     mutationFn: async (range: string) => {
-      const { blob } = await adminApi.downloadReport({ days: Number(range) });
+      const { blob } = await adminApi.downloadReport({ days: Number(range) }, userId);
       const text = await blob.text();
       // A cut-off export would pass for a complete one once filtered: the marker row has no user_id.
       if (reportExportIncomplete(text)) throw new Error(REPORT_INCOMPLETE);

@@ -99,6 +99,7 @@ export const SETTING_FIELDS: Record<string, SettingKind> = {
   max_inflight_per_user: 'int',
   default_rpm_per_user: 'int',
   default_daily_spend_cap_micro: 'usd',
+  max_charge_per_call_micro: 'usd?',
   quota_timezone: 'text',
 
   invite_rebate_enabled: 'bool',
@@ -115,6 +116,7 @@ export const SETTING_FIELDS: Record<string, SettingKind> = {
   moderation_enabled: 'bool',
   moderation_action: 'text',
   moderation_keywords: 'text',
+  moderation_hit_retention_days: 'int?',
 
   'payment.sandbox_enabled': 'bool',
   'payment.easypay_enabled': 'bool',
@@ -128,6 +130,7 @@ export const SETTING_FIELDS: Record<string, SettingKind> = {
   'payment.alipay_private_key': 'secret',
   'payment.alipay_public_key': 'secret',
   'payment.alipay_gateway_url': 'text',
+  'payment.alipay_seller_id': 'text',
   'payment.alipay_wap_enabled': 'bool',
   'payment.wechat_enabled': 'bool',
   'payment.wechat_app_id': 'text',

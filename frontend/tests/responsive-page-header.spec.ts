@@ -256,6 +256,36 @@ test.describe('Responsive Page Header', () => {
   })
 
   test('switching languages remeasures description and restores the preference', async ({ page }) => {
+    let mockedLanguage: string | null = null
+    let lastMe: Record<string, unknown> | null = null
+    await page.route('**/admin/graphql', async (route) => {
+      const body = route.request().postDataJSON() as { query?: string; variables?: { input?: { preferLanguage?: string } } } | null
+      const q = body?.query ?? ''
+      if (q.includes('mutation UpdateMe')) {
+        const next = body?.variables?.input?.preferLanguage
+        if (next) mockedLanguage = next
+        return route.fulfill({
+          json: {
+            data: {
+              updateMe: {
+                ...(lastMe ?? { email: 'admin@example.com', firstName: 'Admin', lastName: '', isOwner: true, avatar: '' }),
+                preferLanguage: mockedLanguage ?? 'en',
+              },
+            },
+          },
+        })
+      }
+      if (/\bquery\s+Me\b/.test(q) || (q.includes('\n  me {') && !q.includes('mutation'))) {
+        const response = await route.fetch()
+        const json = (await response.json()) as { data?: { me?: Record<string, unknown> } }
+        if (json?.data?.me) {
+          lastMe = { ...json.data.me }
+          if (mockedLanguage) json.data.me.preferLanguage = mockedLanguage
+        }
+        return route.fulfill({ response, json })
+      }
+      return route.continue()
+    })
     await openPage(page, '/data-storages', { width: 900, height: 800 })
     const description = page.locator(DESCRIPTION)
     const toggle = page.locator(TOGGLE)

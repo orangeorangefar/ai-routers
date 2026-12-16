@@ -297,7 +297,7 @@
       "revokeDesc": "The user has to sign in again on every device; API keys keep working.",
       "sessionsRevoked": "The user's sessions are revoked",
       "chargesTitle": "Charges",
-      "chargesDesc": "View or export this user's usage charges, plans, refunds and credits in the range (filtered from the site-wide report; longer ranges are slower).",
+      "chargesDesc": "View or export this user's usage charges, plans, refunds and credits in the range (filtered on the server by user).",
       "chargesRange": "Range",
       "chargesExport": "Export CSV",
       "chargesIncomplete": "The report export stopped midway, so these charges are incomplete. Try again later.",
@@ -391,6 +391,8 @@
       "price": "Price per call (USD)",
       "priceHint": "Retail price, 0–1000",
       "priceInvalid": "Enter an amount from 0 to 1000",
+      "description": "Description",
+      "descriptionPlaceholder": "Optional note (e.g. resolution or unit)",
       "toggle": "Enable the price of {{model}}",
       "empty": "No per-call prices yet",
       "saved": "Price saved",
@@ -441,6 +443,7 @@
       "titleRequired": "Fill in the Chinese or the English title",
       "body": "Body (Markdown)",
       "level": "Level",
+      "pinned": "Pinned",
       "window": "Shown",
       "now": "now",
       "forever": "no end",
@@ -478,8 +481,11 @@
       "unchanged": "Nothing changed, so the version stays"
     },
     "audit": {
-      "desc": "What System Owners did in the commercial console. Filtering is by action only.",
+      "desc": "What System Owners did in the commercial console. Filter by action and date range.",
       "allActions": "All actions",
+      "fromDate": "From",
+      "toDate": "To",
+      "clearDates": "Clear",
       "actor": "Actor",
       "action": "Action",
       "target": "Target",
@@ -503,6 +509,7 @@
       "secretHint": "*** means saved: leave it to keep it, clear it and save to remove it.",
       "pemPlaceholder": "Paste the whole PEM, BEGIN/END lines included",
       "savedConfigHint": "Tests use the saved settings; save your changes first.",
+      "dbOverridesNotice": "Once saved, settings stored in the database override config.yml defaults (except fields locked by the server config).",
       "smtpTestTo": "Send a test email",
       "smtpTestPlaceholder": "Recipient; blank sends it to you",
       "smtpTest": "Send",
@@ -522,7 +529,7 @@
       "sectionDesc": {
         "brand": "Shown in the portal, footer and emails; blank items are hidden.",
         "smtp": "Used for sign-up codes, password resets and alert emails.",
-        "turnstile": "Both keys turn it on for sign-up, email codes and password resets; sign-in does not use it.",
+        "turnstile": "Both keys turn it on for sign-in, sign-up, email codes and password resets.",
         "alerts": "Alerts are POSTed to the webhook as JSON {kind, key, payload, at}; one kind+key is sent at most once per 10 minutes.",
         "moderation": "Checks request input against keywords; matches show on the Moderation tab."
       },
@@ -540,6 +547,7 @@
         "billing_unavailable": "The reservation store is unavailable, so metered requests are refused.",
         "settlement_failed": "Settling usage, a per-call charge, an estimate or a reconcile run failed.",
         "rate_limiter_unavailable": "The rate limiter store (RPM or sign-up limits) is unavailable.",
+        "charge_exceeded_cap": "A settled charge exceeded the configured per-call spend cap.",
         "payment_settle_failed": "A successful payment from a callback or query could not be booked.",
         "payment_query_failed": "Polling the gateway about a pending order failed.",
         "payment_callback_rejected": "A payment callback failed verification (logged at a capped rate).",
@@ -738,6 +746,10 @@
           "label": "Default daily spend cap (USD)",
           "hint": "0 means no cap; set it per user under Users"
         },
+        "max_charge_per_call_micro": {
+          "label": "Max charge per call (USD)",
+          "hint": "Blank uses the default ($50); 0 means unlimited"
+        },
         "quota_timezone": {
           "label": "Quota and report time zone",
           "hint": "An IANA zone name; blank means Asia/Shanghai"
@@ -787,6 +799,10 @@
           "label": "Rules",
           "hint": "One per line: a keyword matches as a case-insensitive substring; a line starting with re: is a Go regular expression"
         },
+        "moderation_hit_retention_days": {
+          "label": "Hit retention (days)",
+          "hint": "Blank uses the default (180 days); 0 keeps hits forever, max 3650"
+        },
         "payment": {
           "sandbox_enabled": {
             "label": "Sandbox payments",
@@ -827,6 +843,10 @@
           "alipay_gateway_url": {
             "label": "Gateway URL",
             "hint": "Blank uses the default gateway"
+          },
+          "alipay_seller_id": {
+            "label": "Seller ID (PID)",
+            "hint": "Optional: verify the callback seller_id matches your merchant PID"
           },
           "alipay_wap_enabled": {
             "label": "Mobile web payments",

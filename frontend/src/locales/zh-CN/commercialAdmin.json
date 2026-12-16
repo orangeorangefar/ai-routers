@@ -297,7 +297,7 @@
       "revokeDesc": "该用户在所有设备上都需要重新登录，API Key 不受影响。",
       "sessionsRevoked": "已撤销该用户的会话",
       "chargesTitle": "扣费明细",
-      "chargesDesc": "查看或导出该用户在区间内的用量扣费、套餐、退款与赠送记录（从全站报表中筛选，区间越长越慢）。",
+      "chargesDesc": "查看或导出该用户在区间内的用量扣费、套餐、退款与赠送记录（服务端按用户筛选）。",
       "chargesRange": "导出区间",
       "chargesExport": "导出 CSV",
       "chargesIncomplete": "报表导出中途中断，扣费数据不全，请稍后重试。",
@@ -391,6 +391,8 @@
       "price": "每次价格 (USD)",
       "priceHint": "零售价，0–1000",
       "priceInvalid": "请输入 0–1000 的金额",
+      "description": "说明",
+      "descriptionPlaceholder": "可选备注（如分辨率或计费单位）",
       "toggle": "启用 {{model}} 的价格",
       "empty": "还没有按次价格",
       "saved": "价格已保存",
@@ -441,6 +443,7 @@
       "titleRequired": "中文或英文标题至少填一个",
       "body": "正文（Markdown）",
       "level": "级别",
+      "pinned": "置顶",
       "window": "展示时间",
       "now": "立即",
       "forever": "长期",
@@ -478,8 +481,11 @@
       "unchanged": "内容没有变化，版本未更新"
     },
     "audit": {
-      "desc": "系统 Owner 在商业运营后台的操作记录。后端暂只支持按动作筛选。",
+      "desc": "系统 Owner 在商业运营后台的操作记录，支持按动作与日期区间筛选。",
       "allActions": "全部动作",
+      "fromDate": "开始日期",
+      "toDate": "结束日期",
+      "clearDates": "清空",
       "actor": "操作人",
       "action": "动作",
       "target": "对象",
@@ -503,6 +509,7 @@
       "secretHint": "*** 表示已保存：不改动则保留，清空后保存即删除。",
       "pemPlaceholder": "粘贴完整 PEM（含 BEGIN/END 行）",
       "savedConfigHint": "测试使用已保存的设置，修改后请先保存。",
+      "dbOverridesNotice": "后台保存过一次后，数据库中的运行时设置将覆盖 config.yml 的默认值（受服务器配置锁定的字段除外）。",
       "smtpTestTo": "发送测试邮件",
       "smtpTestPlaceholder": "收件地址，留空发给自己",
       "smtpTest": "发送",
@@ -522,7 +529,7 @@
       "sectionDesc": {
         "brand": "显示在门户、页脚和邮件里的信息；留空的项目不展示。",
         "smtp": "用于注册验证码、找回密码和告警邮件。",
-        "turnstile": "两个密钥都填写后启用，用于注册、邮箱验证码和找回密码；登录不使用人机验证。",
+        "turnstile": "两个密钥都填写后启用，同时保护登录、注册、邮箱验证码和找回密码。",
         "alerts": "告警以 JSON {kind, key, payload, at} POST 到 Webhook；同一 kind+key 10 分钟内只发一次。",
         "moderation": "按关键词检查请求输入；命中记录见“内容审核”标签页。"
       },
@@ -540,6 +547,7 @@
         "billing_unavailable": "预扣存储不可用，计费请求一律拒绝。",
         "settlement_failed": "用量结算、按次扣费、预估扣费或对账失败。",
         "rate_limiter_unavailable": "限流存储不可用（RPM 或注册限流）。",
+        "charge_exceeded_cap": "单次请求结算金额超过了配置的单次调用上限。",
         "payment_settle_failed": "支付成功的通知或查询结果入账失败。",
         "payment_query_failed": "轮询待支付订单时网关查询失败。",
         "payment_callback_rejected": "收到验签失败的支付回调（每分钟限量记录）。",
@@ -738,6 +746,10 @@
           "label": "默认每日消费上限 (USD)",
           "hint": "0 表示不限；可在用户管理中单独设置"
         },
+        "max_charge_per_call_micro": {
+          "label": "单次调用费用上限 (USD)",
+          "hint": "留空使用默认值（$50）；0 表示不限"
+        },
         "quota_timezone": {
           "label": "额度与报表时区",
           "hint": "IANA 时区名，留空为 Asia/Shanghai"
@@ -787,6 +799,10 @@
           "label": "规则",
           "hint": "每行一条：普通关键词按不区分大小写的子串匹配；以 re: 开头的是 Go 正则表达式"
         },
+        "moderation_hit_retention_days": {
+          "label": "命中记录保留天数",
+          "hint": "留空使用默认值（180 天）；0 表示永久保留，最大 3650"
+        },
         "payment": {
           "sandbox_enabled": {
             "label": "沙箱支付",
@@ -827,6 +843,10 @@
           "alipay_gateway_url": {
             "label": "网关地址",
             "hint": "留空使用默认网关"
+          },
+          "alipay_seller_id": {
+            "label": "收款方 PID（seller_id）",
+            "hint": "可选：校验异步回调中的 seller_id 是否与商户 PID 一致"
           },
           "alipay_wap_enabled": {
             "label": "手机网站支付",

@@ -14,6 +14,7 @@ import type { UseQueryResult } from '@tanstack/react-query';
 import { Calculator, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
+import { usePublicBrand } from '@/config/brand';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -215,12 +216,15 @@ function ModelRow({ m, currency, cnyPerUsd }: { m: PublicModelPricing; currency:
 
 export function PricingSection({ pricing }: { pricing: UseQueryResult<PublicPricing> }) {
   const { t } = useTranslation();
-  const [currency, setCurrency] = useState<DisplayCurrency>('USD');
+  const { brand } = usePublicBrand();
+  const [selectedCurrency, setCurrency] = useState<DisplayCurrency | null>(null);
   const [search, setSearch] = useState('');
   const [developer, setDeveloper] = useState('all');
   const [capability, setCapability] = useState<Capability>('all');
   const models = pricing.data?.models ?? NO_MODELS;
   const cnyPerUsd = pricing.data?.cny_per_usd ?? 0;
+  const defaultCurrency: DisplayCurrency = brand.default_currency === 'CNY' ? 'CNY' : 'USD';
+  const currency: DisplayCurrency = selectedCurrency ?? defaultCurrency;
   const shown: DisplayCurrency = cnyPerUsd > 0 ? currency : 'USD';
 
   const developers = useMemo(() => [...new Set(models.map((m) => m.developer).filter(Boolean))].sort(), [models]);

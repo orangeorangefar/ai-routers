@@ -25,7 +25,7 @@ after(async () => { await browser?.close(); await server?.close(); if (cache) aw
 
 async function fixture({ mobile = false, withPage = false, noHello = false } = {}) {
   let silent = noHello;
-  const page = await browser.newPage();
+  const page = await browser.newPage({ locale: 'en-US' });
   const calls = [], sessions = [];
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));

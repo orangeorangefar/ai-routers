@@ -174,13 +174,20 @@ export function useOIDCAuthorize(redirect?: string) {
   });
 }
 
-export function useOIDCExchange() {
+export interface OIDCExchangeInput {
+  code?: string;
+  mfa_token?: string;
+  totp_code?: string;
+  recovery_code?: string;
+}
+
+export function useOIDCExchange(options?: { onMfaRequired?: (mfaToken: string, invalid: boolean) => void; onError?: (error: unknown) => void }) {
   const { setUser, setAccessToken } = useAuthStore((state) => state.auth);
   const router = useRouter();
 
   return useMutation({
-    mutationFn: async (code: string) => {
-      return await authApi.exchangeOIDCCode(code);
+    mutationFn: async (input: string | OIDCExchangeInput) => {
+      return await authApi.exchangeOIDCCode(input);
     },
     onSuccess: (response) => {
       const data = response.data;
@@ -216,6 +223,19 @@ export function useOIDCExchange() {
       void landingPathAfterSignIn(data.user).then((redirectPath) => router.navigate({ to: redirectPath }));
     },
     onError: (error: unknown) => {
+      const resp = error && typeof error === 'object' && 'response' in error ? (error as { response?: unknown }).response : null;
+      const body = resp && typeof resp === 'object' ? (resp as Record<string, unknown>) : null;
+      const nested = body?.error && typeof body.error === 'object' ? (body.error as Record<string, unknown>) : null;
+      const code = typeof body?.code === 'string' ? body.code : typeof nested?.code === 'string' ? nested.code : '';
+      const mfaToken = typeof body?.mfa_token === 'string' ? body.mfa_token : '';
+      if ((code === 'mfa_required' || code === 'mfa_invalid') && options?.onMfaRequired) {
+        options.onMfaRequired(mfaToken, code === 'mfa_invalid');
+        return;
+      }
+      if (options?.onError) {
+        options.onError(error);
+        return;
+      }
       toast.error(i18n.t('auth.signIn.oidc.failed'), { description: error instanceof Error ? error.message : undefined });
       router.navigate({ to: '/sign-in', search: { redirect: consumeOIDCRedirect() } });
     },
