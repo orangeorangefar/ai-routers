@@ -11,6 +11,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -55,18 +56,39 @@ func (s *Store) InsertAuditLog(ctx context.Context, e *AuditLog) error {
 
 // ListAuditLogs returns the newest entries first; an empty action matches all actions.
 func (s *Store) ListAuditLogs(ctx context.Context, action string, limit, offset int) ([]AuditLog, int64, error) {
-	where, args := "", []any{}
+	return s.ListAuditLogsRange(ctx, action, nil, nil, limit, offset)
+}
+
+// ListAuditLogsRange returns the newest entries first, optionally filtered by action and [from, to) in UTC.
+func (s *Store) ListAuditLogsRange(ctx context.Context, action string, from, to *time.Time, limit, offset int) ([]AuditLog, int64, error) {
+	var (
+		clauses []string
+		args    []any
+	)
 	if action != "" {
-		where, args = " WHERE action = ?", append(args, action)
+		clauses = append(clauses, "action = ?")
+		args = append(args, action)
+	}
+	if from != nil {
+		clauses = append(clauses, "created_at >= ?")
+		args = append(args, from.UTC())
+	}
+	if to != nil {
+		clauses = append(clauses, "created_at < ?")
+		args = append(args, to.UTC())
+	}
+	where := ""
+	if len(clauses) > 0 {
+		where = " WHERE " + strings.Join(clauses, " AND ")
 	}
 	var total int64
-	if err := s.db.QueryRowContext(ctx, s.rebind(`SELECT COUNT(*) FROM commercial_audit_logs`+where), args...).Scan(&total); err != nil {
+	if err := s.db.QueryRowContext(ctx, s.rebind(`SELECT COUNT(*) FROM commercial_audit_logs`+where), args...).Scan(&total); err != nil { //nolint:gosec // static predicate clauses with bound parameters
 		return nil, 0, err
 	}
 	rows, err := s.db.QueryContext(ctx, s.rebind(`
 		SELECT id, actor_user_id, action, target_type, target_id, detail_json, ip, created_at
 		FROM commercial_audit_logs`+where+` ORDER BY id DESC LIMIT ? OFFSET ?
-	`), append(args, limit, offset)...)
+	`), append(args, limit, offset)...) //nolint:gosec // static predicate clauses with bound parameters
 	if err != nil {
 		return nil, 0, err
 	}

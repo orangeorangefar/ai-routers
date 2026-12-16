@@ -6,11 +6,10 @@
 //   internal/commercial/handlers_accounts.go
 //   internal/commercial/fx_module.go
 // 注意事项:
-//   按秒判定：auth_time 早于 revoked_before（向下取整到秒）的会话失效，与吊销同一秒登录的会话保留。
+//   按秒判定：auth_time 早于 revoked_before（向下取整到秒）的会话失效；与吊销同一秒内签发的会话保留，以免改密/重置后同一秒内重新登录立即被拒。
 //   本进程吊销立即生效，其他副本最多晚一个缓存周期（30 秒）。
 //   只在 commercial.enabled 时安装钩子；关闭时 JWT 校验和改密流程与上游完全一致。
-//   快照在锁内重载，所有 JWT 请求都等它：重载不用触发请求自己的 ctx（客户端断开不能让重载失败），限时 2 秒；
-//   首次加载失败后 1 秒内的请求直接拒绝，不再逐个查库。
+//   快照用 RWMutex 读、锁外 singleflight 合并重载，避免并发 JWT 校验相互阻塞；用单调代次（gen）防止旧重载覆盖刚写入的吊销。
 
 package commercial
 
@@ -20,6 +19,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"golang.org/x/sync/singleflight"
 
 	"github.com/looplj/axonhub/internal/contexts"
 	"github.com/looplj/axonhub/internal/log"
@@ -47,7 +48,9 @@ func (r sessionRevocation) revokes(authTime time.Time) bool {
 
 // revocationCache is a snapshot of the revocations that can still match a live token.
 type revocationCache struct {
-	mu       sync.Mutex
+	mu       sync.RWMutex
+	sf       singleflight.Group
+	gen      uint64
 	loadedAt time.Time
 	retryAt  time.Time // with no snapshot yet: when a failed load may be tried again
 	loadErr  error     // why the last load failed, with no snapshot yet
@@ -55,28 +58,47 @@ type revocationCache struct {
 	users    map[int]sessionRevocation // nil until the first successful load
 }
 
-// installAccountHooks lets session revocation reject JWTs and react to password changes. Nothing is
-// installed when commercial is disabled, so upstream auth behaves as before.
+type revocationSnapshot struct {
+	global sessionRevocation
+	users  map[int]sessionRevocation
+}
+
+// installAccountHooks lets session revocation reject JWTs and react to password changes and deactivation.
+// Nothing is installed when commercial is disabled, so upstream auth behaves as before.
 func installAccountHooks(cfg Config, svc *Service, auth *biz.AuthService) {
 	if !cfg.Enabled {
 		return
 	}
 	auth.SessionValidator = svc.ValidateSession
 	auth.UserService.OnPasswordChanged = svc.HandlePasswordChanged
+	auth.UserService.OnUserDeactivated = svc.HandleUserDeactivated
 }
 
 // ValidateSession is biz.AuthService.SessionValidator. Until the first snapshot loads it fails closed;
 // after that a failed reload keeps the last snapshot for another period and raises an alert.
 func (s *Service) ValidateSession(ctx context.Context, userID int, authTime time.Time) error {
 	c := &s.acct.revocations
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if now := time.Now(); now.Sub(c.loadedAt) >= sessionRevocationTTL && !now.Before(c.retryAt) {
-		loadCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sessionRevocationLoadTimeout)
-		err := c.reload(loadCtx, s.store)
-		cancel()
+	now := time.Now()
+	c.mu.RLock()
+	needReload := now.Sub(c.loadedAt) >= sessionRevocationTTL && !now.Before(c.retryAt)
+	startGen := c.gen
+	users, global, loadErr := c.users, c.global, c.loadErr
+	c.mu.RUnlock()
+
+	if needReload {
+		v, err, _ := c.sf.Do("reload", func() (any, error) {
+			loadCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sessionRevocationLoadTimeout)
+			defer cancel()
+			return loadRevocationSnapshot(loadCtx, s.store)
+		})
+		c.mu.Lock()
 		switch {
 		case err == nil:
+			if snap, ok := v.(revocationSnapshot); ok && c.gen == startGen {
+				c.global, c.users = snap.global, snap.users
+				c.loadedAt = time.Now()
+				c.loadErr = nil
+			}
 		case c.users == nil:
 			c.retryAt, c.loadErr = time.Now().Add(sessionRevocationRetry), err
 		default:
@@ -84,49 +106,54 @@ func (s *Service) ValidateSession(ctx context.Context, userID int, authTime time
 			log.Error(ctx, "using stale session revocations", log.Cause(err))
 			s.Alerter().Notify(ctx, "session_revocations_stale", "reload", map[string]any{"error": err.Error()})
 		}
+		users, global, loadErr = c.users, c.global, c.loadErr
+		c.mu.Unlock()
 	}
-	if c.users == nil {
-		return fmt.Errorf("load session revocations: %w", c.loadErr)
+	if users == nil {
+		return fmt.Errorf("load session revocations: %w", loadErr)
 	}
-	if c.global.revokes(authTime) || c.users[userID].revokes(authTime) {
+	if global.revokes(authTime) || users[userID].revokes(authTime) {
 		return ErrSessionRevoked
 	}
 	return nil
 }
 
-func (c *revocationCache) reload(ctx context.Context, store *Store) error {
+func loadRevocationSnapshot(ctx context.Context, store *Store) (revocationSnapshot, error) {
 	// Older revocations cannot match a live token: biz rejects sessions older than AdminSessionMaximum.
 	rows, err := store.ListSessionRevocations(ctx, time.Now().Add(-biz.AdminSessionMaximum))
 	if err != nil {
-		return err
+		return revocationSnapshot{}, err
 	}
-	c.global, c.users = sessionRevocation{}, make(map[int]sessionRevocation, len(rows))
+	snap := revocationSnapshot{users: make(map[int]sessionRevocation, len(rows))}
 	for _, r := range rows {
 		rev := sessionRevocation{before: r.RevokedBefore, kept: r.KeptAuthTime}
 		if r.UserID == 0 {
-			c.global = rev
+			snap.global = rev
 		} else {
-			c.users[r.UserID] = rev
+			snap.users[r.UserID] = rev
 		}
 	}
-	c.loadedAt = time.Now()
-	return nil
+	return snap, nil
 }
 
-// revokeSessions ends the sessions of userID (0: everyone) that signed in before the current second,
-// except the one whose auth_time is keep (zero: none).
+// revokeSessions ends the sessions of userID (0: everyone) that signed in before the cut-off,
+// except the one whose auth_time is keep (zero: none, including sessions created in the current second).
 func (s *Service) revokeSessions(ctx context.Context, userID int, keep time.Time) error {
 	var kept int64
+	// auth_time has whole seconds, so the cut-off truncates to the current second so a fresh sign-in
+	// immediately after a password reset (within the same second) is not rejected.
+	cutoff := time.Now().Truncate(time.Second)
 	if !keep.IsZero() {
 		kept = keep.Unix()
 	}
-	// auth_time has whole seconds, so the cut-off does too.
-	if err := s.store.RevokeSessions(ctx, userID, time.Now().Truncate(time.Second), kept); err != nil {
+	if err := s.store.RevokeSessions(ctx, userID, cutoff, kept); err != nil {
 		return err
 	}
 	c := &s.acct.revocations
 	c.mu.Lock()
+	c.gen++
 	c.loadedAt = time.Time{}
+	c.sf.Forget("reload")
 	c.mu.Unlock()
 	return nil
 }
@@ -168,6 +195,7 @@ func (s *Service) AdminRevokeUserSessions(ctx context.Context, userID int) error
 	if err := s.revokeSessions(ctx, userID, time.Time{}); err != nil {
 		return err
 	}
+	s.CancelUserStreams(userID)
 	s.Audit(ctx, "session.revoke_user", "user", strconv.Itoa(userID), nil)
 	return nil
 }
@@ -180,6 +208,7 @@ func (s *Service) AdminRevokeAllSessions(ctx context.Context) error {
 	if err := s.revokeSessions(ctx, 0, time.Time{}); err != nil {
 		return err
 	}
+	s.CancelAllStreams()
 	s.Audit(ctx, "session.revoke_all", "session", "all", nil)
 	return nil
 }

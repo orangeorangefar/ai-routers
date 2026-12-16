@@ -154,6 +154,7 @@ func NewGraphqlHandlers(deps Dependencies) *GraphqlHandler {
 	gqlSrv.AroundResponses(endpointProtocolErrorStatus)
 	gqlSrv.Use(graphqlTransactions(deps.Ent))
 	gqlSrv.SetErrorPresenter(presentGraphqlError)
+	gqlSrv.AroundFields(costmask.FilterProbeMiddleware())
 	if deps.HideUpstreamCost != nil {
 		gqlSrv.AroundFields(costmask.Middleware(deps.HideUpstreamCost))
 	}
@@ -316,6 +317,7 @@ func configurePluginGraphQL(srv interface {
 	srv.AroundOperations(rejectPluginGraphqlOperation)
 	srv.Use(graphqlTransactions(client))
 	srv.SetErrorPresenter(presentGraphqlError)
+	srv.AroundFields(costmask.FilterProbeMiddleware())
 	if hideCost != nil {
 		srv.AroundFields(costmask.Middleware(hideCost))
 	}

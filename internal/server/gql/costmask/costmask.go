@@ -17,14 +17,17 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/99designs/gqlgen/graphql"
 
+	"github.com/looplj/axonhub/internal/authz"
 	"github.com/looplj/axonhub/internal/ent"
 	"github.com/looplj/axonhub/internal/ent/privacy"
 	"github.com/looplj/axonhub/internal/objects"
+	"github.com/looplj/axonhub/internal/scopes"
 )
 
 // Fields lists the upstream cost and upstream exchange fields per GraphQL object type, across the admin and
@@ -49,7 +52,39 @@ var Fields = map[string][]string{
 // ErrHiddenFilter rejects a filter whose row count would reveal data the caller is not shown.
 var ErrHiddenFilter = fmt.Errorf("%w: filters on upstream cost, upstream request details, channels, data storages or members' other memberships need system read access", privacy.Deny)
 
-// Middleware masks Fields, and rejects arguments that probes flags, whenever hide reports true for the request.
+var (
+	errorURLPattern     = regexp.MustCompile(`(?i)\b(?:https?|wss?)://[^\s"'` + "`" + `<>]+`)
+	errorNetAddrPattern = regexp.MustCompile(`(?i)\b(dial\s+(?:tcp|udp)[46]?|lookup)\s+[^\s:;,)]+(?::\d+)?`)
+)
+
+// SanitizeErrorMessage removes upstream URLs, query parameters and dial/DNS targets from an error
+// message before exposing it to a tenant that cannot read upstream channel details.
+func SanitizeErrorMessage(msg string) string {
+	out := errorURLPattern.ReplaceAllString(msg, "[redacted-url]")
+	out = errorNetAddrPattern.ReplaceAllString(out, "$1 [redacted-host]")
+	return out
+}
+
+// FilterProbeMiddleware blocks cross-tenant hasXWith filters (channels, data storages, and other users'
+// memberships/keys/roles) unconditionally, even when commercial mode is disabled, unless the caller holds
+// the matching system-level read scope.
+func FilterProbeMiddleware() graphql.FieldMiddleware {
+	return func(ctx context.Context, next graphql.Resolver) (any, error) {
+		if fc := graphql.GetFieldContext(ctx); fc != nil && len(fc.Args) > 0 {
+			var found crossTenantProbes
+			scanCrossTenant(reflect.ValueOf(fc.Args), &found)
+			if (found.channel && !authz.HasScope(ctx, scopes.ScopeReadChannels)) ||
+				(found.dataStorage && !authz.HasScope(ctx, scopes.ScopeReadDataStorages)) ||
+				(found.userRel && !authz.HasScope(ctx, scopes.ScopeReadUsers)) {
+				return nil, ErrHiddenFilter
+			}
+		}
+		return next(ctx)
+	}
+}
+
+// Middleware masks Fields, sanitizes RequestExecution.errorMessage, and rejects arguments that probes flags,
+// whenever hide reports true for the request.
 func Middleware(hide func(context.Context) bool) graphql.FieldMiddleware {
 	return func(ctx context.Context, next graphql.Resolver) (any, error) {
 		if fc := graphql.GetFieldContext(ctx); fc != nil && len(fc.Args) > 0 && probes(reflect.ValueOf(fc.Args)) && hide(ctx) {
@@ -60,7 +95,22 @@ func Middleware(hide func(context.Context) bool) graphql.FieldMiddleware {
 			return res, err
 		}
 		fc := graphql.GetFieldContext(ctx)
-		if fc == nil || !slices.Contains(Fields[fc.Object], fc.Field.Name) || !hide(ctx) {
+		if fc == nil {
+			return res, nil
+		}
+		if fc.Object == "RequestExecution" && fc.Field.Name == "errorMessage" && hide(ctx) {
+			switch s := res.(type) {
+			case string:
+				return SanitizeErrorMessage(s), nil
+			case *string:
+				if s != nil {
+					clean := SanitizeErrorMessage(*s)
+					return &clean, nil
+				}
+			}
+			return res, nil
+		}
+		if !slices.Contains(Fields[fc.Object], fc.Field.Name) || !hide(ctx) {
 			return res, nil
 		}
 		if fc.Field.Definition != nil && fc.Field.Definition.Type.NonNull {
@@ -74,29 +124,80 @@ func Middleware(hide func(context.Context) bool) graphql.FieldMiddleware {
 }
 
 var (
-	usageLogWhere  = reflect.TypeFor[ent.UsageLogWhereInput]()
-	executionWhere = reflect.TypeFor[ent.RequestExecutionWhereInput]()
-	userWhere      = reflect.TypeFor[ent.UserWhereInput]()
+	usageLogWhere    = reflect.TypeFor[ent.UsageLogWhereInput]()
+	executionWhere   = reflect.TypeFor[ent.RequestExecutionWhereInput]()
+	userWhere        = reflect.TypeFor[ent.UserWhereInput]()
+	channelWhere     = reflect.TypeFor[ent.ChannelWhereInput]()
+	dataStorageWhere = reflect.TypeFor[ent.DataStorageWhereInput]()
 	// Every project's requests run through the same channels and data storages.
-	sharedWhere = []reflect.Type{reflect.TypeFor[ent.ChannelWhereInput](), reflect.TypeFor[ent.DataStorageWhereInput]()}
+	sharedWhere = []reflect.Type{channelWhere, dataStorageWhere}
 )
+
+type crossTenantProbes struct {
+	channel     bool
+	dataStorage bool
+	userRel     bool
+}
+
+func scanCrossTenant(v reflect.Value, out *crossTenantProbes) {
+	switch v.Kind() {
+	case reflect.Pointer, reflect.Interface:
+		if !v.IsNil() {
+			scanCrossTenant(v.Elem(), out)
+		}
+	case reflect.Slice, reflect.Array:
+		for i := range v.Len() {
+			scanCrossTenant(v.Index(i), out)
+		}
+	case reflect.Map:
+		for it := v.MapRange(); it.Next(); {
+			scanCrossTenant(it.Value(), out)
+		}
+	case reflect.Struct:
+		t := v.Type()
+		if t == channelWhere {
+			out.channel = true
+			return
+		}
+		if t == dataStorageWhere {
+			out.dataStorage = true
+			return
+		}
+		for i := range t.NumField() {
+			f := v.Field(i)
+			if f.IsZero() {
+				continue
+			}
+			name := t.Field(i).Name
+			if t == userWhere && strings.HasPrefix(name, "Has") && strings.HasSuffix(name, "With") {
+				out.userRel = true
+				continue
+			}
+			scanCrossTenant(f, out)
+		}
+	}
+}
 
 // probes reports whether v, a field's arguments, filters on upstream cost or upstream exchange fields, or reaches records outside the
 // current project: through a shared channel or data storage, or through a member's other memberships,
 // keys and roles. It looks inside custom inputs too, such as queryRequests(input: {where: ...}).
 func probes(v reflect.Value) bool {
+	return probesMode(v, true)
+}
+
+func probesMode(v reflect.Value, includeUpstream bool) bool {
 	switch v.Kind() {
 	case reflect.Pointer, reflect.Interface:
-		return !v.IsNil() && probes(v.Elem())
+		return !v.IsNil() && probesMode(v.Elem(), includeUpstream)
 	case reflect.Slice, reflect.Array:
 		for i := range v.Len() {
-			if probes(v.Index(i)) {
+			if probesMode(v.Index(i), includeUpstream) {
 				return true
 			}
 		}
 	case reflect.Map:
 		for it := v.MapRange(); it.Next(); {
-			if probes(it.Value()) {
+			if probesMode(it.Value(), includeUpstream) {
 				return true
 			}
 		}
@@ -112,13 +213,13 @@ func probes(v reflect.Value) bool {
 			}
 			name := t.Field(i).Name
 			switch {
-			case t == usageLogWhere && (strings.HasPrefix(name, "TotalCost") || strings.HasPrefix(name, "CostPriceReferenceID")):
+			case includeUpstream && t == usageLogWhere && (strings.HasPrefix(name, "TotalCost") || strings.HasPrefix(name, "CostPriceReferenceID")):
 				return true
-			case t == executionWhere && (strings.HasPrefix(name, "ModelID") || strings.HasPrefix(name, "UpstreamModelID") || strings.HasPrefix(name, "RequestURL")):
+			case includeUpstream && t == executionWhere && (strings.HasPrefix(name, "ModelID") || strings.HasPrefix(name, "UpstreamModelID") || strings.HasPrefix(name, "RequestURL") || strings.HasPrefix(name, "ErrorMessage")):
 				return true
 			case t == userWhere && strings.HasPrefix(name, "Has") && strings.HasSuffix(name, "With"):
 				return true
-			case probes(f):
+			case probesMode(f, includeUpstream):
 				return true
 			}
 		}

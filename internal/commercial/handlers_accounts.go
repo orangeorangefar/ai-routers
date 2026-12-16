@@ -81,6 +81,7 @@ var accountErrors = []struct {
 	{ErrInvalidEmailCode, http.StatusBadRequest, "invalid_email_code", ""},
 	{ErrCaptchaFailed, http.StatusBadRequest, "captcha_failed", ""},
 	{ErrCaptchaUnavailable, http.StatusServiceUnavailable, "captcha_unavailable", ErrCaptchaUnavailable.Error()},
+	{ErrRateLimiterUnavailable, http.StatusServiceUnavailable, "rate_limiter_unavailable", "rate limiter unavailable, please try again later"},
 	// Same answer as any other failed sign-up, so the endpoint does not confirm that an account exists.
 	{
 		ErrEmailAlreadyExists, http.StatusBadRequest, "registration_failed",

@@ -39,6 +39,7 @@ var (
 	errMFAInvalidCode    = errors.New("invalid two-factor code")
 	errWrongPassword     = errors.New("current password is incorrect")
 	errSSOOnlyAccount    = errors.New("this account signs in with SSO only and has no password to protect")
+	errMFATooManyTries   = errors.New("too many password attempts, please try again later")
 )
 
 // MFAStatus is what GET /admin/commercial/mfa returns.
@@ -257,14 +258,17 @@ func (s *Service) checkPassword(ctx context.Context, u *ent.User, password strin
 	if s.authService == nil {
 		return errors.New("auth service is not configured")
 	}
-	_, err := s.authService.AuthenticateUser(ctx, u.Email, password)
-	switch {
-	case errors.Is(err, biz.ErrOIDCLoginRequired):
-		return errSSOOnlyAccount
-	case errors.Is(err, biz.ErrInvalidPassword):
-		return errWrongPassword
+	if err := s.authService.VerifyAccountPassword(ctx, u, password); err != nil {
+		switch {
+		case errors.Is(err, biz.ErrOIDCLoginRequired):
+			return errSSOOnlyAccount
+		case errors.Is(err, biz.ErrTooManyPasswordAttempts):
+			return errMFATooManyTries
+		default:
+			return errWrongPassword
+		}
 	}
-	return err
+	return nil
 }
 
 func (s *Service) mfaIssuer(ctx context.Context) string {

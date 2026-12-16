@@ -134,6 +134,14 @@ func (l *SignInLimiter) Begin(ctx context.Context, clientIP, email string) (*Sig
 	return &SignInAttempt{limiter: l, ipKey: ipKey, emailKey: emailKey, trustKey: trustKey}, 0
 }
 
+// ClearEmail resets failed sign-in attempt counters for email (for example after a password reset).
+func (l *SignInLimiter) ClearEmail(ctx context.Context, email string) {
+	if l == nil {
+		return
+	}
+	l.reset(context.WithoutCancel(ctx), signInEmailKey(email))
+}
+
 // BeginAccount counts a password check made inside a signed-in session, such as confirming the
 // old password, under the per-email budget but keyed by the account: the session already names
 // it, and no IP is counted.
@@ -264,12 +272,17 @@ type memorySignInCounter struct {
 	expires time.Time
 }
 
+const maxMemorySignInCounters = 10000
+
 func (m *memorySignInCounters) reserve(key string, limit int, now time.Time) time.Duration {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if now.After(m.nextSweep) {
+	if now.After(m.nextSweep) || len(m.entries) >= maxMemorySignInCounters {
 		maps.DeleteFunc(m.entries, func(_ string, c memorySignInCounter) bool { return !now.Before(c.expires) })
 		m.nextSweep = now.Add(time.Minute)
+	}
+	if len(m.entries) >= maxMemorySignInCounters {
+		clear(m.entries)
 	}
 	c, ok := m.entries[key]
 	if !ok || !now.Before(c.expires) {

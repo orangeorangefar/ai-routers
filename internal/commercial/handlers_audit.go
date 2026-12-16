@@ -11,6 +11,7 @@ package commercial
 import (
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -27,7 +28,37 @@ func captureClientIP(c *gin.Context) {
 
 func (h *Handlers) AdminListAuditLogs(c *gin.Context) {
 	limit, offset := parsePage(c)
-	items, total, err := h.svc.Store().ListAuditLogs(c.Request.Context(), strings.TrimSpace(c.Query("action")), limit, offset)
+	ctx := c.Request.Context()
+	fromRaw := strings.TrimSpace(c.Query("from"))
+	toRaw := strings.TrimSpace(c.Query("to"))
+	var fromPtr, toPtr *time.Time
+	if fromRaw != "" || toRaw != "" {
+		rs, _ := h.svc.GetSettings(ctx)
+		zone := quotaLocation(rs)
+		if fromRaw != "" {
+			t, err := time.ParseInLocation(time.DateOnly, fromRaw, zone)
+			if err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "from must be YYYY-MM-DD"})
+				return
+			}
+			u := t.UTC()
+			fromPtr = &u
+		}
+		if toRaw != "" {
+			t, err := time.ParseInLocation(time.DateOnly, toRaw, zone)
+			if err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "to must be YYYY-MM-DD"})
+				return
+			}
+			u := t.AddDate(0, 0, 1).UTC()
+			toPtr = &u
+		}
+		if fromPtr != nil && toPtr != nil && !fromPtr.Before(*toPtr) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "from must not be after to"})
+			return
+		}
+	}
+	items, total, err := h.svc.Store().ListAuditLogsRange(ctx, strings.TrimSpace(c.Query("action")), fromPtr, toPtr, limit, offset)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return

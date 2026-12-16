@@ -47,6 +47,9 @@ type Service struct {
 	ownerCacheMu sync.RWMutex
 	ownerCache   map[int]cachedOwner
 
+	wsMu     sync.Mutex
+	activeWS map[int]map[string]context.CancelFunc
+
 	pricing pricingState  // billing: route prices and the system currency (pricing.go)
 	acct    accountsState // accounts work stream: background mail, session revocation cache
 

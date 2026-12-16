@@ -20,6 +20,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/looplj/axonhub/internal/server/biz"
 )
 
 var (
@@ -91,4 +93,24 @@ func (s *Service) verifyCaptcha(ctx context.Context, rs *RuntimeSettings, token 
 		return unavailable(fmt.Errorf("turnstile error codes %v", out.ErrorCodes))
 	}
 	return ErrCaptchaFailed
+}
+
+// provideSignInCaptcha wires Turnstile verification into POST /admin/auth/signin when commercial mode is enabled.
+func provideSignInCaptcha(svc *Service) biz.SignInCaptcha {
+	if svc == nil || !svc.cfg.Enabled {
+		return nil
+	}
+	return func(ctx context.Context, clientIP, token string) error {
+		rs, err := svc.GetSettings(ctx)
+		if err != nil {
+			return fmt.Errorf("%w: %w", biz.ErrCaptchaUnavailable, err)
+		}
+		if err := svc.verifyCaptcha(withClientIP(ctx, clientIP), rs, token); err != nil {
+			if errors.Is(err, ErrCaptchaFailed) {
+				return biz.ErrCaptchaFailed
+			}
+			return fmt.Errorf("%w: %w", biz.ErrCaptchaUnavailable, err)
+		}
+		return nil
+	}
 }

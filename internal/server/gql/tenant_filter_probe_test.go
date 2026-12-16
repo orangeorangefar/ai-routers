@@ -67,10 +67,11 @@ func TestTenantFiltersCannotProbeHiddenData(t *testing.T) {
 		require.EqualValues(t, 2, gjson.Get(raw, "data.usageLogs.totalCount").Int(), raw)
 	})
 
-	t.Run("without the hook upstream behavior is unchanged", func(t *testing.T) {
+	t.Run("without the hook cross-tenant hasXWith is still blocked while cost stays readable", func(t *testing.T) {
 		fx := newTenantFixture(t)
 		raw := fx.tenantPost(t, probes["victim via channel"], nil)
-		require.False(t, gjson.Get(raw, "errors.0").Exists(), raw)
-		require.EqualValues(t, 1, gjson.Get(raw, "data.requests.totalCount").Int(), "the probe works upstream: %s", raw)
+		require.True(t, gjson.Get(raw, "errors.0").Exists(), "cross-tenant probe must stay blocked: %s", raw)
+		rawCost := fx.tenantPost(t, probes["cost range"], nil)
+		require.False(t, gjson.Get(rawCost, "errors.0").Exists(), rawCost)
 	})
 }

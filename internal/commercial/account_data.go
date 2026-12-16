@@ -347,7 +347,11 @@ func (s *Service) anonymizeUser(ctx context.Context, userID int) error {
 			_ = tx.Rollback()
 			return err
 		}
-		return tx.Commit()
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+		s.HandleUserDeactivated(ctx, userID)
+		return nil
 	})
 }
 

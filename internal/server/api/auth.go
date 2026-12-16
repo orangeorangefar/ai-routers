@@ -21,6 +21,8 @@ type AuthHandlersParams struct {
 	SignInLimiter *biz.SignInLimiter
 	// SecondFactor is provided by the commercial module; nil keeps sign-in password-only.
 	SecondFactor biz.SignInSecondFactor `name:"signin_second_factor" optional:"true"`
+	// Captcha is provided by the commercial module; nil skips captcha verification.
+	Captcha biz.SignInCaptcha `name:"signin_captcha" optional:"true"`
 }
 
 func NewAuthHandlers(params AuthHandlersParams) *AuthHandlers {
@@ -28,6 +30,7 @@ func NewAuthHandlers(params AuthHandlersParams) *AuthHandlers {
 		AuthService:   params.AuthService,
 		SignInLimiter: params.SignInLimiter,
 		SecondFactor:  params.SecondFactor,
+		Captcha:       params.Captcha,
 	}
 }
 
@@ -35,6 +38,7 @@ type AuthHandlers struct {
 	AuthService   *biz.AuthService
 	SignInLimiter *biz.SignInLimiter
 	SecondFactor  biz.SignInSecondFactor
+	Captcha       biz.SignInCaptcha
 }
 
 // SignInRequest 登录请求.
@@ -42,8 +46,9 @@ type SignInRequest struct {
 	Email    string `json:"email"    binding:"required,email"`
 	Password string `json:"password" binding:"required"`
 	// TOTPCode or RecoveryCode answers the second factor when the account has one.
-	TOTPCode     string `json:"totp_code,omitempty"`
-	RecoveryCode string `json:"recovery_code,omitempty"`
+	TOTPCode       string `json:"totp_code,omitempty"`
+	RecoveryCode   string `json:"recovery_code,omitempty"`
+	TurnstileToken string `json:"turnstile_token,omitempty"`
 }
 
 // SignInResponse 登录响应.
@@ -67,6 +72,17 @@ func (h *AuthHandlers) SignIn(c *gin.Context) {
 	if err != nil {
 		JSONError(c, http.StatusBadRequest, errors.New("Invalid request format"))
 		return
+	}
+
+	if h.Captcha != nil {
+		if err := h.Captcha(ctx, c.ClientIP(), req.TurnstileToken); err != nil {
+			if errors.Is(err, biz.ErrCaptchaFailed) {
+				jsonErrorCode(c, http.StatusBadRequest, "captcha_failed", errors.New("Please complete the human verification and try again"))
+				return
+			}
+			jsonErrorCode(c, http.StatusServiceUnavailable, "captcha_unavailable", errors.New("Human verification service is temporarily unavailable"))
+			return
+		}
 	}
 
 	attempt, wait := h.SignInLimiter.Begin(ctx, c.ClientIP(), req.Email)

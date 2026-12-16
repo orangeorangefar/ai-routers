@@ -104,6 +104,17 @@ func (s *Service) ResolveAPIKeyOwner(ctx context.Context, apiKey *ent.APIKey, pr
 // resolveKeyPayer resolves who pays for an API key's requests, using a short-lived bounded in-memory cache keyed by
 // APIKey ID to keep the gateway hot path fast. A key whose creator no longer exists bills the project owner; a
 // failed lookup returns an error. Without an ent client (unit tests) the key's creator pays and is active.
+// InvalidateOwnerCacheForUser drops cached API key owner entries belonging to userID.
+func (s *Service) InvalidateOwnerCacheForUser(userID int) {
+	s.ownerCacheMu.Lock()
+	defer s.ownerCacheMu.Unlock()
+	for k, v := range s.ownerCache {
+		if v.userID == userID {
+			delete(s.ownerCache, k)
+		}
+	}
+}
+
 func (s *Service) resolveKeyPayer(ctx context.Context, apiKey *ent.APIKey, projectID int) (keyPayer, error) {
 	if s.entClient == nil {
 		if apiKey != nil {
@@ -156,6 +167,7 @@ func (s *Service) resolveKeyPayer(ctx context.Context, apiKey *ent.APIKey, proje
 	up, err := authz.RunWithSystemBypass(ctx, "commercial-resolve-project-owner", func(bctx context.Context) (*ent.UserProject, error) {
 		return s.entClient.UserProject.Query().
 			Where(userproject.ProjectIDEQ(pid), userproject.IsOwnerEQ(true)).
+			Order(ent.Asc(userproject.FieldID)).
 			WithUser().
 			First(bctx)
 	})

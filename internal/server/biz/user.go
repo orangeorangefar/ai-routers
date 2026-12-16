@@ -41,6 +41,9 @@ type UserService struct {
 	// OnPasswordChanged, when set, runs after a password change through UpdateUser, UpdateOwnProfile or
 	// ResetPassword is committed. ctx still carries the acting user and session, if any.
 	OnPasswordChanged func(ctx context.Context, userID int)
+
+	// OnUserDeactivated, when set, runs after a user's status is committed as deactivated.
+	OnUserDeactivated func(ctx context.Context, userID int)
 }
 
 func NewUserService(params UserServiceParams) *UserService {
@@ -311,6 +314,9 @@ func (s *UserService) UpdateUserStatus(ctx context.Context, id int, status user.
 
 		runAfterCommit(ctx, func(ctx context.Context) {
 			s.invalidateUserCache(ctx, id)
+			if status == user.StatusDeactivated && s.OnUserDeactivated != nil {
+				s.OnUserDeactivated(ctx, id)
+			}
 		})
 
 		return nil
@@ -743,6 +749,9 @@ func (s *UserService) DeleteUser(ctx context.Context, id int) error {
 
 		runAfterCommit(ctx, func(ctx context.Context) {
 			s.invalidateUserCache(ctx, id)
+			if s.OnUserDeactivated != nil {
+				s.OnUserDeactivated(ctx, id)
+			}
 		})
 
 		return nil

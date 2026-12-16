@@ -90,7 +90,7 @@ func (s *Service) checkRateLimits(ctx context.Context, budgets ...rateBudget) er
 	for _, b := range budgets {
 		allowed, retryAfter, err := s.rateLimiter.Allow(ctx, b.key, b.limit, b.window)
 		if err != nil {
-			return fmt.Errorf("rate limiter: %w", err)
+			return fmt.Errorf("%w: %w", ErrRateLimiterUnavailable, err)
 		}
 		if !allowed {
 			return &RateLimitError{RetryAfter: retryAfter}
@@ -279,6 +279,9 @@ func (s *Service) ResetPassword(ctx context.Context, in ResetPasswordInput) erro
 	})
 	if err != nil {
 		return err
+	}
+	if s.authService != nil {
+		s.authService.ClearSignInLockout(ctx, email)
 	}
 	log.Info(ctx, "commercial password reset", log.Int("user_id", u.ID))
 	return nil

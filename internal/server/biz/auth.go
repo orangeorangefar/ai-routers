@@ -248,6 +248,13 @@ func (s *AuthService) VerifyAccountPassword(ctx context.Context, u *ent.User, pa
 	return nil
 }
 
+// ClearSignInLockout clears sign-in rate limit counters for email (e.g. after a verified password reset).
+func (s *AuthService) ClearSignInLockout(ctx context.Context, email string) {
+	if s.signInLimiter != nil {
+		s.signInLimiter.ClearEmail(ctx, email)
+	}
+}
+
 // AuthenticateJWTToken validates a JWT token and returns the user.
 func (s *AuthService) AuthenticateJWTToken(ctx context.Context, tokenString string) (*ent.User, error) {
 	u, _, err := s.AuthenticateJWTSession(ctx, tokenString)

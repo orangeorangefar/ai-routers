@@ -194,8 +194,8 @@ func InvitationCreateGuardMiddleware(svc *Service) gin.HandlerFunc {
 			c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "failed to load commercial settings"})
 			return
 		}
-		if svc.registrationMode(rs) == RegistrationClosed {
-			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "self-registration is closed: only system user administrators can create invitations"})
+		if svc.registrationMode(rs) != RegistrationOpen {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "self-registration is restricted: only system user administrators can create invitations"})
 			return
 		}
 		c.Next()
@@ -293,6 +293,7 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 		if state.keepUntilClose {
 			reqCtx, wsCancel = context.WithCancel(ctx)
 			state.cancel = wsCancel
+			svc.registerActiveWS(state.userID, state.requestID, wsCancel)
 		}
 		// The orchestrator reports the request row it persists: charges for this request are keyed by its ID.
 		reqCtx = contexts.WithRequestRecordObserver(reqCtx, func(id int) { state.record.Store(int64(id)) })
@@ -301,6 +302,7 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 
 		defer func() {
 			if wsCancel != nil {
+				svc.unregisterActiveWS(state.userID, state.requestID)
 				wsCancel()
 			}
 			svc.releaseReservation(state)
@@ -589,6 +591,61 @@ func (s *Service) startReservationRenew(state *inflightBillingState) {
 			}
 		}
 	}()
+}
+
+// registerActiveWS tracks a long-lived WebSocket/Realtime stream so deactivation or revocation can cancel it.
+func (s *Service) registerActiveWS(userID int, requestID string, cancel context.CancelFunc) {
+	s.wsMu.Lock()
+	defer s.wsMu.Unlock()
+	if s.activeWS == nil {
+		s.activeWS = make(map[int]map[string]context.CancelFunc)
+	}
+	if s.activeWS[userID] == nil {
+		s.activeWS[userID] = make(map[string]context.CancelFunc)
+	}
+	s.activeWS[userID][requestID] = cancel
+}
+
+func (s *Service) unregisterActiveWS(userID int, requestID string) {
+	s.wsMu.Lock()
+	defer s.wsMu.Unlock()
+	if m := s.activeWS[userID]; m != nil {
+		delete(m, requestID)
+		if len(m) == 0 {
+			delete(s.activeWS, userID)
+		}
+	}
+}
+
+// CancelUserStreams terminates all active WebSocket/Realtime streams belonging to userID on this instance.
+func (s *Service) CancelUserStreams(userID int) {
+	s.wsMu.Lock()
+	m := s.activeWS[userID]
+	delete(s.activeWS, userID)
+	s.wsMu.Unlock()
+	for _, cancel := range m {
+		cancel()
+	}
+}
+
+// CancelAllStreams terminates all active WebSocket/Realtime streams on this instance.
+func (s *Service) CancelAllStreams() {
+	s.wsMu.Lock()
+	all := s.activeWS
+	s.activeWS = nil
+	s.wsMu.Unlock()
+	for _, m := range all {
+		for _, cancel := range m {
+			cancel()
+		}
+	}
+}
+
+// HandleUserDeactivated runs after an account is deactivated or deleted: drop cached API key owner
+// entries for the user and cancel their active WebSocket/Realtime streams.
+func (s *Service) HandleUserDeactivated(_ context.Context, userID int) {
+	s.InvalidateOwnerCacheForUser(userID)
+	s.CancelUserStreams(userID)
 }
 
 // releaseReservation frees the request's in-flight reservation, once.

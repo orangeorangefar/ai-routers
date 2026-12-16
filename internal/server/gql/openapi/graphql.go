@@ -59,6 +59,7 @@ func NewGraphqlHandlers(deps Dependencies) *GraphqlHandler {
 	gqlSrv.Use(entgql.Transactioner{
 		TxOpener: deps.Ent,
 	})
+	gqlSrv.AroundFields(costmask.FilterProbeMiddleware())
 	if deps.HideUpstreamCost != nil {
 		gqlSrv.AroundFields(costmask.Middleware(deps.HideUpstreamCost))
 	}

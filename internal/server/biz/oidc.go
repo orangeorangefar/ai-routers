@@ -75,6 +75,7 @@ type OIDCProvider struct {
 	RedirectURL string `conf:"redirect_url" yaml:"redirect_url" json:"redirect_url"`
 	// Behavior
 	OIDCLoginOnly      bool              `conf:"oidc_login_only" yaml:"oidc_login_only" json:"oidc_login_only"`
+	TrustIdPMFA        bool              `conf:"trust_idp_mfa" yaml:"trust_idp_mfa" json:"trust_idp_mfa"`
 	GroupClaims        []string          `conf:"group_claims" yaml:"group_claims" json:"group_claims"`
 	GroupParser        GroupParserConfig `conf:"group_parser" yaml:"group_parser" json:"group_parser"`
 	RoleMappingRules   []RoleMappingRule `conf:"role_mappings" yaml:"role_mappings" json:"role_mappings"`
@@ -763,8 +764,9 @@ func (s *OIDCService) Callback(ctx context.Context, providerIdentifier, code, st
 	_, _ = rand.Read(exchangeCodeBytes)
 	exchangeCode := hex.EncodeToString(exchangeCodeBytes)
 
-	// Cache user ID for exchange (valid for 5 mins)
-	err = s.cache.Set(ctx, "oidc_exchange:"+exchangeCode, fmt.Appendf(nil, "%d", userEntity.ID), store.WithExpiration(5*time.Minute))
+	// Cache user ID and provider ID for exchange (valid for 5 mins)
+	payload := fmt.Appendf(nil, "%d:%s", userEntity.ID, p.config.ID)
+	err = s.cache.Set(ctx, "oidc_exchange:"+exchangeCode, payload, store.WithExpiration(5*time.Minute))
 	if err != nil {
 		return "", "", fmt.Errorf("failed to cache exchange code: %w", err)
 	}
@@ -1247,22 +1249,25 @@ func (s *OIDCService) createIdentity(ctx context.Context, userID int, issuer, su
 }
 
 func (s *OIDCService) ExchangeCode(ctx context.Context, code string) (*ent.User, error) {
+	u, _, err := s.ExchangeCodeWithProvider(ctx, code)
+	return u, err
+}
+
+// ExchangeCodeWithProvider redeems a one-time OIDC exchange code and returns the active user and provider ID.
+func (s *OIDCService) ExchangeCodeWithProvider(ctx context.Context, code string) (*ent.User, string, error) {
 	// Elevate privileges for user query as this is an unauthenticated flow
 	ctx = contexts.WithUser(ctx, &ent.User{IsOwner: true})
 
 	cacheKey := "oidc_exchange:" + code
 
 	// Acquire a per-code lock to prevent concurrent redemption of the same exchange code.
-	// Without this, two concurrent requests could both pass the Get check before either
-	// executes Delete, resulting in multiple valid JWTs for a single code.
 	lock := &sync.Mutex{}
-
 	actual, loaded := s.exchangeLocks.LoadOrStore(cacheKey, lock)
 	if loaded {
 		var ok bool
 		lock, ok = actual.(*sync.Mutex)
 		if !ok {
-			return nil, fmt.Errorf("internal error: invalid exchange lock type")
+			return nil, "", fmt.Errorf("internal error: invalid exchange lock type")
 		}
 	}
 
@@ -1272,23 +1277,72 @@ func (s *OIDCService) ExchangeCode(ctx context.Context, code string) (*ent.User,
 		s.exchangeLocks.Delete(cacheKey)
 	}()
 
-	userIDBytes, err := s.cache.Get(ctx, cacheKey)
+	rawBytes, err := s.cache.Get(ctx, cacheKey)
 	if err != nil {
-		return nil, fmt.Errorf("invalid or expired exchange code")
+		return nil, "", fmt.Errorf("invalid or expired exchange code")
 	}
 
 	// Delete the code immediately so it can only be used once
 	_ = s.cache.Delete(ctx, cacheKey)
 
-	userID, err := strconv.Atoi(string(userIDBytes))
+	idStr, providerID, _ := strings.Cut(string(rawBytes), ":")
+	userID, err := strconv.Atoi(idStr)
 	if err != nil {
-		return nil, fmt.Errorf("invalid user ID format in cache: %w", err)
+		return nil, "", fmt.Errorf("invalid user ID format in cache: %w", err)
 	}
 
-	user, err := s.entFromContext(ctx).User.Get(ctx, userID)
+	u, err := s.entFromContext(ctx).User.Get(ctx, userID)
 	if err != nil {
-		return nil, fmt.Errorf("user not found: %w", err)
+		return nil, "", fmt.Errorf("user not found: %w", err)
+	}
+	if u.Status != user.StatusActivated {
+		return nil, "", fmt.Errorf("user account is deactivated")
 	}
 
-	return user, nil
+	return u, providerID, nil
+}
+
+// TrustsIdPMFA reports whether the provider explicitly delegates MFA to the identity provider.
+func (s *OIDCService) TrustsIdPMFA(providerID string) bool {
+	if providerID == "" {
+		return false
+	}
+	p, _, ok := s.getProviderByIdentifier(providerID)
+	return ok && p != nil && p.config.TrustIdPMFA
+}
+
+// CreateMFAChallenge issues a short-lived token so an OIDC login can finish local second-factor verification.
+func (s *OIDCService) CreateMFAChallenge(ctx context.Context, userID int) (string, error) {
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	token := hex.EncodeToString(buf)
+	if err := s.cache.Set(ctx, "oidc_mfa:"+token, fmt.Appendf(nil, "%d", userID), store.WithExpiration(5*time.Minute)); err != nil {
+		return "", err
+	}
+	return token, nil
+}
+
+// LoadMFAChallenge resolves an active OIDC MFA challenge token without consuming it so a mistyped code can be retried within rate limits.
+func (s *OIDCService) LoadMFAChallenge(ctx context.Context, token string) (*ent.User, error) {
+	ctx = contexts.WithUser(ctx, &ent.User{IsOwner: true})
+	raw, err := s.cache.Get(ctx, "oidc_mfa:"+token)
+	if err != nil {
+		return nil, fmt.Errorf("invalid or expired mfa token")
+	}
+	userID, err := strconv.Atoi(string(raw))
+	if err != nil {
+		return nil, fmt.Errorf("invalid mfa token")
+	}
+	u, err := s.entFromContext(ctx).User.Get(ctx, userID)
+	if err != nil || u.Status != user.StatusActivated {
+		return nil, fmt.Errorf("invalid or expired mfa token")
+	}
+	return u, nil
+}
+
+// ConsumeMFAChallenge deletes an OIDC MFA challenge token after verification succeeds.
+func (s *OIDCService) ConsumeMFAChallenge(ctx context.Context, token string) {
+	_ = s.cache.Delete(ctx, "oidc_mfa:"+token)
 }

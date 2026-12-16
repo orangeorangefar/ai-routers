@@ -26,7 +26,10 @@ import (
 	"strings"
 	"time"
 
+	"go.uber.org/fx"
+
 	"github.com/looplj/axonhub/internal/authz"
+	"github.com/looplj/axonhub/internal/log"
 )
 
 const secretMaskPlaceholder = "***"
@@ -165,6 +168,46 @@ func (s *Service) loadSettings(ctx context.Context) (*RuntimeSettings, error) {
 	s.settingsMu.Unlock()
 
 	return merged, nil
+}
+
+// backfillSettingsSecretsHook encrypts any legacy plaintext secret fields in commercial_settings once on startup
+// when commercial.secret_key is configured, instead of waiting for an operator to re-save settings.
+func backfillSettingsSecretsHook(lc fx.Lifecycle, svc *Service) {
+	if svc == nil || !svc.cfg.Enabled || !svc.secrets.Enabled() {
+		return
+	}
+	lc.Append(fx.Hook{
+		OnStart: func(ctx context.Context) error {
+			if err := svc.backfillSettingsSecrets(ctx); err != nil {
+				log.Warn(ctx, "backfill commercial settings encryption failed", log.Cause(err))
+			}
+			return nil
+		},
+	})
+}
+
+func (s *Service) backfillSettingsSecrets(ctx context.Context) error {
+	if !s.secrets.Enabled() || s.store == nil {
+		return nil
+	}
+	stored, err := s.store.LoadRuntimeSettings(ctx)
+	if err != nil || stored == nil {
+		return err
+	}
+	needsSeal := false
+	for _, f := range stored.secretFields() {
+		if *f != "" && !strings.HasPrefix(*f, secretBoxPrefix) {
+			needsSeal = true
+			break
+		}
+	}
+	if !needsSeal {
+		return nil
+	}
+	if err := s.decryptSecrets(stored); err != nil {
+		return err
+	}
+	return s.saveSettings(ctx, stored)
 }
 
 // decryptSecrets opens the secret fields of settings read from the database, in place. Legacy plaintext

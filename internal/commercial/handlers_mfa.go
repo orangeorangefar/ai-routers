@@ -174,7 +174,9 @@ func (h *Handlers) mfaRequest(c *gin.Context, req any) (*ent.User, bool) {
 	}
 	allowed, retry, err := h.svc.rateLimiter.Allow(c.Request.Context(), "mfa:"+strconv.Itoa(u.ID), mfaAttemptLimit, mfaAttemptWindow)
 	if err != nil {
-		log.Warn(c.Request.Context(), "two-factor attempt limiter failed, allowing the attempt", log.Cause(err))
+		log.Error(c.Request.Context(), "two-factor attempt limiter failed; failing closed", log.Cause(err))
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "rate limiter unavailable, please try again later", "code": "rate_limiter_unavailable"})
+		return nil, false
 	} else if !allowed {
 		c.Header("Retry-After", strconv.Itoa(int(math.Ceil(retry.Seconds()))))
 		c.JSON(http.StatusTooManyRequests, gin.H{"error": "too many two-factor attempts, please try again later", "code": "rate_limited"})
@@ -191,6 +193,7 @@ func (h *Handlers) mfaError(c *gin.Context, err error) {
 	}{
 		{errMFAInvalidCode, http.StatusBadRequest, "mfa_invalid"},
 		{errWrongPassword, http.StatusBadRequest, "invalid_password"},
+		{errMFATooManyTries, http.StatusTooManyRequests, "rate_limited"},
 		{errSSOOnlyAccount, http.StatusConflict, "sso_only"},
 		{errMFAAlreadyEnabled, http.StatusConflict, "mfa_already_enabled"},
 		{errMFANotEnabled, http.StatusConflict, "mfa_not_enabled"},
