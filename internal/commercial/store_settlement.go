@@ -108,6 +108,13 @@ func (s *Store) SettleUsage(ctx context.Context, st UsageSettlement) (*UsageSett
 	`), st.UsageLogID, st.RequestID, st.UserID, st.ProjectID, st.ModelID, st.ChannelID,
 		st.PromptTokens, st.CompletionTokens, st.CachedTokens,
 		st.UpstreamCostMicro, st.RetailChargeMicro, st.SubDeductedMicro, st.WalletDeductedMicro, st.ProfitMicro, st.UpstreamCostUnknown, now); err != nil {
+		_ = tx.Rollback()
+		if st.UsageLogID > 0 {
+			var exists int
+			if qErr := s.db.QueryRowContext(ctx, s.rebind(`SELECT COUNT(*) FROM commercial_usage_settlements WHERE usage_log_id = ?`), st.UsageLogID).Scan(&exists); qErr == nil && exists > 0 {
+				return &st, nil
+			}
+		}
 		return nil, err
 	}
 

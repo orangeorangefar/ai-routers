@@ -180,6 +180,10 @@ func (h *Handlers) AdminAdjustWallet(c *gin.Context) {
 		return
 	}
 	deltaMicro := USDToMicro(req.DeltaUSD)
+	if deltaMicro == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "delta_usd is too small (must be at least $0.000001)"})
+		return
+	}
 	var (
 		w        *Wallet
 		replayed bool

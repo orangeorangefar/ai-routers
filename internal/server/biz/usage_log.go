@@ -53,7 +53,7 @@ func (s *UsageLogService) computeUsageCost(ctx context.Context, channelID int, m
 			)
 		}
 
-		if modelPrice, ok := ch.cachedModelPrices[modelID]; ok {
+		if modelPrice, ok := ch.cachedModelPrices[modelID]; ok && modelPrice != nil {
 			items, total := ComputeUsageCost(usage, modelPrice.Price, time.Now())
 
 			totalCost := total.InexactFloat64()

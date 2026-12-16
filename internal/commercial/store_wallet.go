@@ -208,6 +208,9 @@ func (s *Store) AdjustWalletOnce(ctx context.Context, userID int, deltaMicro int
 }
 
 func (s *Store) adjustWallet(ctx context.Context, userID int, deltaMicro int64, entryType, refID, note string, isTopup, isBonus, once bool) (*Wallet, bool, error) {
+	if deltaMicro == 0 {
+		return nil, false, fmt.Errorf("%w: wallet adjustment amount must be non-zero", ErrInvalidInput)
+	}
 	if _, err := s.EnsureWallet(ctx, userID, 0, nil); err != nil {
 		return nil, false, err
 	}
@@ -265,15 +268,20 @@ func (s *Store) adjustWallet(ctx context.Context, userID int, deltaMicro int64, 
 		addConsumed = -deltaMicro
 	}
 
-	res, err := tx.ExecContext(ctx, s.rebind(`
+	query := `
 		UPDATE commercial_wallets
 		SET balance_micro = balance_micro + ?,
 		    total_recharged_micro = total_recharged_micro + ?,
 		    total_consumed_micro = total_consumed_micro + ?,
 		    total_bonus_micro = total_bonus_micro + ?,
 		    updated_at = ?
-		WHERE user_id = ? AND (balance_micro + ?) >= 0
-	`), deltaMicro, addRecharge, addConsumed, addBonus, now, userID, deltaMicro)
+		WHERE user_id = ?`
+	args := []any{deltaMicro, addRecharge, addConsumed, addBonus, now, userID}
+	if deltaMicro < 0 {
+		query += ` AND (balance_micro + ?) >= 0`
+		args = append(args, deltaMicro)
+	}
+	res, err := tx.ExecContext(ctx, s.rebind(query), args...)
 	if err != nil {
 		return nil, false, err
 	}

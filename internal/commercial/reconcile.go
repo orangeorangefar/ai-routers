@@ -63,25 +63,41 @@ func migrateReconcileFailures(ctx context.Context, tx *sql.Tx, _ dialect) error 
 }
 
 func (s *Store) recordReconcileFailure(ctx context.Context, usageLogID int, errMsg string, now time.Time) (int, bool, error) {
-	if len(errMsg) > 1000 {
-		errMsg = errMsg[:1000]
+	if runes := []rune(errMsg); len(runes) > 1000 {
+		errMsg = string(runes[:1000])
 	}
 	now = now.UTC()
-	var count int
-	if err := s.db.QueryRowContext(ctx, s.rebind(`SELECT failures FROM commercial_reconcile_failures WHERE usage_log_id = ?`), usageLogID).Scan(&count); err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return 0, false, err
-	}
-	count++
-	skipped := count >= reconcileMaxFailures
-	q := s.rebind(`INSERT INTO commercial_reconcile_failures (usage_log_id, failures, skipped, last_error, updated_at)
-		VALUES (?, ?, ?, ?, ?)
-		ON CONFLICT(usage_log_id) DO UPDATE SET failures = excluded.failures, skipped = excluded.skipped, last_error = excluded.last_error, updated_at = excluded.updated_at`)
+	initialSkipped := 1 >= reconcileMaxFailures
+	var (
+		count   int
+		skipped bool
+	)
 	if s.dialect == "mysql" {
-		q = `INSERT INTO commercial_reconcile_failures (usage_log_id, failures, skipped, last_error, updated_at)
-			VALUES (?, ?, ?, ?, ?)
-			ON DUPLICATE KEY UPDATE failures = VALUES(failures), skipped = VALUES(skipped), last_error = VALUES(last_error), updated_at = VALUES(updated_at)`
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return 0, false, err
+		}
+		defer func() { _ = tx.Rollback() }()
+		if _, err := tx.ExecContext(ctx, `INSERT INTO commercial_reconcile_failures (usage_log_id, failures, skipped, last_error, updated_at)
+			VALUES (?, 1, ?, ?, ?)
+			ON DUPLICATE KEY UPDATE skipped = (failures + 1 >= ?), failures = failures + 1, last_error = ?, updated_at = ?`,
+			usageLogID, initialSkipped, errMsg, now, reconcileMaxFailures, errMsg, now); err != nil {
+			return 0, false, err
+		}
+		if err := tx.QueryRowContext(ctx, `SELECT failures, skipped FROM commercial_reconcile_failures WHERE usage_log_id = ?`, usageLogID).Scan(&count, &skipped); err != nil {
+			return 0, false, err
+		}
+		return count, skipped, tx.Commit()
 	}
-	if _, err := s.db.ExecContext(ctx, q, usageLogID, count, skipped, errMsg, now); err != nil {
+	q := s.rebind(`INSERT INTO commercial_reconcile_failures (usage_log_id, failures, skipped, last_error, updated_at)
+		VALUES (?, 1, ?, ?, ?)
+		ON CONFLICT(usage_log_id) DO UPDATE SET
+			failures = commercial_reconcile_failures.failures + 1,
+			skipped = (commercial_reconcile_failures.failures + 1 >= ?),
+			last_error = excluded.last_error,
+			updated_at = excluded.updated_at
+		RETURNING failures, skipped`)
+	if err := s.db.QueryRowContext(ctx, q, usageLogID, initialSkipped, errMsg, now, reconcileMaxFailures).Scan(&count, &skipped); err != nil {
 		return 0, false, err
 	}
 	return count, skipped, nil
@@ -233,13 +249,18 @@ func (r *reconciler) stop(ctx context.Context) error {
 	return nil
 }
 
-func (r *reconciler) runOnce(ctx context.Context) {
+func (r *reconciler) reconcileSafely(ctx context.Context) (err error) {
 	defer func() {
 		if rec := recover(); rec != nil {
 			log.Error(ctx, "commercial reconcile panicked", log.Any("panic", rec))
+			err = fmt.Errorf("panic: %v", rec)
 		}
 	}()
-	err := r.reconcile(ctx)
+	return r.reconcile(ctx)
+}
+
+func (r *reconciler) runOnce(ctx context.Context) {
+	err := r.reconcileSafely(ctx)
 	if err == nil {
 		r.failedRuns = 0
 		return
@@ -372,7 +393,7 @@ func (r *reconciler) settle(ctx context.Context, ul *ent.UsageLog) (done bool, g
 	_, skipped, recErr := r.svc.store.recordReconcileFailure(ctx, ul.ID, err.Error(), time.Now())
 	if recErr != nil {
 		log.Warn(ctx, "record commercial reconcile failure failed", log.Int("usage_log_id", ul.ID), log.Cause(recErr))
-		return false, nil
+		return false, nil //nolint:nilerr // keep row pending until failure count can be recorded
 	}
 	if !skipped {
 		return false, nil

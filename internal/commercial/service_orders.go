@@ -177,39 +177,9 @@ func (s *Service) CreateOrder(ctx context.Context, userID int, input CreateOrder
 		return nil, err
 	}
 
-	orderType := input.OrderType
-	if orderType == "" {
-		orderType = OrderTypeTopup
-	}
-
-	var (
-		amountMicro int64
-		subject     string
-		planID      *int64
-	)
-
-	if orderType == OrderTypePlan {
-		if input.PlanID == nil || *input.PlanID <= 0 {
-			return nil, ErrPlanUnavailable
-		}
-		plan, err := s.store.GetPlan(ctx, *input.PlanID)
-		if err != nil || !plan.Enabled {
-			return nil, ErrPlanUnavailable
-		}
-		if err := s.CheckPlanSwitch(ctx, userID, plan); err != nil {
-			return nil, err
-		}
-		amountMicro = plan.PriceMicro
-		planID = &plan.ID
-		subject = fmt.Sprintf("%s - %s", rs.BrandName, plan.NameEn)
-	} else {
-		orderType = OrderTypeTopup
-		if math.IsNaN(input.AmountUSD) || math.IsInf(input.AmountUSD, 0) || input.AmountUSD < 0.5 || input.AmountUSD > 100000 {
-			return nil, errors.New("top-up amount must be between $0.50 and $100,000")
-		}
-		// Whole cents, as the gateway charges a USD order. A CNY order still converts at the rate, off by under a fen.
-		amountMicro = MicroUSDToUSDCents(USDToMicro(input.AmountUSD)) * 10_000
-		subject = fmt.Sprintf("%s API Credits ($%.2f)", rs.BrandName, input.AmountUSD)
+	orderType, amountMicro, subject, planID, err := s.resolveOrderTarget(ctx, rs, userID, input)
+	if err != nil {
+		return nil, err
 	}
 	if err := s.checkNewAccountTopup(ctx, rs, wallet, amountMicro); err != nil {
 		return nil, err
@@ -222,40 +192,9 @@ func (s *Service) CreateOrder(ctx context.Context, userID int, input CreateOrder
 	cnyCents := MicroUSDToCNYCents(amountMicro, rs.CNYPerUSD)
 	usdCents := MicroUSDToUSDCents(amountMicro)
 
-	payChannel := strings.ToLower(strings.TrimSpace(input.PayChannel))
-	if payChannel == "" {
-		switch provider.Name() {
-		case "alipay":
-			payChannel = "alipay"
-		case "wechat":
-			payChannel = "wxpay"
-		case "stripe":
-			payChannel = "card"
-		case "sandbox":
-			payChannel = "sandbox"
-		case "easypay":
-			if rs.Payment.EasyPayAlipay {
-				payChannel = "alipay"
-			} else if rs.Payment.EasyPayWechat {
-				payChannel = "wxpay"
-			}
-		default:
-			payChannel = "alipay"
-		}
-	}
-	if provider.Name() == "easypay" {
-		switch payChannel {
-		case "alipay":
-			if !rs.Payment.EasyPayAlipay {
-				return nil, ErrProviderDisabled
-			}
-		case "wxpay":
-			if !rs.Payment.EasyPayWechat {
-				return nil, ErrProviderDisabled
-			}
-		default:
-			return nil, ErrProviderDisabled
-		}
+	payChannel, err := resolveOrderPayChannel(rs, provider.Name(), input.PayChannel)
+	if err != nil {
+		return nil, err
 	}
 
 	orderNo := fmt.Sprintf("ORD%s%s", time.Now().UTC().Format("20060102150405"), generateCode("", 4))
@@ -300,7 +239,7 @@ func (s *Service) CreateOrder(ctx context.Context, userID int, input CreateOrder
 		}
 		s.recordPaymentEvent(ctx, PaymentEvent{
 			OrderNo: orderNo, Provider: provider.Name(), EventType: "checkout", Result: paymentResultError,
-		}, map[string]any{"error": err.Error()})
+		}, map[string]any{"error": errText(err)})
 		return nil, fmt.Errorf("%w: %w", ErrGatewayCheckout, err)
 	}
 
@@ -311,6 +250,67 @@ func (s *Service) CreateOrder(ctx context.Context, userID int, input CreateOrder
 	order.QRCode = checkout.QRCode
 	order.ProviderTradeNo = checkout.ProviderTradeNo
 	return order, nil
+}
+
+func (s *Service) resolveOrderTarget(ctx context.Context, rs *RuntimeSettings, userID int, input CreateOrderInput) (orderType string, amountMicro int64, subject string, planID *int64, err error) {
+	if input.OrderType == OrderTypePlan {
+		if input.PlanID == nil || *input.PlanID <= 0 {
+			return "", 0, "", nil, ErrPlanUnavailable
+		}
+		plan, err := s.store.GetPlan(ctx, *input.PlanID)
+		if err != nil || !plan.Enabled {
+			return "", 0, "", nil, ErrPlanUnavailable
+		}
+		if err := s.CheckPlanSwitch(ctx, userID, plan); err != nil {
+			return "", 0, "", nil, err
+		}
+		return OrderTypePlan, plan.PriceMicro, fmt.Sprintf("%s - %s", rs.BrandName, plan.NameEn), &plan.ID, nil
+	}
+	if math.IsNaN(input.AmountUSD) || math.IsInf(input.AmountUSD, 0) || input.AmountUSD < 0.5 || input.AmountUSD > 100000 {
+		return "", 0, "", nil, errors.New("top-up amount must be between $0.50 and $100,000")
+	}
+	// Whole cents, as the gateway charges a USD order. A CNY order still converts at the rate, off by under a fen.
+	amountMicro = MicroUSDToUSDCents(USDToMicro(input.AmountUSD)) * 10_000
+	return OrderTypeTopup, amountMicro, fmt.Sprintf("%s API Credits ($%.2f)", rs.BrandName, input.AmountUSD), nil, nil
+}
+
+func resolveOrderPayChannel(rs *RuntimeSettings, providerName, rawChannel string) (string, error) {
+	payChannel := strings.ToLower(strings.TrimSpace(rawChannel))
+	if payChannel == "" {
+		switch providerName {
+		case "alipay":
+			payChannel = "alipay"
+		case "wechat":
+			payChannel = "wxpay"
+		case "stripe":
+			payChannel = "card"
+		case "sandbox":
+			payChannel = "sandbox"
+		case "easypay":
+			if rs.Payment.EasyPayAlipay {
+				payChannel = "alipay"
+			} else if rs.Payment.EasyPayWechat {
+				payChannel = "wxpay"
+			}
+		default:
+			payChannel = "alipay"
+		}
+	}
+	if providerName == "easypay" {
+		switch payChannel {
+		case "alipay":
+			if !rs.Payment.EasyPayAlipay {
+				return "", ErrProviderDisabled
+			}
+		case "wxpay":
+			if !rs.Payment.EasyPayWechat {
+				return "", ErrProviderDisabled
+			}
+		default:
+			return "", ErrProviderDisabled
+		}
+	}
+	return payChannel, nil
 }
 
 // publicBaseURL is where gateways reach this site: public_web_base_url, else server.public_url, else the request origin.

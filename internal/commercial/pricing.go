@@ -144,7 +144,7 @@ func fallbackRetailMicro(tokens, per1K int64) int64 {
 	if tokens <= 0 || per1K <= 0 {
 		return 0
 	}
-	return max(tokens*per1K/1000, 1)
+	return max(mulDiv(tokens, per1K, 1000), 1)
 }
 
 // sellMultiplier is the retail multiplier applied to upstream cost.

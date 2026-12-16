@@ -295,51 +295,8 @@ func (s *Service) UpdateSettings(ctx context.Context, incoming RuntimeSettings) 
 		}
 	}
 
-	if math.IsNaN(incoming.CNYPerUSD) || math.IsInf(incoming.CNYPerUSD, 0) || incoming.CNYPerUSD <= 0 {
-		incoming.CNYPerUSD = defaultCNYPerUSD
-	}
-	if math.IsNaN(incoming.SellPriceMultiplier) || math.IsInf(incoming.SellPriceMultiplier, 0) || incoming.SellPriceMultiplier <= 0 {
-		incoming.SellPriceMultiplier = 1.0
-	}
-	if incoming.DefaultCurrency == "" {
-		incoming.DefaultCurrency = "CNY"
-	}
-	if incoming.WelcomeCreditMicroUSD < 0 {
-		incoming.WelcomeCreditMicroUSD = 0
-	}
-	if incoming.MinReserveMicroUSD < 0 {
-		incoming.MinReserveMicroUSD = 0
-	}
-	if incoming.FallbackPer1KMicroUSD < 0 {
-		incoming.FallbackPer1KMicroUSD = 0
-	}
-	if incoming.InviteRebateFixed < 0 {
-		incoming.InviteRebateFixed = 0
-	}
-	if incoming.InviteRebateMode != "fixed" {
-		incoming.InviteRebateMode = "percent"
-	}
-	if math.IsNaN(incoming.InviteRebatePercent) || math.IsInf(incoming.InviteRebatePercent, 0) || incoming.InviteRebatePercent < 0 {
-		incoming.InviteRebatePercent = 0
-	}
-	if incoming.InviteRebatePercent > 50 {
-		incoming.InviteRebatePercent = 50
-	}
-	if err := validateOptionalHTTPURL(incoming.BrandLogoURL, true); err != nil {
-		return nil, fmt.Errorf("%w: invalid brand_logo_url: %w", ErrInvalidInput, err)
-	}
-	if err := validateOptionalHTTPURL(incoming.DocsURL, false); err != nil {
-		return nil, fmt.Errorf("%w: invalid docs_url: %w", ErrInvalidInput, err)
-	}
-	if err := validateOptionalHTTPURL(incoming.PublicAPIBaseURL, false); err != nil {
-		return nil, fmt.Errorf("%w: invalid public_api_base_url: %w", ErrInvalidInput, err)
-	}
-	if err := validateOptionalHTTPURL(incoming.PublicWebBaseURL, false); err != nil {
-		return nil, fmt.Errorf("%w: invalid public_web_base_url: %w", ErrInvalidInput, err)
-	}
-	incoming.AlertWebhookURL = strings.TrimSpace(incoming.AlertWebhookURL)
-	if err := validateOptionalHTTPURL(incoming.AlertWebhookURL, false); err != nil {
-		return nil, fmt.Errorf("%w: invalid alert_webhook_url: %w", ErrInvalidInput, err)
+	if err := normalizeCoreSettings(&incoming); err != nil {
+		return nil, err
 	}
 
 	// Work-stream regions: each stream appends only under its own heading.
@@ -425,6 +382,65 @@ func (s *Service) UpdateSettings(ctx context.Context, incoming RuntimeSettings) 
 	s.Audit(ctx, "settings.update", "settings", runtimeSettingsKey, map[string]any{"changed_keys": changedKeys(current, &incoming)})
 
 	return s.GetMaskedSettings(ctx)
+}
+
+const (
+	minCNYPerUSD           = 0.01
+	maxCNYPerUSD           = 10_000.0
+	minSellPriceMultiplier = 0.01
+	maxSellPriceMultiplier = 1_000.0
+	maxFallbackPer1KMicro  = 1_000_000_000_000 // $1M per 1K tokens
+	maxMinReserveMicro     = 1_000_000_000_000 // $1M minimum reserve
+)
+
+func normalizeCoreSettings(incoming *RuntimeSettings) error {
+	if math.IsNaN(incoming.CNYPerUSD) || math.IsInf(incoming.CNYPerUSD, 0) || incoming.CNYPerUSD <= 0 {
+		incoming.CNYPerUSD = defaultCNYPerUSD
+	} else if incoming.CNYPerUSD < minCNYPerUSD || incoming.CNYPerUSD > maxCNYPerUSD {
+		return fmt.Errorf("%w: cny_per_usd must be between %.2f and %.0f", ErrInvalidInput, minCNYPerUSD, maxCNYPerUSD)
+	}
+	if math.IsNaN(incoming.SellPriceMultiplier) || math.IsInf(incoming.SellPriceMultiplier, 0) || incoming.SellPriceMultiplier <= 0 {
+		incoming.SellPriceMultiplier = 1.0
+	} else if incoming.SellPriceMultiplier < minSellPriceMultiplier || incoming.SellPriceMultiplier > maxSellPriceMultiplier {
+		return fmt.Errorf("%w: sell_price_multiplier must be between %.2f and %.0f", ErrInvalidInput, minSellPriceMultiplier, maxSellPriceMultiplier)
+	}
+	if incoming.DefaultCurrency == "" {
+		incoming.DefaultCurrency = "CNY"
+	}
+	incoming.WelcomeCreditMicroUSD = max(incoming.WelcomeCreditMicroUSD, 0)
+	incoming.MinReserveMicroUSD = max(incoming.MinReserveMicroUSD, 0)
+	incoming.FallbackPer1KMicroUSD = max(incoming.FallbackPer1KMicroUSD, 0)
+	incoming.InviteRebateFixed = max(incoming.InviteRebateFixed, 0)
+	if incoming.FallbackPer1KMicroUSD > maxFallbackPer1KMicro {
+		return fmt.Errorf("%w: fallback_per_1k_micro_usd exceeds maximum", ErrInvalidInput)
+	}
+	if incoming.MinReserveMicroUSD > maxMinReserveMicro {
+		return fmt.Errorf("%w: min_reserve_micro_usd exceeds maximum", ErrInvalidInput)
+	}
+	if incoming.InviteRebateMode != "fixed" {
+		incoming.InviteRebateMode = "percent"
+	}
+	if math.IsNaN(incoming.InviteRebatePercent) || math.IsInf(incoming.InviteRebatePercent, 0) || incoming.InviteRebatePercent < 0 {
+		incoming.InviteRebatePercent = 0
+	}
+	incoming.InviteRebatePercent = min(incoming.InviteRebatePercent, 50)
+	incoming.AlertWebhookURL = strings.TrimSpace(incoming.AlertWebhookURL)
+	for _, check := range []struct {
+		name  string
+		val   string
+		allow bool
+	}{
+		{"brand_logo_url", incoming.BrandLogoURL, true},
+		{"docs_url", incoming.DocsURL, false},
+		{"public_api_base_url", incoming.PublicAPIBaseURL, false},
+		{"public_web_base_url", incoming.PublicWebBaseURL, false},
+		{"alert_webhook_url", incoming.AlertWebhookURL, false},
+	} {
+		if err := validateOptionalHTTPURL(check.val, check.allow); err != nil {
+			return fmt.Errorf("%w: invalid %s: %w", ErrInvalidInput, check.name, err)
+		}
+	}
+	return nil
 }
 
 func validateOptionalHTTPURL(raw string, allowRelativePath bool) error {

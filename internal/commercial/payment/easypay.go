@@ -232,8 +232,9 @@ func (p *EasyPayProvider) apiURL() string {
 }
 
 // Refund calls the merchant API api.php?act=refund (POST pid, key, out_trade_no, money). Many EasyPay
-// deployments lack it: an answer that is not the API's JSON, or code -5 (no such act), is
-// ErrRefundNotSupported. A 5xx or lost answer leaves the outcome unknown.
+// deployments lack it: 404/405/501, code -5 (no such act), or code -1 with an unsupported message is
+// ErrRefundNotSupported. A 408/429/5xx, malformed 200 (e.g. proxy/WAF HTML), or lost answer leaves
+// the outcome unknown so the caller keeps the refund pending.
 func (p *EasyPayProvider) Refund(ctx context.Context, req RefundRequest) (*RefundResult, error) {
 	if strings.TrimSpace(p.BaseURL) == "" || strings.TrimSpace(p.PID) == "" || strings.TrimSpace(p.Key) == "" {
 		return nil, errors.New("easypay is not configured")
@@ -248,15 +249,20 @@ func (p *EasyPayProvider) Refund(ctx context.Context, req RefundRequest) (*Refun
 	if err != nil {
 		return nil, fmt.Errorf("easypay refund: %w", err)
 	}
-	if status == http.StatusTooManyRequests || status >= http.StatusInternalServerError {
+	if status == http.StatusRequestTimeout || status == http.StatusTooManyRequests || status >= http.StatusInternalServerError {
 		return nil, fmt.Errorf("easypay refund: HTTP %d", status)
+	}
+	if status == http.StatusNotFound || status == http.StatusMethodNotAllowed || status == http.StatusNotImplemented {
+		return nil, ErrRefundNotSupported
 	}
 	var ans struct {
 		Code json.Number `json:"code"`
 		Msg  string      `json:"msg"`
 	}
-	if status != http.StatusOK || json.Unmarshal(body, &ans) != nil || ans.Code == "" || ans.Code == "-5" ||
-		(ans.Code == "-1" && isEasyPayRefundUnsupported(ans.Msg)) {
+	if status != http.StatusOK || json.Unmarshal(body, &ans) != nil || ans.Code == "" {
+		return nil, fmt.Errorf("easypay refund: unexpected HTTP %d response", status)
+	}
+	if ans.Code == "-5" || (ans.Code == "-1" && isEasyPayRefundUnsupported(ans.Msg)) {
 		return nil, ErrRefundNotSupported
 	}
 	res := &RefundResult{OrderNo: req.OrderNo, RefundNo: req.RefundNo, GatewayStatus: "code=" + string(ans.Code)}
@@ -278,7 +284,7 @@ func isEasyPayOrderNotFound(msg string) bool {
 	if m == "" {
 		return false
 	}
-	for _, bad := range []string{"商户", "key", "pid", "签名", "sign", "密钥", "秘钥", "禁用", "封禁"} {
+	for _, bad := range []string{"商户", "key", "pid", "签名", "sign", "密钥", "秘钥", "禁用", "封禁", "接口", "api", "act", "方法"} {
 		if strings.Contains(m, bad) {
 			return false
 		}

@@ -15,8 +15,11 @@ package commercial
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"math"
 	"mime"
 	"mime/multipart"
 	"net/http"
@@ -25,7 +28,6 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/tidwall/gjson"
 
 	"github.com/looplj/axonhub/internal/server/biz"
 	"github.com/looplj/axonhub/llm"
@@ -118,43 +120,65 @@ func inspectBillingRequest(c *gin.Context) (billingRequest, []byte, error) {
 		return req, nil, err
 	}
 	req.bodyBytes = int64(len(body))
-	rawCT := r.Header.Get("Content-Type")
-	mediaType, _, _ := mime.ParseMediaType(rawCT)
-	ct := strings.ToLower(mediaType)
-	if ct == "" {
-		ct = strings.ToLower(rawCT)
+	rawCT := strings.TrimSpace(r.Header.Get("Content-Type"))
+	var (
+		ct     string
+		params map[string]string
+	)
+	if rawCT != "" {
+		mediaType, parsedParams, parseErr := mime.ParseMediaType(rawCT)
+		if parseErr != nil {
+			return req, nil, fmt.Errorf("invalid Content-Type: %w", parseErr)
+		}
+		ct = strings.ToLower(mediaType)
+		params = parsedParams
 	}
-	if ct == "multipart/form-data" || strings.HasPrefix(ct, "multipart/form-data") {
-		model, n := multipartFields(body, rawCT)
+	if strings.HasPrefix(ct, "multipart/") {
+		boundary := params["boundary"]
+		if boundary == "" {
+			return req, nil, errors.New("multipart request missing boundary")
+		}
+		model, rawN := multipartFields(body, boundary)
 		if req.model == "" {
 			req.model = model
 		}
-		req.choices = n
+		if isImagePerCallPath(r.URL.Path) && rawN > maxEstimatedChoices {
+			return req, nil, fmt.Errorf("n exceeds maximum allowed value of %d", maxEstimatedChoices)
+		}
+		req.choices = int64(min(rawN, maxEstimatedChoices))
 		return req, body, nil
 	}
-	if ct != "" && !strings.Contains(ct, "json") {
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) == 0 {
 		return req, body, nil
+	}
+	isJSON := ct == "" || strings.HasSuffix(ct, "/json") || strings.HasSuffix(ct, "+json") || trimmed[0] == '{'
+	if !isJSON || trimmed[0] != '{' {
+		return req, body, nil
+	}
+	parsed, err := parseBillingJSON(trimmed)
+	if err != nil {
+		return req, nil, err
 	}
 	if req.model == "" {
-		req.model = strings.TrimSpace(gjson.GetBytes(body, "model").String())
+		req.model = parsed.model
 	}
-	req.maxOutput = maxIntField(body, maxEstimatedOutputTokens, "max_tokens", "max_completion_tokens", "max_output_tokens", "generationConfig.maxOutputTokens")
-	req.choices = maxIntField(body, maxEstimatedChoices, "n", "generationConfig.candidateCount")
+	if isImagePerCallPath(r.URL.Path) && parsed.rawChoices > maxEstimatedChoices {
+		return req, nil, fmt.Errorf("n exceeds maximum allowed value of %d", maxEstimatedChoices)
+	}
+	req.maxOutput = int64(min(parsed.rawMaxOutput, maxEstimatedOutputTokens))
+	req.choices = int64(min(parsed.rawChoices, maxEstimatedChoices))
 	return req, body, nil
 }
 
 // multipartFields reads the model and n form fields of a multipart body (audio transcription, image edits,
 // videos); file parts are skipped.
-func multipartFields(body []byte, contentType string) (model string, n int64) {
-	_, params, err := mime.ParseMediaType(contentType)
-	if err != nil || params["boundary"] == "" {
-		return "", 0
-	}
-	mr := multipart.NewReader(bytes.NewReader(body), params["boundary"])
+func multipartFields(body []byte, boundary string) (model string, rawN float64) {
+	mr := multipart.NewReader(bytes.NewReader(body), boundary)
 	for {
 		part, err := mr.NextPart()
 		if err != nil {
-			return model, n
+			return model, rawN
 		}
 		if part.FileName() != "" {
 			continue
@@ -164,28 +188,162 @@ func multipartFields(body []byte, contentType string) (model string, n int64) {
 		case "model":
 			model = strings.TrimSpace(string(v))
 		case "n":
-			if f, err := strconv.ParseFloat(strings.TrimSpace(string(v)), 64); err == nil && f > 0 {
-				n = int64(min(f, maxEstimatedChoices))
+			s := strings.TrimSpace(string(v))
+			if f, err := strconv.ParseFloat(s, 64); err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) && f > 0 {
+				rawN = max(rawN, f)
+			} else if errors.Is(err, strconv.ErrRange) && math.IsInf(f, 1) {
+				rawN = math.MaxFloat64
 			}
 		}
 	}
 }
 
-// maxIntField returns the largest of the numeric JSON fields at paths, clamped to [0, ceiling].
-func maxIntField(body []byte, ceiling float64, paths ...string) int64 {
-	var v float64
-	for _, f := range gjson.GetManyBytes(body, paths...) {
-		v = max(v, f.Float())
-	}
-	return int64(min(v, ceiling))
+type parsedBillingJSON struct {
+	model        string
+	rawMaxOutput float64
+	rawChoices   float64
 }
 
-// requestedModelFromURL returns the model named by ?model= (Realtime) or a Gemini path /models/<model>:<action>.
-func requestedModelFromURL(c *gin.Context) string {
-	if m := strings.TrimSpace(c.Query("model")); m != "" {
-		return m
+// parseBillingJSON extracts billing-relevant fields using encoding/json (matching inbound handlers)
+// and rejects duplicate or case-colliding billing keys so admission and downstream cannot disagree.
+func parseBillingJSON(body []byte) (parsedBillingJSON, error) {
+	var out parsedBillingJSON
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
+	tok, err := dec.Token()
+	if err != nil {
+		return out, err
 	}
+	if delim, ok := tok.(json.Delim); !ok || delim != '{' {
+		return out, errors.New("expected JSON object")
+	}
+	seen := make(map[string]bool, 6)
+	for dec.More() {
+		ktok, err := dec.Token()
+		if err != nil {
+			return out, err
+		}
+		key, ok := ktok.(string)
+		if !ok {
+			return out, errors.New("expected JSON object key")
+		}
+		var raw json.RawMessage
+		if err := dec.Decode(&raw); err != nil {
+			return out, err
+		}
+		lk := strings.ToLower(key)
+		switch lk {
+		case "model", "n", "max_tokens", "max_completion_tokens", "max_output_tokens", "generationconfig":
+			if seen[lk] {
+				return out, fmt.Errorf("duplicate billing field %q", key)
+			}
+			seen[lk] = true
+		default:
+			continue
+		}
+		switch lk {
+		case "model":
+			var s string
+			if err := json.Unmarshal(raw, &s); err == nil {
+				out.model = strings.TrimSpace(s)
+			}
+		case "n":
+			out.rawChoices = max(out.rawChoices, parsePositiveJSONNumber(raw))
+		case "max_tokens", "max_completion_tokens", "max_output_tokens":
+			out.rawMaxOutput = max(out.rawMaxOutput, parsePositiveJSONNumber(raw))
+		case "generationconfig":
+			maxOut, choices, err := parseGenerationConfigJSON(raw)
+			if err != nil {
+				return out, err
+			}
+			out.rawMaxOutput = max(out.rawMaxOutput, maxOut)
+			out.rawChoices = max(out.rawChoices, choices)
+		}
+	}
+	if _, err := dec.Token(); err != nil { // closing '}'
+		return out, err
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return out, errors.New("unexpected trailing JSON token")
+	}
+	return out, nil
+}
+
+func parseGenerationConfigJSON(raw json.RawMessage) (rawMaxOutput, rawChoices float64, err error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return 0, 0, nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	dec.UseNumber()
+	if _, err := dec.Token(); err != nil {
+		return 0, 0, err
+	}
+	seen := make(map[string]bool, 2)
+	for dec.More() {
+		ktok, err := dec.Token()
+		if err != nil {
+			return 0, 0, err
+		}
+		key, ok := ktok.(string)
+		if !ok {
+			return 0, 0, errors.New("expected JSON object key in generationConfig")
+		}
+		var val json.RawMessage
+		if err := dec.Decode(&val); err != nil {
+			return 0, 0, err
+		}
+		lk := strings.ToLower(key)
+		switch lk {
+		case "maxoutputtokens", "candidatecount":
+			if seen[lk] {
+				return 0, 0, fmt.Errorf("duplicate billing field generationConfig.%s", key)
+			}
+			seen[lk] = true
+		default:
+			continue
+		}
+		if lk == "maxoutputtokens" {
+			rawMaxOutput = max(rawMaxOutput, parsePositiveJSONNumber(val))
+		} else {
+			rawChoices = max(rawChoices, parsePositiveJSONNumber(val))
+		}
+	}
+	_, err = dec.Token()
+	return rawMaxOutput, rawChoices, err
+}
+
+// parsePositiveJSONNumber parses a literal JSON number token (ignoring strings like "NaN"/"Inf").
+// Overflowing positive numbers saturate to math.MaxFloat64 so callers clamp or reject them.
+func parsePositiveJSONNumber(raw json.RawMessage) float64 {
+	s := strings.TrimSpace(string(raw))
+	if s == "" || (s[0] != '-' && (s[0] < '0' || s[0] > '9')) {
+		return 0
+	}
+	f, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		if errors.Is(err, strconv.ErrRange) && math.IsInf(f, 1) {
+			return math.MaxFloat64
+		}
+		return 0
+	}
+	if math.IsNaN(f) || math.IsInf(f, 0) || f <= 0 {
+		return 0
+	}
+	return f
+}
+
+// requestedModelFromURL returns the model named by ?model= (Realtime GET) or a Gemini path /models/<model>:<action>.
+func requestedModelFromURL(c *gin.Context) string {
 	p := c.Request.URL.Path
+	if c.Request.Method == http.MethodGet && strings.Contains(p, "/realtime") {
+		if m := strings.TrimSpace(c.Query("model")); m != "" {
+			return m
+		}
+	}
+	if !strings.HasPrefix(p, "/gemini/") && !strings.HasPrefix(p, "/v1beta/") {
+		return ""
+	}
 	_, rest, ok := strings.Cut(p, "/models/")
 	if !ok {
 		return ""

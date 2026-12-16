@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 )
 
@@ -310,6 +311,32 @@ func (s *Store) SubscribeFromWallet(ctx context.Context, userID int, planID int6
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	if err := s.lockWalletTx(ctx, tx, userID); err != nil {
+		return nil, nil, err
+	}
+	plan, err = s.getPlanQuery(ctx, tx, planID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !plan.Enabled {
+		return nil, nil, ErrPlanUnavailable
+	}
+	var pending int64
+	if err := tx.QueryRowContext(ctx, s.rebind(`
+		SELECT COALESCE(SUM(retail_charge_micro), 0)
+		FROM commercial_request_charges
+		WHERE user_id = ? AND status = ?
+	`), userID, chargeStatusPending).Scan(&pending); err != nil {
+		return nil, nil, err
+	}
+	if pending < 0 {
+		pending = 0
+	}
+	if pending > math.MaxInt64-plan.PriceMicro {
+		return nil, nil, ErrInsufficientBalance
+	}
+	requiredBalance := plan.PriceMicro + pending
+
 	now := time.Now().UTC()
 	res, err := tx.ExecContext(ctx, s.rebind(`
 		UPDATE commercial_wallets
@@ -317,7 +344,7 @@ func (s *Store) SubscribeFromWallet(ctx context.Context, userID int, planID int6
 		    total_consumed_micro = total_consumed_micro + ?,
 		    updated_at = ?
 		WHERE user_id = ? AND balance_micro >= ?
-	`), plan.PriceMicro, plan.PriceMicro, now, userID, plan.PriceMicro)
+	`), plan.PriceMicro, plan.PriceMicro, now, userID, requiredBalance)
 	if err != nil {
 		return nil, nil, err
 	}

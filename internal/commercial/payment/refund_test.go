@@ -366,7 +366,8 @@ func TestEasyPayRefund(t *testing.T) {
 		{name: "refused", code: http.StatusOK, body: `{"code":-1,"msg":"订单不存在"}`, status: RefundFailed},
 		{name: "no such act", code: http.StatusOK, body: `{"code":-5,"msg":"No Act!"}`, err: ErrRefundNotSupported},
 		{name: "no api.php", code: http.StatusNotFound, body: `not found`, err: ErrRefundNotSupported},
-		{name: "a page, not the API", code: http.StatusOK, body: `<html>`, err: ErrRefundNotSupported},
+		{name: "a page, not the API: unknown", code: http.StatusOK, body: `<html>`, errText: "unexpected HTTP 200"},
+		{name: "request timeout: unknown", code: http.StatusRequestTimeout, body: ``, errText: "HTTP 408"},
 		{name: "server error: unknown", code: http.StatusBadGateway, body: ``, errText: "HTTP 502"},
 	} {
 		answer.status, answer.body = tc.code, tc.body
@@ -392,4 +393,8 @@ func TestEasyPayRefund(t *testing.T) {
 	res, err := (&SandboxProvider{}).Refund(context.Background(), req)
 	require.NoError(t, err)
 	require.Equal(t, RefundSucceeded, res.Status)
+
+	require.False(t, isEasyPayOrderNotFound("接口不存在"))
+	require.False(t, isEasyPayOrderNotFound("api act not found"))
+	require.True(t, isEasyPayOrderNotFound("订单不存在"))
 }

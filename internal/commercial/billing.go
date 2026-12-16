@@ -288,8 +288,16 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 			return
 		}
 
-		reqCtx := ctx
 		var wsCancel context.CancelFunc
+		defer func() {
+			if wsCancel != nil {
+				svc.unregisterActiveWS(state.userID, state.requestID)
+				wsCancel()
+			}
+			svc.releaseReservation(state)
+		}()
+
+		reqCtx := ctx
 		if state.keepUntilClose {
 			reqCtx, wsCancel = context.WithCancel(ctx)
 			state.cancel = wsCancel
@@ -299,14 +307,6 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 		reqCtx = contexts.WithRequestRecordObserver(reqCtx, func(id int) { state.record.Store(int64(id)) })
 		c.Request = c.Request.WithContext(withBillingState(reqCtx, state))
 		svc.startReservationRenew(state)
-
-		defer func() {
-			if wsCancel != nil {
-				svc.unregisterActiveWS(state.userID, state.requestID)
-				wsCancel()
-			}
-			svc.releaseReservation(state)
-		}()
 
 		c.Next()
 
@@ -650,11 +650,11 @@ func (s *Service) HandleUserDeactivated(_ context.Context, userID int) {
 
 // releaseReservation frees the request's in-flight reservation, once.
 func (s *Service) releaseReservation(state *inflightBillingState) {
-	if !state.released.CompareAndSwap(false, true) {
-		return
-	}
 	if state.stopRenew != nil {
 		state.stopRenew()
+	}
+	if !state.released.CompareAndSwap(false, true) {
+		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -923,8 +923,8 @@ func (s *Service) settleUsageLog(ctx context.Context, ul *ent.UsageLog) error {
 	}
 
 	// A per-call request keeps its reservation until the middleware charges it after the response.
-	if state != nil && !state.keepUntilClose && !perCall && state.released.CompareAndSwap(false, true) {
-		_ = s.reservations.Release(settleCtx, state.userID, state.requestID)
+	if state != nil && !state.keepUntilClose && !perCall {
+		s.releaseReservation(state)
 	}
 	return err
 }

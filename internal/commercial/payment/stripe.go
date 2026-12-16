@@ -465,8 +465,9 @@ func (p *StripeProvider) Refund(ctx context.Context, req RefundRequest) (*Refund
 	}
 	var r stripeRefund
 	err = p.api(ctx, http.MethodPost, "/v1/refunds", form, "refund-"+req.RefundNo, &r)
-	// A 4xx is Stripe refusing the refund, except 409 (the same key is in flight) and 429 (rate limited).
-	if e, ok := errors.AsType[*stripeError](err); ok && e.Status < 500 && e.Status != http.StatusConflict && e.Status != http.StatusTooManyRequests {
+	// A 4xx is Stripe refusing the refund, except 408 (timeout), 409 (same key in flight) and 429 (rate limited).
+	if e, ok := errors.AsType[*stripeError](err); ok && e.Status < 500 &&
+		e.Status != http.StatusRequestTimeout && e.Status != http.StatusConflict && e.Status != http.StatusTooManyRequests {
 		return failed(e.Code, e.Error()), nil
 	}
 	if err != nil {

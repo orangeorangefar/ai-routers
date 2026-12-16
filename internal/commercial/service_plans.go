@@ -95,7 +95,7 @@ func (s *Service) SubscribePlanFromWallet(ctx context.Context, userID int, planI
 	available := max(wallet.BalanceMicro-usage.pendingMicro, 0)
 
 	reqID := "sub:" + uuid.NewString()
-	allowed, _, err := s.reservations.Reserve(ctx, userID, reqID, plan.PriceMicro, available, 30*time.Second)
+	allowed, activeBefore, err := s.reservations.Reserve(ctx, userID, reqID, plan.PriceMicro, available, 30*time.Second)
 	if err != nil {
 		return nil, nil, fmt.Errorf("reserve wallet for subscription: %w", err)
 	}
@@ -107,6 +107,27 @@ func (s *Service) SubscribePlanFromWallet(ctx context.Context, userID int, planI
 		defer cancel()
 		_ = s.reservations.Release(releaseCtx, userID, reqID)
 	}()
+
+	// Re-verify wallet, pending estimates, and plan price while holding the reservation to close
+	// the TOCTOU window against concurrent settlements or plan edits between read and Reserve.
+	wallet2, err := s.store.EnsureWallet(ctx, userID, 0, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	plan2, err := s.store.GetPlan(ctx, planID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !plan2.Enabled || plan2.PriceMicro > plan.PriceMicro {
+		return nil, nil, ErrPlanUnavailable
+	}
+	usage2, err := s.store.dailyUsage(ctx, userID, quotaDay(rs, time.Now()))
+	if err != nil {
+		return nil, nil, err
+	}
+	if wallet2.BalanceMicro-usage2.pendingMicro-activeBefore < plan2.PriceMicro {
+		return nil, nil, ErrInsufficientBalance
+	}
 
 	return s.store.SubscribeFromWallet(ctx, userID, planID, rs)
 }

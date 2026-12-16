@@ -293,6 +293,12 @@ func (s *Store) ChargeRequest(ctx context.Context, c RequestCharge) (res *Reques
 	now := time.Now().UTC()
 	c.Status = chargeStatusCharged
 	if c.ID, err = s.insertChargeTx(ctx, tx, &c, nil, now); err != nil {
+		_ = tx.Rollback()
+		var existingID int64
+		if qErr := s.db.QueryRowContext(ctx, s.rebind(`SELECT id FROM commercial_request_charges WHERE charge_key = ?`), c.Key).Scan(&existingID); qErr == nil && existingID > 0 {
+			c.ID = existingID
+			return &c, false, nil
+		}
 		return nil, false, err
 	}
 	if err := s.deductChargeTx(ctx, tx, &c, now); err != nil {
@@ -418,6 +424,11 @@ func (s *Store) InsertPendingEstimate(ctx context.Context, c RequestCharge, dueA
 	c.Kind, c.Status = chargeKindEstimate, chargeStatusPending
 	dueAt = dueAt.UTC() // the zone the reconcile sweep compares in, whatever the driver does with zones
 	if id, err = s.insertChargeTx(ctx, tx, &c, &dueAt, time.Now().UTC()); err != nil {
+		_ = tx.Rollback()
+		var existingID int64
+		if qErr := s.db.QueryRowContext(ctx, s.rebind(`SELECT id FROM commercial_request_charges WHERE charge_key = ?`), c.Key).Scan(&existingID); qErr == nil && existingID > 0 {
+			return existingID, false, nil
+		}
 		return 0, false, err
 	}
 	return id, true, tx.Commit()

@@ -343,7 +343,7 @@ func (p *WechatPayProvider) Refund(ctx context.Context, req RefundRequest) (*Ref
 	}
 	var e wechatAPIError
 	_ = json.Unmarshal(ans, &e)
-	if status == http.StatusTooManyRequests || status >= http.StatusInternalServerError {
+	if status == http.StatusRequestTimeout || status == http.StatusTooManyRequests || status >= http.StatusInternalServerError {
 		// WeChat Pay asks to retry with the same out_refund_no: the outcome is not known yet.
 		return nil, fmt.Errorf("wechat refund failed: HTTP %d %s %s", status, e.Code, e.Message)
 	}
