@@ -14,6 +14,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -45,8 +46,9 @@ func TestRevokeSessions_InvalidatesPriorSecondAndKeepsFreshSignIn(t *testing.T) 
 	priorSec := nowSec.Add(-time.Second)
 	require.NoError(t, svc.ValidateSession(ctx, 42, priorSec))
 	require.NoError(t, svc.revokeSessions(ctx, 42, time.Time{}))
+	afterSec := time.Now().Truncate(time.Second)
 	require.ErrorIs(t, svc.ValidateSession(ctx, 42, priorSec), ErrSessionRevoked)
-	require.NoError(t, svc.ValidateSession(ctx, 42, nowSec))
+	require.NoError(t, svc.ValidateSession(ctx, 42, afterSec))
 }
 
 func TestMemoryRateLimiter_DoesNotEvictLongerWindow(t *testing.T) {
@@ -185,4 +187,28 @@ func TestCostmaskSanitizeErrorMessage(t *testing.T) {
 	require.NotContains(t, got, "10.0.0.5")
 	require.Contains(t, got, "[redacted-url]")
 	require.Contains(t, got, "dial tcp [redacted-host]")
+
+	for _, raw := range []string{
+		"dial tcp [2001:db8::1]:443: i/o timeout",
+		"dial tcp [::1]:8080: connection refused",
+		"read tcp 10.0.1.5:43210->10.0.2.8:8080: connection reset",
+		"lookup relay.internal on 10.0.0.2:53: no such host",
+		"proxyconnect: socks5://user:pass@10.0.0.5:1080 failed",
+	} {
+		clean := costmask.SanitizeErrorMessage(raw)
+		for _, secret := range []string{"2001:db8::1", "::1", "10.0.1.5", "10.0.2.8", "relay.internal", "10.0.0.2", "user:pass", "10.0.0.5"} {
+			require.NotContains(t, clean, secret, "raw=%q clean=%q", raw, clean)
+		}
+	}
+}
+
+func TestMemoryRateLimiterFailsClosedAtCapacity(t *testing.T) {
+	rl := NewMemoryRateLimiter()
+	future := time.Now().Add(time.Hour)
+	for i := range maxMemoryRateBuckets {
+		rl.buckets[fmt.Sprintf("k-%d", i)] = memRateBucket{ts: []time.Time{time.Now()}, expiresAt: future}
+	}
+	ok, _, err := rl.Allow(t.Context(), "brand-new", 5, time.Minute)
+	require.False(t, ok)
+	require.ErrorIs(t, err, ErrRateLimiterUnavailable)
 }

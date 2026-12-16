@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"mime"
 	"net/http"
 	"os"
@@ -171,7 +172,7 @@ type OIDCService struct {
 	mu            sync.Mutex
 	providers     map[string]*oidcProvider
 	lastCheck     map[string]int64
-	exchangeLocks sync.Map // per-code locks to prevent concurrent exchange code reuse
+	exchangeLocks [256]sync.Mutex // striped locks to serialize concurrent exchange code redemption without delete races
 }
 
 type oidcProvider struct {
@@ -1260,30 +1261,22 @@ func (s *OIDCService) ExchangeCodeWithProvider(ctx context.Context, code string)
 
 	cacheKey := "oidc_exchange:" + code
 
-	// Acquire a per-code lock to prevent concurrent redemption of the same exchange code.
-	lock := &sync.Mutex{}
-	actual, loaded := s.exchangeLocks.LoadOrStore(cacheKey, lock)
-	if loaded {
-		var ok bool
-		lock, ok = actual.(*sync.Mutex)
-		if !ok {
-			return nil, "", fmt.Errorf("internal error: invalid exchange lock type")
-		}
-	}
-
+	// Acquire a striped lock keyed by the exchange code to prevent concurrent redemption without map delete races.
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(cacheKey))
+	lock := &s.exchangeLocks[h.Sum32()%uint32(len(s.exchangeLocks))]
 	lock.Lock()
-	defer func() {
-		lock.Unlock()
-		s.exchangeLocks.Delete(cacheKey)
-	}()
+	defer lock.Unlock()
 
 	rawBytes, err := s.cache.Get(ctx, cacheKey)
 	if err != nil {
 		return nil, "", fmt.Errorf("invalid or expired exchange code")
 	}
 
-	// Delete the code immediately so it can only be used once
-	_ = s.cache.Delete(ctx, cacheKey)
+	// Delete the code immediately so it can only be used once; fail closed if deletion fails.
+	if err := s.cache.Delete(ctx, cacheKey); err != nil {
+		return nil, "", fmt.Errorf("failed to consume exchange code: %w", err)
+	}
 
 	idStr, providerID, _ := strings.Cut(string(rawBytes), ":")
 	userID, err := strconv.Atoi(idStr)
@@ -1343,6 +1336,6 @@ func (s *OIDCService) LoadMFAChallenge(ctx context.Context, token string) (*ent.
 }
 
 // ConsumeMFAChallenge deletes an OIDC MFA challenge token after verification succeeds.
-func (s *OIDCService) ConsumeMFAChallenge(ctx context.Context, token string) {
-	_ = s.cache.Delete(ctx, "oidc_mfa:"+token)
+func (s *OIDCService) ConsumeMFAChallenge(ctx context.Context, token string) error {
+	return s.cache.Delete(ctx, "oidc_mfa:"+token)
 }

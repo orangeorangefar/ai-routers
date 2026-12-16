@@ -248,10 +248,10 @@ func (s *AuthService) VerifyAccountPassword(ctx context.Context, u *ent.User, pa
 	return nil
 }
 
-// ClearSignInLockout clears sign-in rate limit counters for email (e.g. after a verified password reset).
-func (s *AuthService) ClearSignInLockout(ctx context.Context, email string) {
+// ClearSignInLockout clears sign-in rate limit counters for email (and optional trusted-network IP pair).
+func (s *AuthService) ClearSignInLockout(ctx context.Context, email, clientIP string) {
 	if s.signInLimiter != nil {
-		s.signInLimiter.ClearEmail(ctx, email)
+		s.signInLimiter.ClearEmail(ctx, email, clientIP)
 	}
 }
 

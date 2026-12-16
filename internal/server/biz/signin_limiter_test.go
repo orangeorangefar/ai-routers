@@ -170,3 +170,37 @@ func TestSignInLimiterFallsBackToMemoryWhenRedisFails(t *testing.T) {
 	require.Nil(t, attempt)
 	require.Equal(t, signInWindow, wait)
 }
+
+func TestSignInLimiterClearEmailAndCapacity(t *testing.T) {
+	limiter, _ := signInLimiterBackends["memory"](t)
+	ctx := t.Context()
+
+	// Establish a trusted network for the user, then exhaust its pair budget.
+	attempt, wait := limiter.Begin(ctx, "2001:db8:2::1", "owner@example.com")
+	require.NotNil(t, attempt)
+	require.Zero(t, wait)
+	attempt.Succeeded(ctx)
+
+	for range signInEmailLimit {
+		a, _ := limiter.Begin(ctx, "2001:db8:2::1", "owner@example.com")
+		require.NotNil(t, a)
+	}
+	a, wait := limiter.Begin(ctx, "2001:db8:2::1", "owner@example.com")
+	require.Nil(t, a)
+	require.Positive(t, wait)
+
+	limiter.ClearEmail(ctx, "owner@example.com", "2001:db8:2::1")
+	a, wait = limiter.Begin(ctx, "2001:db8:2::1", "owner@example.com")
+	require.NotNil(t, a, "ClearEmail should also clear the caller's trusted-network pair counter")
+	require.Zero(t, wait)
+
+	// Fill memory counters to capacity; new keys must fail closed instead of clearing existing lockouts.
+	now := limiter.now()
+	for i := len(limiter.mem.entries); i < maxMemorySignInCounters; i++ {
+		limiter.mem.entries[fmt.Sprintf("fill-%d", i)] = memorySignInCounter{count: 1, expires: now.Add(signInWindow)}
+	}
+	locked, wait := limiter.Begin(ctx, "203.0.113.77", "fresh@example.com")
+	require.Nil(t, locked)
+	require.Equal(t, signInWindow, wait)
+	require.GreaterOrEqual(t, len(limiter.mem.entries), maxMemorySignInCounters)
+}

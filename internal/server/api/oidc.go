@@ -73,6 +73,7 @@ func (h *OIDCHandlers) GetProviders(c *gin.Context) {
 		}
 	}
 
+	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, gin.H{
 		"data": h.oidc.GetProviders(ctx),
 	})
@@ -98,6 +99,7 @@ func (h *OIDCHandlers) GetAuthorizeURL(c *gin.Context) {
 		return
 	}
 
+	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, gin.H{
 		"data": gin.H{
 			"url":   authURL,
@@ -135,6 +137,7 @@ func (h *OIDCHandlers) GetLinkAuthorizeURL(c *gin.Context) {
 		return
 	}
 
+	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, gin.H{
 		"data": gin.H{
 			"url":   authURL,
@@ -253,6 +256,7 @@ func (h *OIDCHandlers) Exchange(c *gin.Context) {
 				attempt.Succeeded(ctx)
 			case errors.Is(err, biz.ErrSecondFactorRequired):
 				attempt.Cancel(ctx)
+				c.Header("Cache-Control", "no-store")
 				c.JSON(http.StatusUnauthorized, gin.H{"error": "Two-factor authentication code required", "code": "mfa_required", "mfa_token": req.MFAToken})
 				return
 			case errors.Is(err, biz.ErrSecondFactorInvalid):
@@ -264,7 +268,10 @@ func (h *OIDCHandlers) Exchange(c *gin.Context) {
 				return
 			}
 		}
-		h.oidc.ConsumeMFAChallenge(ctx, req.MFAToken)
+		if err := h.oidc.ConsumeMFAChallenge(ctx, req.MFAToken); err != nil {
+			JSONError(c, http.StatusInternalServerError, errors.New("Internal server error"))
+			return
+		}
 		h.respondOIDCToken(c, u)
 		return
 	}
@@ -281,21 +288,17 @@ func (h *OIDCHandlers) Exchange(c *gin.Context) {
 	}
 
 	if h.secondFactor != nil && !h.oidc.TrustsIdPMFA(providerID) {
-		switch err := h.secondFactor(ctx, u, req.TOTPCode, req.RecoveryCode); {
+		// Always verify supplied MFA codes on the rate-limited mfa_token branch rather than the code branch.
+		switch err := h.secondFactor(ctx, u, "", ""); {
 		case err == nil:
-		case errors.Is(err, biz.ErrSecondFactorRequired), errors.Is(err, biz.ErrSecondFactorInvalid):
+		case errors.Is(err, biz.ErrSecondFactorRequired):
 			mfaToken, chalErr := h.oidc.CreateMFAChallenge(ctx, u.ID)
 			if chalErr != nil {
 				JSONError(c, http.StatusInternalServerError, errors.New("Internal server error"))
 				return
 			}
-			code := "mfa_required"
-			msg := "Two-factor authentication code required"
-			if errors.Is(err, biz.ErrSecondFactorInvalid) {
-				code = "mfa_invalid"
-				msg = "Invalid two-factor authentication code"
-			}
-			c.JSON(http.StatusUnauthorized, gin.H{"error": msg, "code": code, "mfa_token": mfaToken})
+			c.Header("Cache-Control", "no-store")
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "Two-factor authentication code required", "code": "mfa_required", "mfa_token": mfaToken})
 			return
 		default:
 			JSONError(c, http.StatusInternalServerError, errors.New("Internal server error"))
@@ -314,6 +317,7 @@ func (h *OIDCHandlers) respondOIDCToken(c *gin.Context, user *ent.User) {
 		return
 	}
 
+	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, gin.H{
 		"data": gin.H{
 			"token": token,

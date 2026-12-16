@@ -59,6 +59,7 @@ type revocationCache struct {
 }
 
 type revocationSnapshot struct {
+	gen    uint64
 	global sessionRevocation
 	users  map[int]sessionRevocation
 }
@@ -81,35 +82,60 @@ func (s *Service) ValidateSession(ctx context.Context, userID int, authTime time
 	now := time.Now()
 	c.mu.RLock()
 	needReload := now.Sub(c.loadedAt) >= sessionRevocationTTL && !now.Before(c.retryAt)
-	startGen := c.gen
 	users, global, loadErr := c.users, c.global, c.loadErr
 	c.mu.RUnlock()
 
-	if needReload {
-		v, err, _ := c.sf.Do("reload", func() (any, error) {
+	const maxReloadAttempts = 3
+	for attempt := range maxReloadAttempts {
+		if !needReload {
+			break
+		}
+		v, err, shared := c.sf.Do("reload", func() (any, error) {
+			c.mu.RLock()
+			loadGen := c.gen
+			c.mu.RUnlock()
 			loadCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sessionRevocationLoadTimeout)
 			defer cancel()
-			return loadRevocationSnapshot(loadCtx, s.store)
+			snap, loadErr := loadRevocationSnapshot(loadCtx, s.store)
+			snap.gen = loadGen
+			return snap, loadErr
 		})
+		retryStaleGen := false
 		c.mu.Lock()
 		switch {
 		case err == nil:
-			if snap, ok := v.(revocationSnapshot); ok && c.gen == startGen {
+			snap, ok := v.(revocationSnapshot)
+			if ok && c.gen == snap.gen {
 				c.global, c.users = snap.global, snap.users
 				c.loadedAt = time.Now()
 				c.loadErr = nil
+			} else if attempt+1 < maxReloadAttempts {
+				retryStaleGen = true
+			} else {
+				c.mu.Unlock()
+				return fmt.Errorf("load session revocations: concurrent invalidation")
 			}
 		case c.users == nil:
 			c.retryAt, c.loadErr = time.Now().Add(sessionRevocationRetry), err
 		default:
-			c.loadedAt = time.Now()
-			log.Error(ctx, "using stale session revocations", log.Cause(err))
-			s.Alerter().Notify(ctx, "session_revocations_stale", "reload", map[string]any{"error": err.Error()})
+			if snap, ok := v.(revocationSnapshot); !ok || c.gen == snap.gen {
+				c.loadedAt = time.Now()
+			}
+			if !shared {
+				log.Error(ctx, "using stale session revocations", log.Cause(err))
+				s.Alerter().Notify(ctx, "session_revocations_stale", "reload", map[string]any{"error": err.Error()})
+			}
 		}
 		users, global, loadErr = c.users, c.global, c.loadErr
 		c.mu.Unlock()
+		if !retryStaleGen {
+			break
+		}
 	}
 	if users == nil {
+		if loadErr == nil {
+			loadErr = fmt.Errorf("snapshot unavailable")
+		}
 		return fmt.Errorf("load session revocations: %w", loadErr)
 	}
 	if global.revokes(authTime) || users[userID].revokes(authTime) {

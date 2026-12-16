@@ -116,11 +116,19 @@ func (s *Service) RegisterUser(ctx context.Context, input RegisterInput) (*Regis
 	if mode == RegistrationInviteOnly && inviteCode == "" {
 		return nil, ErrInviteCodeRequired
 	}
-	if inviteCode != "" {
+	if inviteCode != "" && !strings.HasPrefix(strings.ToUpper(inviteCode), "CLOSED") {
 		inviterID, err := s.store.FindUserIDByInviteCode(ctx, inviteCode)
 		switch {
 		case err == nil && inviterID > 0:
-			invitedBy = &inviterID
+			active, actErr := s.accountActive(ctx, inviterID)
+			if actErr != nil {
+				return nil, actErr
+			}
+			if active {
+				invitedBy = &inviterID
+			} else if mode == RegistrationInviteOnly {
+				return nil, ErrInvalidInviteCode
+			}
 		case mode != RegistrationInviteOnly:
 			// Open sign-up ignores an unknown invite code, as before.
 		case err == nil || errors.Is(err, ErrNotFound):
@@ -128,6 +136,8 @@ func (s *Service) RegisterUser(ctx context.Context, input RegisterInput) (*Regis
 		default:
 			return nil, err
 		}
+	} else if inviteCode != "" && mode == RegistrationInviteOnly {
+		return nil, ErrInvalidInviteCode
 	}
 
 	legalLocale := mailLang(preferLang)

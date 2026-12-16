@@ -33,6 +33,7 @@ func TestBlockedDestination(t *testing.T) {
 		{"::ffff:169.254.169.254", true, true},
 		{"100.100.100.200", true, true},
 		{"168.63.129.16", true, true},
+		{"192.0.0.192", true, true},
 		{"fd00:ec2::254", true, true},
 		{"0.0.0.0", true, true},
 		{"::", true, true},

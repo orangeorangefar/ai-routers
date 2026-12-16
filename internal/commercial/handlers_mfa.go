@@ -74,6 +74,7 @@ func (h *Handlers) SetupMFA(c *gin.Context) {
 		h.mfaError(c, err)
 		return
 	}
+	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, setup)
 }
 
@@ -91,6 +92,7 @@ func (h *Handlers) EnableMFA(c *gin.Context) {
 		return
 	}
 	h.svc.Audit(c.Request.Context(), "mfa.enable", "user", strconv.Itoa(u.ID), nil)
+	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, gin.H{"enabled": true, "recovery_codes": codes})
 }
 
@@ -131,6 +133,7 @@ func (h *Handlers) RegenerateMFARecoveryCodes(c *gin.Context) {
 		return
 	}
 	h.svc.Audit(c.Request.Context(), "mfa.regenerate_recovery_codes", "user", strconv.Itoa(u.ID), nil)
+	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, gin.H{"recovery_codes": codes})
 }
 

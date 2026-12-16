@@ -200,7 +200,7 @@ func (s *Service) deliverEmailCode(ctx context.Context, rs *RuntimeSettings, ema
 	case purpose == EmailPurposeRegister && u != nil:
 		// Do not reveal the account to the requester; tell the owner instead.
 		m = renderMail(rs, mailAccountExists, mailLang(reqLang, u.PreferLanguage, acceptLang), u.Email, nil)
-	case purpose == EmailPurposeResetPassword && (u == nil || u.Status != user.StatusActivated):
+	case purpose == EmailPurposeResetPassword && (u == nil || u.Status != user.StatusActivated || s.isRestrictedToOIDC(ctx, u)):
 		return
 	default:
 		code, err := s.store.CreateEmailCode(ctx, email, purpose, ip, emailCodeTTL)
@@ -270,8 +270,8 @@ func (s *Service) ResetPassword(ctx context.Context, in ResetPasswordInput) erro
 	if err != nil {
 		return err
 	}
-	if u == nil || u.Status != user.StatusActivated {
-		// The account was removed or deactivated after the code was sent.
+	if u == nil || u.Status != user.StatusActivated || s.isRestrictedToOIDC(ctx, u) {
+		// The account was removed, deactivated, or restricted to OIDC-only after the code was sent.
 		return ErrInvalidEmailCode
 	}
 	err = authz.RunWithSystemBypassVoid(ctx, "commercial-reset-password", func(bctx context.Context) error {
@@ -281,10 +281,17 @@ func (s *Service) ResetPassword(ctx context.Context, in ResetPasswordInput) erro
 		return err
 	}
 	if s.authService != nil {
-		s.authService.ClearSignInLockout(ctx, email)
+		s.authService.ClearSignInLockout(ctx, email, clientIPFromContext(ctx))
 	}
 	log.Info(ctx, "commercial password reset", log.Int("user_id", u.ID))
 	return nil
+}
+
+func (s *Service) isRestrictedToOIDC(ctx context.Context, u *ent.User) bool {
+	if u == nil || s.authService == nil || s.authService.OIDCService == nil {
+		return false
+	}
+	return s.authService.OIDCService.IsUserRestrictedToOIDC(ctx, u)
 }
 
 // AuthConfig is returned by GET /commercial/public/auth-config for the sign-up, sign-in and password reset pages,

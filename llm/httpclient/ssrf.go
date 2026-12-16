@@ -432,6 +432,12 @@ func isPublicIP(ip net.IP) bool {
 		return false
 	}
 
+	if addr, ok := netip.AddrFromSlice(ip); ok {
+		if slices.Contains(metadataAddrs, addr.Unmap().WithZone("")) {
+			return false
+		}
+	}
+
 	return ip.IsGlobalUnicast()
 }
 
@@ -442,6 +448,7 @@ var ErrBlockedDestination = errors.New("outbound destination is blocked")
 var metadataAddrs = []netip.Addr{
 	netip.MustParseAddr("100.100.100.200"), // Alibaba Cloud
 	netip.MustParseAddr("168.63.129.16"),   // Azure WireServer
+	netip.MustParseAddr("192.0.0.192"),     // Oracle Cloud IMDS
 	netip.MustParseAddr("fd00:ec2::254"),   // AWS IMDS over IPv6
 }
 

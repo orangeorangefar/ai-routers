@@ -78,6 +78,10 @@ func (h *Handlers) ExportLedger(c *gin.Context) {
 	}
 	entryType := c.Query("entry_type")
 	ctx := c.Request.Context()
+	if err := h.svc.checkRateLimits(ctx, rateBudget{"ledger-export:" + strconv.Itoa(u.ID), accountExportLimitPerHour, time.Hour}); err != nil {
+		writeAccountError(c, err)
+		return
+	}
 	c.Header("Content-Type", "text/csv; charset=utf-8")
 	c.Header("Content-Disposition", `attachment; filename="ai-routers-ledger.csv"`)
 	c.Header("Cache-Control", "no-store")

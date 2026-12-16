@@ -24,7 +24,9 @@ import (
 	"github.com/99designs/gqlgen/graphql"
 
 	"github.com/looplj/axonhub/internal/authz"
+	"github.com/looplj/axonhub/internal/contexts"
 	"github.com/looplj/axonhub/internal/ent"
+	"github.com/looplj/axonhub/internal/ent/apikey"
 	"github.com/looplj/axonhub/internal/ent/privacy"
 	"github.com/looplj/axonhub/internal/objects"
 	"github.com/looplj/axonhub/internal/scopes"
@@ -53,8 +55,8 @@ var Fields = map[string][]string{
 var ErrHiddenFilter = fmt.Errorf("%w: filters on upstream cost, upstream request details, channels, data storages or members' other memberships need system read access", privacy.Deny)
 
 var (
-	errorURLPattern     = regexp.MustCompile(`(?i)\b(?:https?|wss?)://[^\s"'` + "`" + `<>]+`)
-	errorNetAddrPattern = regexp.MustCompile(`(?i)\b(dial\s+(?:tcp|udp)[46]?|lookup)\s+[^\s:;,)]+(?::\d+)?`)
+	errorURLPattern     = regexp.MustCompile(`(?i)\b(?:https?|wss?|socks5h?|grpcs?|unix)://[^\s"'` + "`" + `<>]+`)
+	errorNetAddrPattern = regexp.MustCompile(`(?i)\b((?:dial|read|write|connect)\s+(?:tcp|udp)[46]?|lookup)\s+(?:\[[0-9a-f:.%_a-z0-9-]+\]|[^\s:;,)>]+)(?::\d+)?(?:->(?:\[[0-9a-f:.%_a-z0-9-]+\]|[^\s:;,)>]+)(?::\d+)?)?(?:\s+on\s+(?:\[[0-9a-f:.%_a-z0-9-]+\]|[^\s:;,)>]+)(?::\d+)?)?`)
 )
 
 // SanitizeErrorMessage removes upstream URLs, query parameters and dial/DNS targets from an error
@@ -65,6 +67,31 @@ func SanitizeErrorMessage(msg string) string {
 	return out
 }
 
+// hasSystemScope checks a site-wide grant, ignoring project-level memberships so a project owner
+// cannot satisfy cross-tenant filter checks (such as ScopeReadUsers) with a project-scoped role.
+func hasSystemScope(ctx context.Context, required scopes.ScopeSlug) bool {
+	p, ok := authz.GetPrincipal(ctx)
+	if !ok {
+		return false
+	}
+	switch p.Type {
+	case authz.PrincipalTypeSystem, authz.PrincipalTypeTest:
+		return true
+	case authz.PrincipalTypeUser:
+		return scopes.UserHasScope(ctx, required)
+	case authz.PrincipalTypePlugin:
+		if p.UserID == nil {
+			return authz.HasScope(ctx, required)
+		}
+		return scopes.UserHasScope(ctx, required)
+	case authz.PrincipalTypeAPIKey:
+		key, ok := contexts.GetAPIKey(ctx)
+		return ok && key != nil && key.Type == apikey.TypeServiceAccount && slices.Contains(key.Scopes, string(required))
+	default:
+		return false
+	}
+}
+
 // FilterProbeMiddleware blocks cross-tenant hasXWith filters (channels, data storages, and other users'
 // memberships/keys/roles) unconditionally, even when commercial mode is disabled, unless the caller holds
 // the matching system-level read scope.
@@ -72,10 +99,12 @@ func FilterProbeMiddleware() graphql.FieldMiddleware {
 	return func(ctx context.Context, next graphql.Resolver) (any, error) {
 		if fc := graphql.GetFieldContext(ctx); fc != nil && len(fc.Args) > 0 {
 			var found crossTenantProbes
-			scanCrossTenant(reflect.ValueOf(fc.Args), &found)
-			if (found.channel && !authz.HasScope(ctx, scopes.ScopeReadChannels)) ||
-				(found.dataStorage && !authz.HasScope(ctx, scopes.ScopeReadDataStorages)) ||
-				(found.userRel && !authz.HasScope(ctx, scopes.ScopeReadUsers)) {
+			scanCrossTenant(reflect.ValueOf(fc.Args), &found, false)
+			if (found.channel && !hasSystemScope(ctx, scopes.ScopeReadChannels)) ||
+				(found.dataStorage && !hasSystemScope(ctx, scopes.ScopeReadDataStorages)) ||
+				(found.userRel && !hasSystemScope(ctx, scopes.ScopeReadUsers)) ||
+				(found.request && !hasSystemScope(ctx, scopes.ScopeReadRequests)) ||
+				(found.project && !hasSystemScope(ctx, scopes.ScopeReadProjects)) {
 				return nil, ErrHiddenFilter
 			}
 		}
@@ -125,6 +154,8 @@ func Middleware(hide func(context.Context) bool) graphql.FieldMiddleware {
 
 var (
 	usageLogWhere    = reflect.TypeFor[ent.UsageLogWhereInput]()
+	requestWhere     = reflect.TypeFor[ent.RequestWhereInput]()
+	projectWhere     = reflect.TypeFor[ent.ProjectWhereInput]()
 	executionWhere   = reflect.TypeFor[ent.RequestExecutionWhereInput]()
 	userWhere        = reflect.TypeFor[ent.UserWhereInput]()
 	channelWhere     = reflect.TypeFor[ent.ChannelWhereInput]()
@@ -137,31 +168,46 @@ type crossTenantProbes struct {
 	channel     bool
 	dataStorage bool
 	userRel     bool
+	request     bool
+	project     bool
 }
 
-func scanCrossTenant(v reflect.Value, out *crossTenantProbes) {
+func scanCrossTenant(v reflect.Value, out *crossTenantProbes, fromShared bool) {
 	switch v.Kind() {
 	case reflect.Pointer, reflect.Interface:
 		if !v.IsNil() {
-			scanCrossTenant(v.Elem(), out)
+			scanCrossTenant(v.Elem(), out, fromShared)
 		}
 	case reflect.Slice, reflect.Array:
 		for i := range v.Len() {
-			scanCrossTenant(v.Index(i), out)
+			scanCrossTenant(v.Index(i), out, fromShared)
 		}
 	case reflect.Map:
 		for it := v.MapRange(); it.Next(); {
-			scanCrossTenant(it.Value(), out)
+			scanCrossTenant(it.Value(), out, fromShared)
 		}
 	case reflect.Struct:
 		t := v.Type()
-		if t == channelWhere {
+		childShared := fromShared
+		switch t {
+		case channelWhere:
 			out.channel = true
-			return
-		}
-		if t == dataStorageWhere {
+			childShared = true
+		case dataStorageWhere:
 			out.dataStorage = true
-			return
+			childShared = true
+		case requestWhere, executionWhere, usageLogWhere:
+			if fromShared {
+				out.request = true
+			}
+		case projectWhere:
+			if fromShared {
+				out.project = true
+			}
+		case userWhere:
+			if fromShared {
+				out.userRel = true
+			}
 		}
 		for i := range t.NumField() {
 			f := v.Field(i)
@@ -171,9 +217,8 @@ func scanCrossTenant(v reflect.Value, out *crossTenantProbes) {
 			name := t.Field(i).Name
 			if t == userWhere && strings.HasPrefix(name, "Has") && strings.HasSuffix(name, "With") {
 				out.userRel = true
-				continue
 			}
-			scanCrossTenant(f, out)
+			scanCrossTenant(f, out, childShared)
 		}
 	}
 }

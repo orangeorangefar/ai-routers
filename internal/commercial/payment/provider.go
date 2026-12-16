@@ -27,6 +27,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/looplj/axonhub/llm/httpclient"
 )
 
 // CheckoutRequest describes a unified checkout initiation request for any payment gateway.
@@ -213,6 +215,7 @@ var (
 // come from the configured host itself.
 var queryClient = &http.Client{
 	Timeout:       15 * time.Second,
+	Transport:     httpclient.NewHttpClient(httpclient.WithOutboundGuard(true)).GetNativeClient().Transport,
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 

@@ -251,6 +251,9 @@ function CommercialSignUpForm({
     });
   }
 
+  const legalPending = terms.isPending || privacy.isPending;
+  const legalErrored =
+    (terms.isError && apiErrorInfo(terms.error).status !== 404) || (privacy.isError && apiErrorInfo(privacy.error).status !== 404);
   const welcomeMicro = Math.round(brand.welcome_credit_usd * MICRO_USD_PER_USD);
 
   return (
@@ -435,7 +438,12 @@ function CommercialSignUpForm({
           </p>
         )}
 
-        <Button type='submit' className='mt-1 h-10 w-full rounded-md font-medium' disabled={register.isPending} data-testid='sign-up-submit'>
+        <Button
+          type='submit'
+          className='mt-1 h-10 w-full rounded-md font-medium'
+          disabled={register.isPending || legalPending || legalErrored}
+          data-testid='sign-up-submit'
+        >
           {register.isPending ? t('common.buttons.processing') : t('commercial.auth.registerSubmit')}
         </Button>
       </form>

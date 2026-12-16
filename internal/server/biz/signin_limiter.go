@@ -87,7 +87,7 @@ type SignInLimiter struct {
 }
 
 func NewSignInLimiter(params SignInLimiterParams) (*SignInLimiter, error) {
-	l := &SignInLimiter{mem: &memorySignInCounters{entries: map[string]memorySignInCounter{}}, now: time.Now}
+	l := &SignInLimiter{mem: &memorySignInCounters{entries: map[string]memorySignInCounter{}, trusted: map[string]time.Time{}}, now: time.Now}
 	cfg := params.CacheConfig
 	if (cfg.Mode == xcache.ModeRedis || cfg.Mode == xcache.ModeTwoLevel) && (cfg.Redis.URL != "" || cfg.Redis.Addr != "" || len(cfg.Redis.Addrs) > 0) {
 		client, err := xredis.NewClient(cfg.Redis)
@@ -134,12 +134,19 @@ func (l *SignInLimiter) Begin(ctx context.Context, clientIP, email string) (*Sig
 	return &SignInAttempt{limiter: l, ipKey: ipKey, emailKey: emailKey, trustKey: trustKey}, 0
 }
 
-// ClearEmail resets failed sign-in attempt counters for email (for example after a password reset).
-func (l *SignInLimiter) ClearEmail(ctx context.Context, email string) {
+// ClearEmail resets failed sign-in attempt counters for email (and, when clientIP is non-empty,
+// the caller's trusted-network pair counter) — for example after a verified password reset.
+func (l *SignInLimiter) ClearEmail(ctx context.Context, email, clientIP string) {
 	if l == nil {
 		return
 	}
-	l.reset(context.WithoutCancel(ctx), signInEmailKey(email))
+	bctx := context.WithoutCancel(ctx)
+	emailKey := signInEmailKey(email)
+	l.reset(bctx, emailKey)
+	if strings.TrimSpace(clientIP) != "" {
+		pairKey := emailKey + "|" + strings.TrimPrefix(signInIPKey(clientIP), signInKeyPrefix)
+		l.reset(bctx, pairKey)
+	}
 }
 
 // BeginAccount counts a password check made inside a signed-in session, such as confirming the
@@ -262,9 +269,11 @@ func ClientIPBucket(clientIP string) string {
 }
 
 type memorySignInCounters struct {
-	mu        sync.Mutex
-	entries   map[string]memorySignInCounter
-	nextSweep time.Time
+	mu               sync.Mutex
+	entries          map[string]memorySignInCounter
+	trusted          map[string]time.Time
+	nextSweep        time.Time
+	nextTrustedSweep time.Time
 }
 
 type memorySignInCounter struct {
@@ -272,7 +281,10 @@ type memorySignInCounter struct {
 	expires time.Time
 }
 
-const maxMemorySignInCounters = 10000
+const (
+	maxMemorySignInCounters = 10000
+	maxMemoryTrustedEntries = 10000
+)
 
 func (m *memorySignInCounters) reserve(key string, limit int, now time.Time) time.Duration {
 	m.mu.Lock()
@@ -281,10 +293,11 @@ func (m *memorySignInCounters) reserve(key string, limit int, now time.Time) tim
 		maps.DeleteFunc(m.entries, func(_ string, c memorySignInCounter) bool { return !now.Before(c.expires) })
 		m.nextSweep = now.Add(time.Minute)
 	}
-	if len(m.entries) >= maxMemorySignInCounters {
-		clear(m.entries)
-	}
 	c, ok := m.entries[key]
+	if !ok && len(m.entries) >= maxMemorySignInCounters {
+		// Fail closed for brand-new keys rather than clearing active lockouts globally.
+		return signInWindow
+	}
 	if !ok || !now.Before(c.expires) {
 		c = memorySignInCounter{expires: now.Add(signInWindow)}
 	}
@@ -316,14 +329,25 @@ func (m *memorySignInCounters) release(key string, now time.Time) {
 func (m *memorySignInCounters) has(key string, now time.Time) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	c, ok := m.entries[key]
-	return ok && now.Before(c.expires)
+	exp, ok := m.trusted[key]
+	return ok && now.Before(exp)
 }
 
 func (m *memorySignInCounters) set(key string, expires time.Time) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.entries[key] = memorySignInCounter{count: 1, expires: expires}
+	if m.trusted == nil {
+		m.trusted = map[string]time.Time{}
+	}
+	now := time.Now()
+	if now.After(m.nextTrustedSweep) || len(m.trusted) >= maxMemoryTrustedEntries {
+		maps.DeleteFunc(m.trusted, func(_ string, exp time.Time) bool { return !now.Before(exp) })
+		m.nextTrustedSweep = now.Add(time.Hour)
+	}
+	if _, exists := m.trusted[key]; !exists && len(m.trusted) >= maxMemoryTrustedEntries {
+		return
+	}
+	m.trusted[key] = expires
 }
 
 func (m *memorySignInCounters) reset(key string) {

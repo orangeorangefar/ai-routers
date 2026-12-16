@@ -14,7 +14,10 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/vektah/gqlparser/v2/ast"
 
+	"github.com/looplj/axonhub/internal/authz"
+	"github.com/looplj/axonhub/internal/contexts"
 	"github.com/looplj/axonhub/internal/ent"
+	"github.com/looplj/axonhub/internal/scopes"
 )
 
 // queryInput stands in for custom inputs that embed a where input, such as QueryRequestInput.
@@ -62,4 +65,64 @@ func TestMiddlewareRejectsProbesOnlyWhenHiding(t *testing.T) {
 	res, err := Middleware(func(context.Context) bool { return false })(ctx, next)
 	require.NoError(t, err)
 	require.Equal(t, "rows", res)
+}
+
+func TestFilterProbeMiddlewareRequiresSystemScopeAndNestedTargets(t *testing.T) {
+	mw := FilterProbeMiddleware()
+	next := func(context.Context) (any, error) { return "ok", nil }
+
+	// Project-scoped user with read_users in a project (not system scope) must be rejected on UserWhereInput.HasProjectsWith.
+	projUser := &ent.User{
+		ID: 10,
+		Edges: ent.UserEdges{
+			ProjectUsers: []*ent.UserProject{{ProjectID: 1, Scopes: []string{string(scopes.ScopeReadUsers)}}},
+		},
+	}
+	ctx, err := authz.WithPrincipal(context.Background(), authz.Principal{Type: authz.PrincipalTypeUser, UserID: lo.ToPtr(10)})
+	require.NoError(t, err)
+	ctx = contexts.WithUser(ctx, projUser)
+	ctx = contexts.WithProjectID(ctx, 1)
+	ctx = graphql.WithFieldContext(ctx, &graphql.FieldContext{
+		Object: "Query",
+		Field:  graphql.CollectedField{Field: &ast.Field{Name: "users"}},
+		Args:   map[string]any{"where": &ent.UserWhereInput{HasProjectsWith: []*ent.ProjectWhereInput{{}}}},
+	})
+	_, err = mw(ctx, next)
+	require.ErrorIs(t, err, ErrHiddenFilter)
+
+	// System read_channels alone cannot traverse ChannelWhereInput -> HasRequestsWith -> HasDataStorageWith.
+	chanUser := &ent.User{
+		ID:     11,
+		Scopes: []string{string(scopes.ScopeReadChannels)},
+	}
+	cctx, err := authz.WithPrincipal(context.Background(), authz.Principal{Type: authz.PrincipalTypeUser, UserID: lo.ToPtr(11)})
+	require.NoError(t, err)
+	cctx = contexts.WithUser(cctx, chanUser)
+
+	plainCtx := graphql.WithFieldContext(cctx, &graphql.FieldContext{
+		Object: "Query",
+		Field:  graphql.CollectedField{Field: &ast.Field{Name: "channels"}},
+		Args:   map[string]any{"where": &ent.ChannelWhereInput{Name: lo.ToPtr("c1")}},
+	})
+	res, err := mw(plainCtx, next)
+	require.NoError(t, err)
+	require.Equal(t, "ok", res)
+
+	nestedCtx := graphql.WithFieldContext(cctx, &graphql.FieldContext{
+		Object: "Query",
+		Field:  graphql.CollectedField{Field: &ast.Field{Name: "channels"}},
+		Args: map[string]any{"where": &ent.ChannelWhereInput{
+			HasRequestsWith: []*ent.RequestWhereInput{{HasDataStorageWith: []*ent.DataStorageWhereInput{{}}}},
+		}},
+	})
+	_, err = mw(nestedCtx, next)
+	require.ErrorIs(t, err, ErrHiddenFilter)
+
+	reqOnlyCtx := graphql.WithFieldContext(cctx, &graphql.FieldContext{
+		Object: "Query",
+		Field:  graphql.CollectedField{Field: &ast.Field{Name: "channels"}},
+		Args:   map[string]any{"where": &ent.ChannelWhereInput{HasRequestsWith: []*ent.RequestWhereInput{{}}}},
+	})
+	_, err = mw(reqOnlyCtx, next)
+	require.ErrorIs(t, err, ErrHiddenFilter)
 }

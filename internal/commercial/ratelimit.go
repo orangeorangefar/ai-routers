@@ -10,6 +10,7 @@ package commercial
 
 import (
 	"context"
+	"maps"
 	"sync"
 	"time"
 
@@ -26,10 +27,17 @@ type memRateBucket struct {
 	expiresAt time.Time
 }
 
+const (
+	memRateSweepThreshold = 1024
+	memRateSweepInterval  = 10 * time.Second
+	maxMemoryRateBuckets  = 50_000
+)
+
 // MemoryRateLimiter is an in-process sliding-window rate limiter safe for concurrent use.
 type MemoryRateLimiter struct {
-	mu      sync.Mutex
-	buckets map[string]memRateBucket
+	mu        sync.Mutex
+	buckets   map[string]memRateBucket
+	nextSweep time.Time
 }
 
 func NewMemoryRateLimiter() *MemoryRateLimiter {
@@ -50,15 +58,17 @@ func (m *MemoryRateLimiter) Allow(_ context.Context, key string, limit int, wind
 
 	// Periodically prune expired keys using each bucket's own expiration so short windows
 	// (e.g. 1m RPM) cannot prematurely evict longer buckets (e.g. 1h registration).
-	if len(m.buckets) > 1024 {
-		for k, b := range m.buckets {
-			if len(b.ts) == 0 || !now.Before(b.expiresAt) {
-				delete(m.buckets, k)
-			}
-		}
+	if (len(m.buckets) > memRateSweepThreshold && now.After(m.nextSweep)) || len(m.buckets) >= maxMemoryRateBuckets {
+		maps.DeleteFunc(m.buckets, func(_ string, b memRateBucket) bool {
+			return len(b.ts) == 0 || !now.Before(b.expiresAt)
+		})
+		m.nextSweep = now.Add(memRateSweepInterval)
 	}
 
-	b := m.buckets[key]
+	b, exists := m.buckets[key]
+	if !exists && len(m.buckets) >= maxMemoryRateBuckets {
+		return false, 0, ErrRateLimiterUnavailable
+	}
 	pruned := b.ts[:0]
 	for _, t := range b.ts {
 		if t.After(cutoff) {
