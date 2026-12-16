@@ -10,18 +10,23 @@
 package commercial
 
 import (
+	"encoding/csv"
 	"errors"
 	"math"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
+
+	"github.com/looplj/axonhub/internal/log"
 )
 
 func (h *Handlers) registerWalletRoutes(u, m *gin.RouterGroup) {
 	u.GET("/wallet", h.GetWallet)
 	u.GET("/ledger", h.ListLedger)
+	u.GET("/ledger/export", h.ExportLedger)
 	m.GET("/wallets", h.AdminListWallets)
 	m.POST("/wallets/:userId/adjust", h.AdminAdjustWallet)
 }
@@ -57,6 +62,63 @@ func (h *Handlers) ListLedger(c *gin.Context) {
 		items = []LedgerEntry{}
 	}
 	c.JSON(http.StatusOK, gin.H{"items": items, "total": total})
+}
+
+var ledgerExportHeader = []string{
+	"id", "time", "type", "delta_usd", "balance_after_usd", "retail_charge_usd",
+	"currency", "ref_id", "model_id", "request_id", "note",
+}
+
+// ExportLedger streams the authenticated user's wallet ledger as UTF-8 CSV without upstream cost columns.
+func (h *Handlers) ExportLedger(c *gin.Context) {
+	u, ok := currentUser(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
+	entryType := c.Query("entry_type")
+	ctx := c.Request.Context()
+	c.Header("Content-Type", "text/csv; charset=utf-8")
+	c.Header("Content-Disposition", `attachment; filename="ai-routers-ledger.csv"`)
+	c.Header("Cache-Control", "no-store")
+	c.Status(http.StatusOK)
+
+	w := csv.NewWriter(c.Writer)
+	_, _ = c.Writer.WriteString("\uFEFF")
+	_ = w.Write(ledgerExportHeader)
+	rows := 0
+	err := h.svc.Store().ExportLedger(ctx, u.ID, entryType, func(e LedgerEntry) error {
+		rows++
+		reqID := ""
+		if e.RequestID != 0 {
+			reqID = strconv.Itoa(e.RequestID)
+		}
+		if err := w.Write([]string{
+			strconv.FormatInt(e.ID, 10),
+			e.CreatedAt.UTC().Format(time.RFC3339),
+			e.EntryType,
+			usd(e.DeltaMicro),
+			usd(e.BalanceAfterMicro),
+			usd(e.RetailChargeMicro),
+			csvText(e.Currency),
+			csvText(e.RefID),
+			csvText(e.ModelID),
+			reqID,
+			csvText(e.Note),
+		}); err != nil {
+			return err
+		}
+		if rows%exportBatch == 0 {
+			w.Flush()
+			c.Writer.Flush()
+		}
+		return w.Error()
+	})
+	if err != nil {
+		log.Error(ctx, "commercial ledger export failed", log.Int("user_id", u.ID), log.Cause(err))
+		_ = w.Write([]string{"error", "export incomplete"})
+	}
+	w.Flush()
 }
 
 func (h *Handlers) AdminListWallets(c *gin.Context) {

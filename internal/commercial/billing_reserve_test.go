@@ -18,9 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
-	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 
 	"github.com/looplj/axonhub/internal/contexts"
@@ -235,10 +233,7 @@ func TestReservationStores_InflightCap(t *testing.T) {
 }
 
 func newMiniRedisReservations(t *testing.T) *RedisReservationStore {
-	mr := miniredis.RunT(t)
-	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
-	t.Cleanup(func() { _ = client.Close() })
-	return NewRedisReservationStore(client)
+	return NewRedisReservationStore(newTestRedisClient(t))
 }
 
 // runConcurrentAdmission fires n identical requests at once, each held in the handler until all have been

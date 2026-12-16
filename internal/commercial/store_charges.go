@@ -35,6 +35,7 @@ const (
 
 	maxCallPriceMicro    = 1_000_000_000 // $1,000 per call
 	maxCallPriceModelLen = 128           // the ledger's model_id is VARCHAR(128) on MySQL
+	maxCallPriceDescLen  = 512
 )
 
 // ErrCallPriceExists means another per-call price already names the model.
@@ -42,11 +43,12 @@ var ErrCallPriceExists = errors.New("a per-call price for this model already exi
 
 // CallPrice is the retail price of one call to a model on an endpoint billed per call.
 type CallPrice struct {
-	ID         int64     `json:"id"`
-	Model      string    `json:"model"`
-	PriceMicro int64     `json:"price_micro"`
-	Enabled    bool      `json:"enabled"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	ID          int64     `json:"id"`
+	Model       string    `json:"model"`
+	PriceMicro  int64     `json:"price_micro"`
+	Description string    `json:"description"`
+	Enabled     bool      `json:"enabled"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 // RequestCharge is a charge for a request that has no usage log to settle it by. Key makes it idempotent.
@@ -85,6 +87,12 @@ func migrateModelCallPrices(ctx context.Context, tx *sql.Tx, d dialect) error {
 		return err
 	}
 	return createIndexIfNotExists(ctx, tx, d, "idx_commercial_model_call_prices_model", "commercial_model_call_prices", "model", true)
+}
+
+func migrateCallPriceDescription(ctx context.Context, tx *sql.Tx, d dialect) error {
+	return addColumnIfNotExists(ctx, tx, d, "commercial_model_call_prices", "description", map[dialect]string{
+		anyDialect: d.varchar(maxCallPriceDescLen) + " NOT NULL DEFAULT ''",
+	})
 }
 
 // migrateRequestCharges creates the charges of requests settled without a usage log. status is charged for per-call
@@ -136,11 +144,15 @@ func validateCallPrice(p *CallPrice) error {
 	if p.PriceMicro < 0 || p.PriceMicro > maxCallPriceMicro {
 		return fmt.Errorf("%w: price_micro must be between 0 and %d", ErrInvalidInput, maxCallPriceMicro)
 	}
+	p.Description = strings.TrimSpace(p.Description)
+	if len([]rune(p.Description)) > maxCallPriceDescLen {
+		return fmt.Errorf("%w: description must be at most %d characters", ErrInvalidInput, maxCallPriceDescLen)
+	}
 	return nil
 }
 
 func (s *Store) ListCallPrices(ctx context.Context) ([]CallPrice, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, model, price_micro, enabled, updated_at FROM commercial_model_call_prices ORDER BY model`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, model, price_micro, description, enabled, updated_at FROM commercial_model_call_prices ORDER BY model`)
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +160,7 @@ func (s *Store) ListCallPrices(ctx context.Context) ([]CallPrice, error) {
 	items := []CallPrice{}
 	for rows.Next() {
 		var p CallPrice
-		if err := rows.Scan(&p.ID, &p.Model, &p.PriceMicro, &p.Enabled, &p.UpdatedAt); err != nil {
+		if err := rows.Scan(&p.ID, &p.Model, &p.PriceMicro, &p.Description, &p.Enabled, &p.UpdatedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, p)
@@ -158,8 +170,8 @@ func (s *Store) ListCallPrices(ctx context.Context) ([]CallPrice, error) {
 
 func (s *Store) GetCallPrice(ctx context.Context, id int64) (*CallPrice, error) {
 	var p CallPrice
-	err := s.db.QueryRowContext(ctx, s.rebind(`SELECT id, model, price_micro, enabled, updated_at FROM commercial_model_call_prices WHERE id = ?`), id).
-		Scan(&p.ID, &p.Model, &p.PriceMicro, &p.Enabled, &p.UpdatedAt)
+	err := s.db.QueryRowContext(ctx, s.rebind(`SELECT id, model, price_micro, description, enabled, updated_at FROM commercial_model_call_prices WHERE id = ?`), id).
+		Scan(&p.ID, &p.Model, &p.PriceMicro, &p.Description, &p.Enabled, &p.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -202,8 +214,8 @@ func (s *Store) CreateCallPrice(ctx context.Context, p CallPrice) (*CallPrice, e
 		return nil, err
 	}
 	p.UpdatedAt = time.Now().UTC()
-	id, err := s.insertReturningID(ctx, s.db, `INSERT INTO commercial_model_call_prices (model, price_micro, enabled, updated_at) VALUES (?, ?, ?, ?)`,
-		p.Model, p.PriceMicro, p.Enabled, p.UpdatedAt)
+	id, err := s.insertReturningID(ctx, s.db, `INSERT INTO commercial_model_call_prices (model, price_micro, description, enabled, updated_at) VALUES (?, ?, ?, ?, ?)`,
+		p.Model, p.PriceMicro, p.Description, p.Enabled, p.UpdatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -240,8 +252,8 @@ func (s *Store) UpdateCallPrice(ctx context.Context, p CallPrice) (*CallPrice, e
 	if err := s.callPriceModelFree(ctx, p.Model, p.ID); err != nil {
 		return nil, err
 	}
-	if _, err := s.db.ExecContext(ctx, s.rebind(`UPDATE commercial_model_call_prices SET model = ?, price_micro = ?, enabled = ?, updated_at = ? WHERE id = ?`),
-		p.Model, p.PriceMicro, p.Enabled, time.Now().UTC(), p.ID); err != nil {
+	if _, err := s.db.ExecContext(ctx, s.rebind(`UPDATE commercial_model_call_prices SET model = ?, price_micro = ?, description = ?, enabled = ?, updated_at = ? WHERE id = ?`),
+		p.Model, p.PriceMicro, p.Description, p.Enabled, time.Now().UTC(), p.ID); err != nil {
 		return nil, err
 	}
 	return s.GetCallPrice(ctx, p.ID)

@@ -20,9 +20,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
-	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 
 	_ "github.com/looplj/axonhub/internal/pkg/sqlite"
@@ -46,11 +44,7 @@ func TestMemoryReservationStore_ConcurrencyPreventsOverdraw(t *testing.T) {
 }
 
 func TestRedisReservationStore_ConcurrencyPreventsOverdraw(t *testing.T) {
-	mr := miniredis.RunT(t)
-	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
-	t.Cleanup(func() { _ = client.Close() })
-
-	store := NewRedisReservationStore(client)
+	store := NewRedisReservationStore(newTestRedisClient(t))
 	runReservationConcurrencySuite(t, store)
 }
 
@@ -724,10 +718,7 @@ func TestAdversarial_RegisterIPRateLimiter(t *testing.T) {
 		runCase(t, NewMemoryRateLimiter())
 	})
 	t.Run("redis", func(t *testing.T) {
-		mr := miniredis.RunT(t)
-		client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
-		t.Cleanup(func() { _ = client.Close() })
-		runCase(t, NewRedisRateLimiter(client))
+		runCase(t, NewRedisRateLimiter(newTestRedisClient(t)))
 	})
 }
 

@@ -118,6 +118,9 @@ type RuntimeSettings struct {
 	DefaultDailySpendCapMicro int64 `json:"default_daily_spend_cap_micro"`
 	// DefaultRPMPerUser limits each user's metered requests per minute; 0: no limit.
 	DefaultRPMPerUser int `json:"default_rpm_per_user"`
+	// MaxChargePerCallMicro caps the estimated reserve of a single request and triggers an alert if actual
+	// settlement exceeds it. nil means the default ($50); 0 disables the cap.
+	MaxChargePerCallMicro *int64 `json:"max_charge_per_call_micro,omitempty"`
 
 	// payments
 	RebateFirstOrderOnly     *bool  `json:"rebate_first_order_only"`      // null means true: only the invitee's first paid order earns a rebate

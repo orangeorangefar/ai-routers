@@ -51,6 +51,7 @@ var migrations = []migration{
 	{ID: "20261213_billing_0010_request_charge_created_index", Up: migrateRequestChargeCreatedIndex},
 	{ID: "20261213_billing_0011_settlement_user_index", Up: migrateSettlementUserIndex},
 	{ID: "20261213_billing_0012_ledger_currency_usd", Up: migrateLedgerCurrencyUSD},
+	{ID: "20261216_billing_0001_call_price_description", Up: migrateCallPriceDescription},
 
 	// payments: 20261213_payments_*
 	{ID: "20261213_payments_0001_payment_events", Up: migratePaymentEvents},

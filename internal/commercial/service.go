@@ -124,8 +124,6 @@ func (s *Service) Store() *Store { return s.store }
 
 func (s *Service) Reservations() ReservationStore { return s.reservations }
 
-func (s *Service) StartupConfig() Config { return s.cfg }
-
 // Secrets encrypts and decrypts secrets stored in commercial_* tables.
 func (s *Service) Secrets() *SecretBox { return s.secrets }
 

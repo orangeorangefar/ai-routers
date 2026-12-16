@@ -41,7 +41,7 @@ func MicroUSDToCNYCents(micro int64, cnyPerUSD float64) int64 {
 		return 0
 	}
 	if cnyPerUSD <= 0 {
-		cnyPerUSD = 7.2
+		cnyPerUSD = defaultCNYPerUSD
 	}
 	cents := int64(math.Round(MicroToUSD(micro) * cnyPerUSD * 100.0))
 	if cents < 1 {

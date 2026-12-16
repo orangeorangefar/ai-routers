@@ -60,13 +60,22 @@ func (p *perCallCharge) retailMicro() int64 {
 	return p.priceMicro * p.units
 }
 
+func isImagePerCallPath(path string) bool {
+	p := strings.ToLower(strings.TrimRight(path, "/"))
+	return strings.HasSuffix(p, "/images/generations") || strings.HasSuffix(p, "/images/edits")
+}
+
 // perCallQuote prices a per-call request; ok is false when model has no enabled per-call price.
-func (s *Service) perCallQuote(ctx context.Context, req billingRequest) (*perCallCharge, bool, error) {
+func (s *Service) perCallQuote(ctx context.Context, path string, req billingRequest) (*perCallCharge, bool, error) {
 	price, ok, err := s.store.EnabledCallPrice(ctx, req.model)
 	if err != nil || !ok {
 		return nil, false, err
 	}
-	return &perCallCharge{priceMicro: price, units: max(req.choices, 1)}, true, nil
+	units := int64(1)
+	if isImagePerCallPath(path) {
+		units = max(req.choices, 1)
+	}
+	return &perCallCharge{priceMicro: price, units: units}, true, nil
 }
 
 // chargePerCall charges a per-call request whose response succeeded, once per request.

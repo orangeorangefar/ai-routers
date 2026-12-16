@@ -132,10 +132,6 @@ func (s *Store) getWalletQuery(ctx context.Context, qr queryRower, userID int) (
 	return &w, nil
 }
 
-func (s *Store) ListWallets(ctx context.Context, limit, offset int) ([]Wallet, int64, error) {
-	return s.ListWalletsFiltered(ctx, "", nil, limit, offset)
-}
-
 // ListWalletsFiltered lists wallets paginated across the full database, optionally filtering by
 // invite code substring, exact numeric user_id, or a pre-resolved list of matching user IDs (e.g. email match).
 func (s *Store) ListWalletsFiltered(ctx context.Context, query string, matchedUserIDs []int, limit, offset int) ([]Wallet, int64, error) {
@@ -373,4 +369,74 @@ func (s *Store) ListLedger(ctx context.Context, userID int, entryType string, li
 		entries = append(entries, e)
 	}
 	return entries, total, rows.Err()
+}
+
+// ExportLedger streams a user's ledger entries newest-first using keyset pagination, closing each batch's
+// cursor before invoking emit so SQLite's single connection is never held across slow HTTP writes.
+func (s *Store) ExportLedger(ctx context.Context, userID int, entryType string, emit func(LedgerEntry) error) error {
+	var lastID int64
+	entryType = strings.TrimSpace(entryType)
+	for {
+		batch, err := s.exportLedgerBatch(ctx, userID, entryType, lastID)
+		if err != nil {
+			return err
+		}
+		for _, e := range batch {
+			lastID = e.ID
+			if err := emit(e); err != nil {
+				return err
+			}
+		}
+		if len(batch) < exportBatch {
+			return nil
+		}
+	}
+}
+
+func (s *Store) exportLedgerBatch(ctx context.Context, userID int, entryType string, beforeID int64) ([]LedgerEntry, error) {
+	var (
+		query string
+		args  []any
+	)
+	switch {
+	case entryType != "" && beforeID > 0:
+		query = `SELECT id, user_id, entry_type, delta_micro, balance_after_micro, retail_charge_micro,
+			currency, ref_id, model_id, request_id, usage_log_id, note, created_at
+			FROM commercial_ledger_entries WHERE user_id = ? AND entry_type = ? AND id < ? ORDER BY id DESC LIMIT ?`
+		args = []any{userID, entryType, beforeID, exportBatch}
+	case entryType != "":
+		query = `SELECT id, user_id, entry_type, delta_micro, balance_after_micro, retail_charge_micro,
+			currency, ref_id, model_id, request_id, usage_log_id, note, created_at
+			FROM commercial_ledger_entries WHERE user_id = ? AND entry_type = ? ORDER BY id DESC LIMIT ?`
+		args = []any{userID, entryType, exportBatch}
+	case beforeID > 0:
+		query = `SELECT id, user_id, entry_type, delta_micro, balance_after_micro, retail_charge_micro,
+			currency, ref_id, model_id, request_id, usage_log_id, note, created_at
+			FROM commercial_ledger_entries WHERE user_id = ? AND id < ? ORDER BY id DESC LIMIT ?`
+		args = []any{userID, beforeID, exportBatch}
+	default:
+		query = `SELECT id, user_id, entry_type, delta_micro, balance_after_micro, retail_charge_micro,
+			currency, ref_id, model_id, request_id, usage_log_id, note, created_at
+			FROM commercial_ledger_entries WHERE user_id = ? ORDER BY id DESC LIMIT ?`
+		args = []any{userID, exportBatch}
+	}
+	rows, err := s.db.QueryContext(ctx, s.rebind(query), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	batch := make([]LedgerEntry, 0, exportBatch)
+	for rows.Next() {
+		var e LedgerEntry
+		if err := rows.Scan(
+			&e.ID, &e.UserID, &e.EntryType, &e.DeltaMicro, &e.BalanceAfterMicro,
+			&e.RetailChargeMicro, &e.Currency, &e.RefID, &e.ModelID, &e.RequestID,
+			&e.UsageLogID, &e.Note, &e.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		batch = append(batch, e)
+	}
+	return batch, rows.Err()
 }

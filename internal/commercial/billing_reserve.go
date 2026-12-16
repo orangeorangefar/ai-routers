@@ -29,15 +29,27 @@ import (
 
 	"github.com/looplj/axonhub/internal/server/biz"
 	"github.com/looplj/axonhub/llm"
+	"github.com/looplj/axonhub/llm/httpclient"
 )
 
 const (
-	defaultMaxOutputTokens = 4096
-	defaultMaxInflight     = 8
+	defaultMaxOutputTokens       = 4096
+	defaultMaxInflight           = 8
+	defaultMaxChargePerCallMicro = 50_000_000 // $50 safe default cap per single request; 0 disables
 	// Caps on what a request can claim, so a huge max_tokens or n cannot overflow the estimate.
 	maxEstimatedOutputTokens = 1 << 20
 	maxEstimatedChoices      = 128
 )
+
+func (rs *RuntimeSettings) maxChargePerCallMicro() int64 {
+	if rs == nil || rs.MaxChargePerCallMicro == nil {
+		return defaultMaxChargePerCallMicro
+	}
+	if *rs.MaxChargePerCallMicro <= 0 {
+		return 0
+	}
+	return *rs.MaxChargePerCallMicro
+}
 
 func (rs *RuntimeSettings) maxOutputTokensOrDefault() int64 {
 	if rs.DefaultMaxOutputTokens > 0 {
@@ -68,8 +80,23 @@ type billingRequest struct {
 // refuse a longer one.
 const maxInboundBody = 64 << 20
 
+// decodeInboundBody decompresses raw according to req's Content-Encoding using the same 64MB-bounded
+// reader as the inbound API handlers. Requests without Content-Encoding are returned unchanged.
+func decodeInboundBody(req *http.Request, raw []byte) ([]byte, error) {
+	if len(raw) == 0 || req.Header.Get("Content-Encoding") == "" {
+		return raw, nil
+	}
+	decoded, err := httpclient.ReadHTTPRequest(&http.Request{
+		Method: req.Method, URL: req.URL, Header: req.Header.Clone(), Body: io.NopCloser(bytes.NewReader(raw)),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return decoded.Body, nil
+}
+
 // inspectBillingRequest reads the requested model, the body size and the output cap. It reads the body, whole up to
-// maxInboundBody, puts it back for the handlers and returns what it read, which moderation reuses.
+// maxInboundBody, puts the raw bytes back for the handlers and returns the decoded bytes, which moderation reuses.
 func inspectBillingRequest(c *gin.Context) (billingRequest, []byte, error) {
 	r := c.Request
 	req := billingRequest{model: requestedModelFromURL(c), bodyBytes: max(r.ContentLength, 0)}
@@ -77,15 +104,28 @@ func inspectBillingRequest(c *gin.Context) (billingRequest, []byte, error) {
 		return req, nil, nil
 	}
 	orig := r.Body
-	body, err := io.ReadAll(io.LimitReader(orig, maxInboundBody+1))
+	raw, err := io.ReadAll(io.LimitReader(orig, maxInboundBody+1))
 	if err != nil {
 		return req, nil, err
 	}
-	r.Body = io.NopCloser(io.MultiReader(bytes.NewReader(body), orig)) // past the limit, the rest is for the handler to refuse
+	r.Body = io.NopCloser(io.MultiReader(bytes.NewReader(raw), orig)) // past the limit, the rest is for the handler to refuse
+	if len(raw) > maxInboundBody {
+		req.bodyBytes = int64(len(raw))
+		return req, raw, nil
+	}
+	body, err := decodeInboundBody(r, raw)
+	if err != nil {
+		return req, nil, err
+	}
 	req.bodyBytes = int64(len(body))
-	ct := strings.ToLower(r.Header.Get("Content-Type"))
-	if strings.HasPrefix(ct, "multipart/form-data") {
-		model, n := multipartFields(body, r.Header.Get("Content-Type"))
+	rawCT := r.Header.Get("Content-Type")
+	mediaType, _, _ := mime.ParseMediaType(rawCT)
+	ct := strings.ToLower(mediaType)
+	if ct == "" {
+		ct = strings.ToLower(rawCT)
+	}
+	if ct == "multipart/form-data" || strings.HasPrefix(ct, "multipart/form-data") {
+		model, n := multipartFields(body, rawCT)
 		if req.model == "" {
 			req.model = model
 		}

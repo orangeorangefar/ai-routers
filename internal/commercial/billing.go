@@ -59,7 +59,9 @@ type inflightBillingState struct {
 	currency       string // system currency usage is priced in
 	perCall        *perCallCharge
 	keepUntilClose bool
+	ttl            time.Duration
 	cancel         context.CancelFunc
+	stopRenew      context.CancelFunc
 	released       atomic.Bool
 	record         atomic.Int64 // AxonHub request ID of this HTTP request, once persisted
 	settled        atomic.Bool  // a usage log of this request settled
@@ -295,6 +297,7 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 		// The orchestrator reports the request row it persists: charges for this request are keyed by its ID.
 		reqCtx = contexts.WithRequestRecordObserver(reqCtx, func(id int) { state.record.Store(int64(id)) })
 		c.Request = c.Request.WithContext(withBillingState(reqCtx, state))
+		svc.startReservationRenew(state)
 
 		defer func() {
 			if wsCancel != nil {
@@ -406,7 +409,7 @@ func (s *Service) quoteAdmissionReserve(c *gin.Context, rs *RuntimeSettings, bre
 	)
 	if isPerCallEndpoint(c.Request) {
 		var priced bool
-		perCall, priced, err = s.perCallQuote(ctx, breq)
+		perCall, priced, err = s.perCallQuote(ctx, c.Request.URL.Path, breq)
 		if err == nil && !priced {
 			err = ErrModelNotPriced
 		}
@@ -425,6 +428,11 @@ func (s *Service) quoteAdmissionReserve(c *gin.Context, rs *RuntimeSettings, bre
 	if err != nil {
 		log.Error(ctx, "commercial billing price the request failed; failing closed", log.Cause(err))
 		abortBillingUnavailable(c)
+		return nil, 0, false
+	}
+	if capMicro := rs.maxChargePerCallMicro(); capMicro > 0 && reserveMicro > capMicro {
+		abortBilling(c, http.StatusBadRequest, "invalid_request_error", "max_charge_per_call_exceeded",
+			fmt.Sprintf("Estimated charge %s exceeds the per-call limit of %s. Reduce max_tokens or n, or contact the administrator.", microUSD(reserveMicro), microUSD(capMicro)))
 		return nil, 0, false
 	}
 	return perCall, reserveMicro, true
@@ -502,6 +510,7 @@ func (s *Service) admitAndReserve(c *gin.Context, rs *RuntimeSettings, breq bill
 		currency:       currency,
 		perCall:        perCall,
 		keepUntilClose: keepUntilClose,
+		ttl:            ttl,
 	}, true
 }
 
@@ -545,10 +554,50 @@ func (s *Service) abortAdmissionDenied(c *gin.Context, rs *RuntimeSettings, user
 	abortInsufficientBalance(c)
 }
 
+// startReservationRenew keeps a long-running request's reservation alive until released or finished.
+func (s *Service) startReservationRenew(state *inflightBillingState) {
+	if state == nil || state.ttl <= 0 {
+		return
+	}
+	interval := max(state.ttl/2, time.Second)
+	renewCtx, cancel := context.WithCancel(context.Background())
+	state.stopRenew = cancel
+	store := s.Reservations()
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				log.Error(context.Background(), "commercial reservation renew panicked", log.Any("panic", r))
+			}
+		}()
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-renewCtx.Done():
+				return
+			case <-ticker.C:
+				if state.released.Load() {
+					return
+				}
+				callCtx, callCancel := context.WithTimeout(renewCtx, 3*time.Second)
+				err := store.Renew(callCtx, state.userID, state.requestID, state.ttl)
+				callCancel()
+				if err != nil && renewCtx.Err() == nil {
+					log.Warn(context.Background(), "commercial renew inflight reservation failed",
+						log.Int("user_id", state.userID), log.Cause(err))
+				}
+			}
+		}
+	}()
+}
+
 // releaseReservation frees the request's in-flight reservation, once.
 func (s *Service) releaseReservation(state *inflightBillingState) {
 	if !state.released.CompareAndSwap(false, true) {
 		return
+	}
+	if state.stopRenew != nil {
+		state.stopRenew()
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -787,6 +836,12 @@ func (s *Service) settleUsageLog(ctx context.Context, ul *ent.UsageLog) error {
 	if res != nil && res.WalletDeductedMicro > 0 && res.BalanceAfterMicro < 0 {
 		s.alerter.Notify(settleCtx, "wallet_negative", "balance_below_zero",
 			map[string]any{"user_id": userID, "balance_micro": res.BalanceAfterMicro})
+	}
+	if capMicro := rs.maxChargePerCallMicro(); res != nil && capMicro > 0 && retailMicro > capMicro {
+		s.alerter.Notify(settleCtx, "charge_exceeded_cap", ul.ModelID, map[string]any{
+			"usage_log_id": ul.ID, "user_id": userID, "model_id": ul.ModelID,
+			"retail_charge_micro": retailMicro, "cap_micro": capMicro,
+		})
 	}
 
 	if state != nil && state.keepUntilClose && state.cancel != nil {

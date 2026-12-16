@@ -66,13 +66,13 @@ func csvText(s string) string {
 
 // exportSource is a table, aliased t, whose rows in a range export.
 type exportSource struct {
-	from, where, cols string
-	scan              func(rows *sql.Rows, id *int64) (exportRow, error)
+	from, where, userWhere, cols string
+	scan                         func(rows *sql.Rows, id *int64) (exportRow, error)
 }
 
 var exportSources = []exportSource{
 	{
-		"commercial_usage_settlements t", "", `t.created_at, t.user_id, t.model_id, t.request_id, t.usage_log_id,
+		"commercial_usage_settlements t", "", "t.user_id = ?", `t.created_at, t.user_id, t.model_id, t.request_id, t.usage_log_id,
 		t.retail_charge_micro, t.sub_deducted_micro, t.wallet_deducted_micro, t.upstream_cost_micro, t.upstream_cost_unknown`,
 		func(rows *sql.Rows, id *int64) (exportRow, error) {
 			e := exportRow{kind: "usage"}
@@ -87,7 +87,7 @@ var exportSources = []exportSource{
 	},
 	// The upstream cost of a per-call request whose usage settled is on its settlement.
 	{
-		"commercial_request_charges c", standingCharge + " AND ", fmt.Sprintf(`c.created_at, c.user_id, c.model_id, c.request_id,
+		"commercial_request_charges c", standingCharge + " AND ", "c.user_id = ?", fmt.Sprintf(`c.created_at, c.user_id, c.model_id, c.request_id,
 		c.kind, c.retail_charge_micro, c.sub_deducted_micro, c.wallet_deducted_micro, CASE WHEN %s THEN 1 ELSE 0 END`, chargeCostUnknown),
 		func(rows *sql.Rows, id *int64) (exportRow, error) {
 			var e exportRow
@@ -101,6 +101,7 @@ var exportSources = []exportSource{
 	{
 		"commercial_ledger_entries t", fmt.Sprintf(`t.entry_type IN (%s, %s, %s, %s) AND (t.entry_type <> %s OR t.delta_micro > 0) AND `,
 			lit(LedgerTypePlanPurchase), lit(LedgerTypePlanRefund), lit(LedgerTypeAccountClosure), bonusLedgerTypes, lit(LedgerTypeAdminAdjust)),
+		"t.user_id = ?",
 		`t.created_at, t.user_id, t.entry_type, t.retail_charge_micro, t.delta_micro, t.ref_id`,
 		func(rows *sql.Rows, id *int64) (exportRow, error) {
 			e := exportRow{upstream: sql.NullInt64{Valid: true}}
@@ -122,6 +123,7 @@ var exportSources = []exportSource{
 	// As in the report: a refund that deducted no wallet takes back plan sales, the rest refunds credits.
 	{
 		"commercial_refunds t", fmt.Sprintf(`t.status <> %s AND `, lit(RefundStatusFailed)),
+		`EXISTS (SELECT 1 FROM commercial_orders o WHERE o.order_no = t.order_no AND o.user_id = ?)`,
 		`t.created_at, COALESCE((SELECT o.user_id FROM commercial_orders o WHERE o.order_no = t.order_no), 0),
 		t.amount_micro, t.wallet_deducted_micro, t.refund_no`,
 		func(rows *sql.Rows, id *int64) (exportRow, error) {
@@ -139,28 +141,34 @@ var exportSources = []exportSource{
 }
 
 // exportReport calls emit with every money event of r, a source at a time, each in id order.
-func (s *Store) exportReport(ctx context.Context, r reportRange, emit func(exportRow) error) error {
+// When userID is non-nil, only events belonging to that user are returned.
+func (s *Store) exportReport(ctx context.Context, r reportRange, userID *int, emit func(exportRow) error) error {
 	for _, src := range exportSources {
-		if err := s.exportSource(ctx, r, src, emit); err != nil {
+		if err := s.exportSource(ctx, r, userID, src, emit); err != nil {
 			return fmt.Errorf("export %s: %w", src.from, err)
 		}
 	}
 	return nil
 }
 
-func (s *Store) exportSource(ctx context.Context, r reportRange, src exportSource, emit func(exportRow) error) error {
+func (s *Store) exportSource(ctx context.Context, r reportRange, userID *int, src exportSource, emit func(exportRow) error) error {
 	t := src.from[strings.LastIndexByte(src.from, ' ')+1:]
 	inRange := fmt.Sprintf(`%s%[2]s.created_at >= ? AND %[2]s.created_at < ?`, src.where, t)
+	baseArgs := []any{r.start(), r.end()}
+	if userID != nil && src.userWhere != "" {
+		inRange = fmt.Sprintf(`%s AND %s`, inRange, src.userWhere)
+		baseArgs = append(baseArgs, *userID)
+	}
 	// Bound the ids first, so batches walk the primary key over the range only.
 	var lo, hi sql.NullInt64
 	if err := s.db.QueryRowContext(ctx, s.rebind(fmt.Sprintf(`SELECT MIN(%[1]s.id), MAX(%[1]s.id) FROM %s WHERE %s`, t, src.from, inRange)),
-		r.start(), r.end()).Scan(&lo, &hi); err != nil || !lo.Valid {
+		baseArgs...).Scan(&lo, &hi); err != nil || !lo.Valid {
 		return err
 	}
 	q := s.rebind(fmt.Sprintf(`SELECT %[1]s.id, %s FROM %s WHERE %s AND %[1]s.id > ? AND %[1]s.id <= ? ORDER BY %[1]s.id LIMIT %[5]d`,
 		t, src.cols, src.from, inRange, exportBatch))
 	for last := lo.Int64 - 1; ; {
-		batch, err := s.exportBatch(ctx, q, src, r, &last, hi.Int64)
+		batch, err := s.exportBatch(ctx, q, src, baseArgs, &last, hi.Int64)
 		if err != nil {
 			return err
 		}
@@ -176,8 +184,11 @@ func (s *Store) exportSource(ctx context.Context, r reportRange, src exportSourc
 }
 
 // exportBatch reads the batch of rows after *last and moves *last to its final id.
-func (s *Store) exportBatch(ctx context.Context, q string, src exportSource, r reportRange, last *int64, hi int64) ([]exportRow, error) {
-	rows, err := s.db.QueryContext(ctx, q, r.start(), r.end(), *last, hi)
+func (s *Store) exportBatch(ctx context.Context, q string, src exportSource, baseArgs []any, last *int64, hi int64) ([]exportRow, error) {
+	args := make([]any, 0, len(baseArgs)+2)
+	args = append(args, baseArgs...)
+	args = append(args, *last, hi)
+	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}

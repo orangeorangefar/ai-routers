@@ -137,7 +137,7 @@ func (s *Service) loadSettings(ctx context.Context) (*RuntimeSettings, error) {
 		merged = stored
 		// Apply safe fallbacks for zero numeric values.
 		if merged.CNYPerUSD <= 0 {
-			merged.CNYPerUSD = 7.2
+			merged.CNYPerUSD = defaultCNYPerUSD
 		}
 		if merged.SellPriceMultiplier <= 0 {
 			merged.SellPriceMultiplier = 1.0
@@ -250,7 +250,7 @@ func (s *Service) UpdateSettings(ctx context.Context, incoming RuntimeSettings) 
 	}
 
 	if math.IsNaN(incoming.CNYPerUSD) || math.IsInf(incoming.CNYPerUSD, 0) || incoming.CNYPerUSD <= 0 {
-		incoming.CNYPerUSD = 7.2
+		incoming.CNYPerUSD = defaultCNYPerUSD
 	}
 	if math.IsNaN(incoming.SellPriceMultiplier) || math.IsInf(incoming.SellPriceMultiplier, 0) || incoming.SellPriceMultiplier <= 0 {
 		incoming.SellPriceMultiplier = 1.0
@@ -307,6 +307,9 @@ func (s *Service) UpdateSettings(ctx context.Context, incoming RuntimeSettings) 
 	}
 	if incoming.DefaultDailySpendCapMicro < 0 || incoming.DefaultRPMPerUser < 0 {
 		return nil, fmt.Errorf("%w: default_daily_spend_cap_micro and default_rpm_per_user must not be negative", ErrInvalidInput)
+	}
+	if incoming.MaxChargePerCallMicro != nil && *incoming.MaxChargePerCallMicro < 0 {
+		return nil, fmt.Errorf("%w: max_charge_per_call_micro must not be negative", ErrInvalidInput)
 	}
 
 	// payments

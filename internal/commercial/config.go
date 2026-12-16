@@ -80,6 +80,8 @@ type Config struct {
 	// accounts
 }
 
+const defaultCNYPerUSD = 7.2
+
 // DefaultConfig returns sensible defaults for the AI Routers bilingual commercial gateway.
 func DefaultConfig() Config {
 	return Config{
@@ -95,7 +97,7 @@ func DefaultConfig() Config {
 		EnforceBilling:           true,
 		EnforceForOwners:         false,
 		DefaultCurrency:          "CNY",
-		CNYPerUSD:                7.2,
+		CNYPerUSD:                defaultCNYPerUSD,
 		SellPriceMultiplier:      1.2,
 		FallbackPer1KMicroUSD:    1000,  // $0.001 / 1K tokens when upstream model price is unset
 		WelcomeCreditMicroUSD:    0,     // no sign-up credit unless the operator sets one

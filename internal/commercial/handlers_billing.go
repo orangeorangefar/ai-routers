@@ -91,9 +91,10 @@ func parseRequestIDs(raw string) ([]int64, error) {
 
 // callPriceInput is the body of create and update; enabled left out means true on create and unchanged on update.
 type callPriceInput struct {
-	Model      string `json:"model"`
-	PriceMicro int64  `json:"price_micro"`
-	Enabled    *bool  `json:"enabled"`
+	Model       string  `json:"model"`
+	PriceMicro  int64   `json:"price_micro"`
+	Description *string `json:"description"`
+	Enabled     *bool   `json:"enabled"`
 }
 
 func writeCallPriceError(c *gin.Context, err error) {
@@ -134,7 +135,7 @@ func (h *Handlers) AdminCreateCallPrice(c *gin.Context) {
 		return
 	}
 	created, err := h.svc.Store().CreateCallPrice(c.Request.Context(),
-		CallPrice{Model: in.Model, PriceMicro: in.PriceMicro, Enabled: lo.FromPtrOr(in.Enabled, true)})
+		CallPrice{Model: in.Model, PriceMicro: in.PriceMicro, Description: lo.FromPtr(in.Description), Enabled: lo.FromPtrOr(in.Enabled, true)})
 	if err != nil {
 		writeCallPriceError(c, err)
 		return
@@ -160,7 +161,7 @@ func (h *Handlers) AdminUpdateCallPrice(c *gin.Context) {
 		return
 	}
 	updated, err := h.svc.Store().UpdateCallPrice(c.Request.Context(),
-		CallPrice{ID: id, Model: in.Model, PriceMicro: in.PriceMicro, Enabled: lo.FromPtrOr(in.Enabled, before.Enabled)})
+		CallPrice{ID: id, Model: in.Model, PriceMicro: in.PriceMicro, Description: lo.FromPtrOr(in.Description, before.Description), Enabled: lo.FromPtrOr(in.Enabled, before.Enabled)})
 	if err != nil {
 		writeCallPriceError(c, err)
 		return

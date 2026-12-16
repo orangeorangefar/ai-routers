@@ -84,8 +84,18 @@ func (s *Service) SubscribePlanFromWallet(ctx context.Context, userID int, planI
 		return nil, nil, ErrPlanUnavailable
 	}
 
+	rs, err := s.GetSettings(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	usage, err := s.store.dailyUsage(ctx, userID, quotaDay(rs, time.Now()))
+	if err != nil {
+		return nil, nil, err
+	}
+	available := max(wallet.BalanceMicro-usage.pendingMicro, 0)
+
 	reqID := "sub:" + uuid.NewString()
-	allowed, _, err := s.reservations.Reserve(ctx, userID, reqID, plan.PriceMicro, wallet.BalanceMicro, 30*time.Second)
+	allowed, _, err := s.reservations.Reserve(ctx, userID, reqID, plan.PriceMicro, available, 30*time.Second)
 	if err != nil {
 		return nil, nil, fmt.Errorf("reserve wallet for subscription: %w", err)
 	}
@@ -98,9 +108,5 @@ func (s *Service) SubscribePlanFromWallet(ctx context.Context, userID int, planI
 		_ = s.reservations.Release(releaseCtx, userID, reqID)
 	}()
 
-	rs, err := s.GetSettings(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
 	return s.store.SubscribeFromWallet(ctx, userID, planID, rs)
 }

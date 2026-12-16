@@ -38,7 +38,6 @@ import (
 
 	"github.com/looplj/axonhub/internal/contexts"
 	"github.com/looplj/axonhub/internal/log"
-	"github.com/looplj/axonhub/llm/httpclient"
 )
 
 const (
@@ -175,7 +174,7 @@ func (s *Service) moderateRequest(c *gin.Context, rs *RuntimeSettings, userID in
 	if len(set.rules) == 0 {
 		return false
 	}
-	text := moderationText(c.Request, body)
+	text := moderationTextDecoded(c.Request.Header.Get("Content-Type"), body)
 	if text == "" {
 		return false
 	}
@@ -221,19 +220,21 @@ func moderationText(req *http.Request, raw []byte) string {
 	if len(raw) == 0 || len(raw) > maxInboundBody {
 		return ""
 	}
-	if req.Header.Get("Content-Encoding") != "" {
-		decoded, err := httpclient.ReadHTTPRequest(&http.Request{
-			Method: req.Method, URL: req.URL, Header: req.Header.Clone(), Body: io.NopCloser(bytes.NewReader(raw)),
-		})
-		if err != nil {
-			return ""
-		}
-		raw = decoded.Body
+	decoded, err := decodeInboundBody(req, raw)
+	if err != nil {
+		return ""
 	}
-	if mediaType, params, err := mime.ParseMediaType(req.Header.Get("Content-Type")); err == nil && strings.HasPrefix(mediaType, "multipart/") {
-		return multipartModerationText(raw, params["boundary"])
+	return moderationTextDecoded(req.Header.Get("Content-Type"), decoded)
+}
+
+func moderationTextDecoded(contentType string, decoded []byte) string {
+	if len(decoded) == 0 || len(decoded) > maxInboundBody {
+		return ""
 	}
-	return jsonModerationText(raw)
+	if mediaType, params, err := mime.ParseMediaType(contentType); err == nil && strings.HasPrefix(mediaType, "multipart/") {
+		return multipartModerationText(decoded, params["boundary"])
+	}
+	return jsonModerationText(decoded)
 }
 
 func isModeratedField(name string) bool {

@@ -273,7 +273,7 @@ func TestCallPriceAdminRoutes(t *testing.T) {
 func TestBillingMigrations_AreReentrant(t *testing.T) {
 	store := newTestStore(t) // already migrated
 	for _, up := range []func(context.Context, *sql.Tx, dialect) error{
-		migrateModelCallPrices, migrateRequestCharges, migrateSettlementRequestIndex,
+		migrateModelCallPrices, migrateCallPriceDescription, migrateRequestCharges, migrateSettlementRequestIndex,
 		migrateJobState, migrateDailySpend, migrateWalletDailySpendCap, migrateSubscriptionPlanSnapshot, migrateLedgerTypeIndex,
 		migrateRequestChargeCreatedIndex, migrateSettlementUserIndex,
 	} {

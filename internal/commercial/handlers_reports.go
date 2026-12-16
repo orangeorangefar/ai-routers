@@ -69,10 +69,23 @@ func (h *Handlers) AdminExportReport(c *gin.Context) {
 	if !ok {
 		return
 	}
+	var userID *int
+	if raw := c.Query("user_id"); raw != "" {
+		uid, err := strconv.Atoi(raw)
+		if err != nil || uid <= 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "user_id must be a positive integer"})
+			return
+		}
+		userID = &uid
+	}
 	ctx := c.Request.Context()
 	from, to := r.day(0), r.day(r.days()-1)
 	c.Header("Content-Type", "text/csv; charset=utf-8")
-	c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="ai-routers-report-%s-%s.csv"`, from, to))
+	filename := fmt.Sprintf("ai-routers-report-%s-%s.csv", from, to)
+	if userID != nil {
+		filename = fmt.Sprintf("ai-routers-report-user-%d-%s-%s.csv", *userID, from, to)
+	}
+	c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
 	c.Header("Cache-Control", "no-store")
 	c.Status(http.StatusOK)
 
@@ -80,7 +93,7 @@ func (h *Handlers) AdminExportReport(c *gin.Context) {
 	_, _ = c.Writer.WriteString("\uFEFF") // Excel reads UTF-8 by its BOM
 	_ = w.Write(exportHeader)
 	rows := 0
-	err := h.svc.Store().exportReport(ctx, r, func(e exportRow) error {
+	err := h.svc.Store().exportReport(ctx, r, userID, func(e exportRow) error {
 		rows++
 		if err := w.Write(e.csv(r.zone)); err != nil {
 			return err
@@ -96,5 +109,9 @@ func (h *Handlers) AdminExportReport(c *gin.Context) {
 		_ = w.Write([]string{"error", "export incomplete"})
 	}
 	w.Flush()
-	h.svc.Audit(ctx, "report.export", "report", from+".."+to, gin.H{"from": from, "to": to, "rows": rows, "complete": err == nil})
+	auditDetail := gin.H{"from": from, "to": to, "rows": rows, "complete": err == nil}
+	if userID != nil {
+		auditDetail["user_id"] = *userID
+	}
+	h.svc.Audit(ctx, "report.export", "report", from+".."+to, auditDetail)
 }
