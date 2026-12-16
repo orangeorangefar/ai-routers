@@ -66,6 +66,14 @@ func TestListMyCharges_ShowsWhatEachRequestChargedAndWhatPaid(t *testing.T) {
 	require.NoError(t, err)
 	_, _, err = store.ChargeDueEstimate(ctx, id, "", nil)
 	require.NoError(t, err)
+	// Assign distinct whole-second timestamps so MySQL TIMESTAMP (0 fractional digits) preserves ordering across UNION ALL.
+	baseAt := time.Now().UTC().Truncate(time.Second)
+	backdate(t, store, 1, baseAt.Add(-4*time.Second))
+	backdate(t, store, 2, baseAt.Add(-3*time.Second))
+	_, err = store.db.ExecContext(ctx, store.rebind(`UPDATE commercial_request_charges SET created_at = ? WHERE charge_key = ?`), baseAt.Add(-2*time.Second), "req:3")
+	require.NoError(t, err)
+	_, err = store.db.ExecContext(ctx, store.rebind(`UPDATE commercial_request_charges SET created_at = ? WHERE charge_key = ?`), baseAt.Add(-time.Second), "req:4")
+	require.NoError(t, err)
 	settle(t, store, 5, 2, "m", 1, 2, 0) // someone else's
 	settle(t, store, 6, 1, "m", 1, 3, 0)
 	longAgo := time.Now().AddDate(0, 0, -40)

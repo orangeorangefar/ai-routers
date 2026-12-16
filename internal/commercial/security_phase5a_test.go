@@ -85,7 +85,8 @@ func TestHandleUserDeactivated_CancelsWSAndDropsOwnerCache(t *testing.T) {
 	wsCtx, cancel := context.WithCancel(t.Context())
 	svc.registerActiveWS(7, "req-ws-1", cancel)
 	svc.ownerCacheMu.Lock()
-	svc.ownerCache[99] = cachedOwner{keyPayer: keyPayer{userID: 7, active: true}, expiresAt: time.Now().Add(time.Minute)}
+	payer := keyPayer{userID: 7, active: true}
+	svc.ownerCache[99] = cachedOwner{keyPayer: payer, expiresAt: time.Now().Add(time.Minute)}
 	svc.ownerCacheMu.Unlock()
 
 	svc.HandleUserDeactivated(t.Context(), 7)

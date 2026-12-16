@@ -184,11 +184,13 @@ func TestValidateSession_CacheAndFailures(t *testing.T) {
 	// A client that went away does not fail the reload the others wait on.
 	gone, cancel := context.WithCancel(ctx)
 	cancel()
-	require.NoError(t, store.RevokeSessions(ctx, 4, time.Now(), 0), "as another replica would")
+	// Truncate to whole seconds so MySQL TIMESTAMP (no fractional digits) does not round revoked_before into the future.
+	nowSec := time.Now().UTC().Truncate(time.Second)
+	require.NoError(t, store.RevokeSessions(ctx, 4, nowSec, 0), "as another replica would")
 	svc.acct.revocations.loadedAt = time.Time{}
 	require.ErrorIs(t, svc.ValidateSession(gone, 4, hourAgo), ErrSessionRevoked)
 
-	require.NoError(t, store.RevokeSessions(ctx, 0, time.Now(), 0))
+	require.NoError(t, store.RevokeSessions(ctx, 0, nowSec, 0))
 	svc.acct.revocations.loadedAt = time.Time{}
 	require.ErrorIs(t, svc.ValidateSession(ctx, 3, hourAgo), ErrSessionRevoked, "user 0 is everyone")
 
@@ -196,7 +198,7 @@ func TestValidateSession_CacheAndFailures(t *testing.T) {
 	require.NoError(t, err)
 	svc.acct.revocations.loadedAt = time.Time{}
 	require.ErrorIs(t, svc.ValidateSession(ctx, 3, hourAgo), ErrSessionRevoked, "a failed reload keeps the last snapshot")
-	require.NoError(t, svc.ValidateSession(ctx, 3, time.Now()))
+	require.NoError(t, svc.ValidateSession(ctx, 3, nowSec.Add(time.Second)))
 
 	fresh := NewService(DefaultConfig(), store, nil, nil, nil, nil, nil, "")
 	err = fresh.ValidateSession(ctx, 3, hourAgo)

@@ -106,7 +106,7 @@ func TestReconcile_SettlesWhatTheRequestPathMissed(t *testing.T) {
 	settled := e.usage(tenantKey, nil, 0.01, 10*time.Minute)
 	e.svc.HandleUsageLogRecorded(ctx, settled)
 	playground := e.usage(nil, player, 0.01, 10*time.Minute)
-	recent := e.usage(tenantKey, nil, 0.01, 0)
+	recent := e.usage(tenantKey, nil, 0.01, 5*time.Second)
 	estimateID, _, err := e.store.InsertPendingEstimate(ctx, RequestCharge{Key: "corr:lost-timer", UserID: tenant.ID, ModelID: "m", RetailChargeMicro: 5_000},
 		time.Now().In(time.FixedZone("UTC+8", 8*60*60)).Add(-time.Second)) // a server not running in UTC
 	require.NoError(t, err)
@@ -128,8 +128,8 @@ func TestReconcile_SettlesWhatTheRequestPathMissed(t *testing.T) {
 	require.NoError(t, e.r.reconcile(ctx))
 	require.EqualValues(t, 1_000_000-29_000, walletBalance(t, e.store, tenant.ID), "a second run changes nothing")
 
-	e.svc.cfg.SettlementGrace = time.Millisecond
-	time.Sleep(5 * time.Millisecond) // let recent age past the grace
+	// Wait-free grace reduction with >1s margin so MySQL TIMESTAMP (1-second rounding) never hides recent.
+	e.svc.cfg.SettlementGrace = time.Second
 	require.NoError(t, e.r.reconcile(ctx))
 	require.True(t, settlementExists(t, e.store, recent.ID))
 	require.EqualValues(t, recent.ID, e.watermark(t))

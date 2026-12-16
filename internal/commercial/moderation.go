@@ -385,8 +385,11 @@ func (s *Store) PruneModerationHits(ctx context.Context, cutoff time.Time) (int6
 			return total, err
 		}
 		total += n
-		if n < moderationPruneBatch || ctx.Err() != nil {
+		if n < moderationPruneBatch {
 			break
+		}
+		if err := ctx.Err(); err != nil {
+			return total, err
 		}
 	}
 	return total, nil
