@@ -38,6 +38,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Go
+        id: setup-go
         uses: actions/setup-go@v7.1.0
         with:
           go-version: '1.27.5'
@@ -90,6 +91,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Go
+        id: setup-go
         uses: actions/setup-go@v7.1.0
         with:
           go-version: '1.27.5'
@@ -100,7 +102,7 @@ jobs:
         run: go test -count=1 -v ./internal/commercial/...
 
       - name: Test Commercial Layer on MySQL
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.setup-go.outcome == 'success' }}
         env:
           AXONHUB_COMMERCIAL_TEST_MYSQL_DSN: root:root@tcp(127.0.0.1:3306)/?parseTime=true&charset=utf8mb4
         run: |

@@ -226,9 +226,6 @@ func startServer() (desktopServer, *serverStop, error) {
 						if err := srv.Shutdown(ctx); err != nil {
 							log.Error(context.Background(), "server shutdown error", log.Cause(err))
 						}
-						if err := client.Close(); err != nil {
-							log.Error(context.Background(), "ent close error", log.Cause(err))
-						}
 						return nil
 					},
 				})

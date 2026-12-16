@@ -69,6 +69,7 @@ jobs:
               - 'internal/server/assets/favicon.ico'
               - 'internal/server/biz/catalogdata/**'
               - 'scripts/verify-go-sse-dependency*.sh'
+              - 'scripts/lint/**'
               - 'Makefile'
               - '.golangci.yml'
               - '.github/workflows/changes.yml'

@@ -528,7 +528,7 @@
       },
       "sectionDesc": {
         "brand": "Shown in the portal, footer and emails; blank items are hidden.",
-        "smtp": "Used for sign-up codes, password resets and alert emails.",
+        "smtp": "Used for sign-up codes and password resets.",
         "turnstile": "Both keys turn it on for sign-in, sign-up, email codes and password resets.",
         "alerts": "Alerts are POSTed to the webhook as JSON {kind, key, payload, at}; one kind+key is sent at most once per 10 minutes.",
         "moderation": "Checks request input against keywords; matches show on the Moderation tab."

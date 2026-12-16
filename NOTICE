@@ -16,9 +16,9 @@ Main areas added or modified in AI Routers:
   sign-in/sign-up and navigation changes in shared components and locales.
 - Deployment and release: deploy/commercial/, Dockerfile, docker-compose.yml,
   the Helm chart, install/upgrade scripts, CI workflows and .goreleaser.yml.
-- Outbound address checks in llm/httpclient, also applied to the Responses
-  WebSocket transport in llm/transformer/openai/responses (these changes are
-  LGPL-3.0, like the rest of llm/).
+- Outbound address checks and decompression hardening in llm/httpclient, plus
+  strict Content-Type checks and the Responses WebSocket outbound guard in
+  llm/transformer/openai (these changes are LGPL-3.0-only, like the rest of llm/).
 - Documentation: README.md, README.en-US.md (now the English version of
   README.md; README.ja-JP.md was removed), SECURITY.md and docs/commercial/.
 
@@ -28,11 +28,21 @@ scripts/list-modified-upstream-files.sh from the merge base with upstream and
 regenerated before each release. Together with this NOTICE, that list is the
 notice of changes required by section 4(b) of the Apache License 2.0.
 
-The LGPL-3.0 that covers llm/ (llm/LICENSE) is a set of additional
+The LGPL-3.0-only license that covers llm/ (llm/LICENSE) is a set of additional
 permissions on top of the GNU General Public License version 3, so the GPLv3
-text is shipped next to it as llm/COPYING. Release archives and container
-images carry LICENSE, NOTICE, docs/MODIFIED_UPSTREAM_FILES.md, llm/LICENSE,
-llm/COPYING, llm/bedrock/NOTICE and frontend/NOTICE.
+text is shipped next to it as llm/COPYING. In accordance with LGPL-3.0
+section 4(d)(0) and GPL-3.0 section 6(d), the complete Corresponding Source for
+the combined application and the modified llm/ library (including build scripts
+so recipients can modify and relink llm/) is hosted at the AI Routers source
+repository: https://github.com/orangeorangefar/ai-routers (at the matching
+release tag or commit).
+
+Self-hosted Geist and Geist Mono font files bundled in the frontend are
+licensed under the SIL Open Font License 1.1; see frontend/public/fonts/OFL.txt.
+
+Release archives and container images carry LICENSE, NOTICE,
+docs/MODIFIED_UPSTREAM_FILES.md, llm/LICENSE, llm/COPYING, llm/bedrock/NOTICE,
+frontend/NOTICE and frontend/public/fonts/OFL.txt.
 
 ------------------------------------------------------------------------------
 

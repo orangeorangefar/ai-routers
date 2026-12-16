@@ -179,9 +179,9 @@ function CallPriceDialog({ price, suggestions, onClose }: { price: CallPrice | {
 
   const micro = usdToMicro(usd);
   const modelBytes = new TextEncoder().encode(model.trim()).length;
-  const descBytes = new TextEncoder().encode(description.trim()).length;
+  const descChars = Array.from(description.trim()).length;
   const modelValid = modelBytes >= 1 && modelBytes <= 128;
-  const descValid = descBytes <= 512;
+  const descValid = descChars <= 512;
   const priceValid = micro !== null && micro >= 0 && micro <= MAX_PRICE_MICRO;
 
   const save = useMutation({

@@ -528,7 +528,7 @@
       },
       "sectionDesc": {
         "brand": "显示在门户、页脚和邮件里的信息；留空的项目不展示。",
-        "smtp": "用于注册验证码、找回密码和告警邮件。",
+        "smtp": "用于注册验证码和找回密码。",
         "turnstile": "两个密钥都填写后启用，同时保护登录、注册、邮箱验证码和找回密码。",
         "alerts": "告警以 JSON {kind, key, payload, at} POST 到 Webhook；同一 kind+key 10 分钟内只发一次。",
         "moderation": "按关键词检查请求输入；命中记录见“内容审核”标签页。"

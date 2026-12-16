@@ -6,6 +6,7 @@ import (
 	"github.com/zhenzou/executors"
 	"go.uber.org/fx"
 
+	"github.com/looplj/axonhub/internal/ent"
 	"github.com/looplj/axonhub/internal/log"
 	"github.com/looplj/axonhub/internal/server/db"
 	"github.com/looplj/axonhub/llm/httpclient"
@@ -32,6 +33,18 @@ var Module = fx.Module("dependencies",
 	fx.Provide(db.NewEntClient),
 	fx.Provide(NewHttpClient),
 	fx.Provide(NewExecutors),
+	// Fx runs child module invokes before root invokes, so ent.Close must live here (before
+	// executor.Shutdown) to run last on shutdown after all servers and background workers stop.
+	fx.Invoke(func(lc fx.Lifecycle, client *ent.Client) {
+		lc.Append(fx.Hook{
+			OnStop: func(context.Context) error {
+				if err := client.Close(); err != nil {
+					log.Error(context.Background(), "ent close error:", log.Cause(err))
+				}
+				return nil
+			},
+		})
+	}),
 	fx.Invoke(func(lc fx.Lifecycle, executor executors.ScheduledExecutor) {
 		lc.Append(fx.Hook{
 			OnStop: func(ctx context.Context) error {

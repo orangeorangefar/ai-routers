@@ -131,7 +131,7 @@ commercial:
   # ---- 以下只能在服务器配置里设置，后台改不了 ----
   # 预扣在 Redis 里的存活时间；请求在途时每 ttl/2 自动续期，进程崩溃时到期自动归还。WebSocket/Realtime 至少 30m。
   inflight_ttl: "15m"
-  # 生产多副本部署建议开启：配置了 Redis 但启动连不上时直接报错退出，避免静默回退到进程内内存后端。
+  # 生产多副本部署建议开启：commercial.enabled 为 true 时，若未配置 Redis 或启动连不上 Redis 则直接报错退出，避免静默回退到进程内内存后端。
   require_redis: true
   # 每个 IP 每小时最多注册几次（应用层限流，nginx 另有一层）。
   register_rate_limit_per_hour: 5

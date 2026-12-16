@@ -68,6 +68,13 @@ jobs:
           TAG: ${{ inputs.tag }}
           ARCH: ${{ matrix.arch }}
         run: |
+          case "$TAG" in
+            v[0-9]*.[0-9]*.[0-9]*) ;;
+            *)
+              echo "Release tag must look like v1.2.3, got: $TAG" >&2
+              exit 1
+              ;;
+          esac
           echo "$TAG" > internal/build/VERSION
           echo "Building tag: $TAG for $ARCH"
 
@@ -96,9 +103,9 @@ jobs:
         with:
           images: |
             ghcr.io/${{ github.repository }}
-          # The repository license alone would hide llm/ (LGPL-3.0) and the MIT notices.
+          # The repository license alone would hide llm/ (LGPL-3.0), MIT notices and Geist fonts (OFL-1.1).
           labels: |
-            org.opencontainers.image.licenses=Apache-2.0 AND LGPL-3.0-only AND MIT
+            org.opencontainers.image.licenses=Apache-2.0 AND LGPL-3.0-only AND MIT AND OFL-1.1
 
       - name: Resolve image tags
         id: tags

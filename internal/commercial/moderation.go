@@ -358,13 +358,38 @@ func migrateModerationHitsCreatedIndex(ctx context.Context, tx *sql.Tx, d dialec
 	return createIndexIfNotExists(ctx, tx, d, "idx_commercial_moderation_hits_created", "commercial_moderation_hits", "created_at", false)
 }
 
-// PruneModerationHits deletes moderation hit rows strictly older than cutoff (UTC).
+const (
+	moderationPruneBatch      = 2000
+	moderationPruneMaxBatches = 50
+)
+
+// PruneModerationHits deletes moderation hit rows strictly older than cutoff (UTC) in bounded batches.
 func (s *Store) PruneModerationHits(ctx context.Context, cutoff time.Time) (int64, error) {
-	res, err := s.db.ExecContext(ctx, s.rebind(`DELETE FROM commercial_moderation_hits WHERE created_at < ?`), cutoff.UTC())
-	if err != nil {
-		return 0, err
+	cutoff = cutoff.UTC()
+	var total int64
+	// Double subquery keeps MySQL 8 happy when deleting from the table referenced in the IN clause.
+	q := s.rebind(`
+		DELETE FROM commercial_moderation_hits
+		WHERE id IN (
+			SELECT id FROM (
+				SELECT id FROM commercial_moderation_hits WHERE created_at < ? ORDER BY id LIMIT ?
+			) AS batch
+		)`)
+	for range moderationPruneMaxBatches {
+		res, err := s.db.ExecContext(ctx, q, cutoff, moderationPruneBatch)
+		if err != nil {
+			return total, err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return total, err
+		}
+		total += n
+		if n < moderationPruneBatch || ctx.Err() != nil {
+			break
+		}
 	}
-	return res.RowsAffected()
+	return total, nil
 }
 
 func (s *Store) InsertModerationHit(ctx context.Context, h ModerationHit) error {

@@ -77,7 +77,7 @@ type Config struct {
 	// rows already sealed: the way to roll back, or to upgrade replicas one at a time before enabling it.
 	EncryptChannelCredentials bool `conf:"encrypt_channel_credentials" yaml:"encrypt_channel_credentials" json:"encrypt_channel_credentials"`
 	// RequireRedis fails startup instead of falling back to in-memory reservations and rate limiters
-	// when Redis is configured and unreachable. Enable in multi-replica production deployments.
+	// when commercial.enabled is true and Redis is unconfigured or unreachable. Enable in multi-replica deployments.
 	RequireRedis bool `conf:"require_redis" yaml:"require_redis" json:"require_redis"`
 
 	// accounts

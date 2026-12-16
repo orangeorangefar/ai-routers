@@ -78,6 +78,7 @@ archives:
       - llm/COPYING
       - llm/bedrock/NOTICE
       - frontend/NOTICE
+      - frontend/public/fonts/OFL.txt
       - docs/MODIFIED_UPSTREAM_FILES.md
       - CHANGELOG.md
       - src: deploy/install.sh

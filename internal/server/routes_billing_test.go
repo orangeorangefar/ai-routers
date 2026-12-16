@@ -194,7 +194,7 @@ func TestSetupRoutes_BillableRoutesMountBillingMiddleware(t *testing.T) {
 			case "bearer":
 				req.Header.Set("Authorization", "Bearer "+key.Key)
 			case "gemini":
-				req.Header.Set("x-goog-api-key", key.Key)
+				req.Header.Set("X-Goog-Api-Key", key.Key)
 			case "jwt":
 				req.Header.Set("Authorization", "Bearer "+jwtToken)
 			}

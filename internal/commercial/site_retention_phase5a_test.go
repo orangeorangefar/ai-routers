@@ -76,9 +76,17 @@ func TestProvideRuntimeBackends_RequireRedis(t *testing.T) {
 	_, err := provideRuntimeBackends(lc, cfg, xcache.Config{})
 	require.Error(t, err)
 
+	// Disabled commercial module must not block startup on RequireRedis.
+	cfg.Enabled = false
+	backendsDisabled, err := provideRuntimeBackends(lc, cfg, xcache.Config{})
+	require.NoError(t, err)
+	_, ok := backendsDisabled.Reservations.(*MemoryReservationStore)
+	require.True(t, ok)
+
+	cfg.Enabled = true
 	cfg.RequireRedis = false
 	backends, err := provideRuntimeBackends(lc, cfg, xcache.Config{})
 	require.NoError(t, err)
-	_, ok := backends.Reservations.(*MemoryReservationStore)
+	_, ok = backends.Reservations.(*MemoryReservationStore)
 	require.True(t, ok)
 }

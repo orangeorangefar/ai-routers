@@ -150,7 +150,7 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 - 开通后，密码登录 `POST /admin/auth/signin` 还需提交 `totp_code` 或 `recovery_code`；OIDC 登录在未启用 `trust_idp_mfa`（默认关闭）时也会在 `/oauth/oidc/exchange` 返回 401 `mfa_required` 及 `mfa_token` 并要求二次验证。验证码错误与密码错误一样计入登录失败次数。API Key 不受影响。
 - 控制台登录页和 OIDC 回调页均已支持输入两步验证码或恢复码；开通与管理请在「账户与安全」页完成。
 - 用户丢失验证器和恢复码时，由系统 Owner 调用 `DELETE /admin/commercial/manage/mfa/:userId` 为其重置，操作写入审计日志。
-- 唯一的 Owner 自己丢失验证器时：临时设置 `commercial.enabled: false` 并重启（此时登录不校验两步验证），用密码登录后调用上面的重置接口，再改回 `true` 重启。也可以直接删除 `commercial_user_mfa` 表中该用户的行。
+- 唯一的 Owner 自己丢失验证器时：优先直接删除数据库中 `commercial_user_mfa` 表里该用户的行（无需停服或影响计费）。若确实不便直接操作数据库，才临时设置 `commercial.enabled: false` 并重启登录后调用上面的重置接口再改回 `true`——注意关闭商业模块会暂停计费与成本遮罩，且若仍保留 `commercial.secret_key`，约 1 分钟后渠道凭证同步任务会把已加密的渠道凭证解回明文。
 - 关闭商业模块时，登录不校验两步验证，两步验证接口返回 404。
 
 ### 渠道密钥加密
@@ -166,7 +166,7 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 - With MFA on, password sign-in at `POST /admin/auth/signin` also needs `totp_code` or `recovery_code`; unless `trust_idp_mfa` is enabled (off by default), OIDC sign-in also answers 401 `mfa_required` with an `mfa_token` at `/oauth/oidc/exchange` and requires a second factor. A wrong code counts as a failed sign-in, the same as a wrong password. API keys are not affected.
 - Both the console sign-in page and the OIDC callback page support entering a two-factor code or recovery code; enrollment and management live on the Account & security page.
 - When a user loses both the authenticator and the recovery codes, the System Owner resets their MFA with `DELETE /admin/commercial/manage/mfa/:userId`; the reset is audited.
-- If the only Owner loses their authenticator: set `commercial.enabled: false` and restart (sign-in then skips the second factor), sign in with the password, call the reset endpoint above, and set it back to `true`. Deleting the user's row from the `commercial_user_mfa` table also works.
+- If the only Owner loses their authenticator: prefer deleting the Owner's row directly from `commercial_user_mfa` (no downtime or billing interruption). Only if database access is unavailable, temporarily set `commercial.enabled: false`, restart, sign in, call the reset endpoint above, and set it back to `true` — note that disabling the commercial module pauses billing and cost masking, and if `commercial.secret_key` stays set, the channel credential sync decrypts encrypted channel credentials back to plaintext after about a minute.
 - With the commercial module off, sign-in does not check the second factor and the MFA endpoints answer 404.
 
 ### Channel credential encryption
@@ -336,7 +336,7 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 
 ### 租户可见范围
 - 只有项目角色的用户不再获得系统级权限：看不到上游成本（GraphQL 中成本字段返回 null 或 0）、全站看板和渠道详情。持有系统级 `read_channels` 或 `read_dashboard` 的用户不受影响。
-- 这类用户也不能给 API Key 或 Key 配置模板设置成本配额（返回 403）；成本配额超限的报错不带金额。请求的执行记录按所属请求的读取权限过滤；执行记录里发往上游的请求头、请求体、URL、模型名和上游原始响应，以及请求的响应头，对这类用户返回 null（`requestBody` 返回 `{}`），也不能按上游 URL 或模型名过滤执行记录。渠道探测数据和上游账户额度（`providerQuotaStatus`）需要 `read_channels`；`allChannelSummarys` 对这类用户不返回上游地址、自定义端点、实时接口地址和自动禁用策略。
+- 这类用户也不能给 API Key 或 Key 配置模板设置成本配额（返回 403）；成本配额超限的报错不带金额。请求的执行记录按所属请求的读取权限过滤；执行记录里发往上游的请求头、请求体、URL、模型名和上游原始响应，以及请求的响应头，对这类用户返回 null（`requestBody` 返回 `{}`），`errorMessage` 会脱敏上游 URL、查询参数与拨号/DNS 地址，也不能按上游 URL、模型名或 `errorMessage*` 过滤执行记录。渠道探测数据和上游账户额度（`providerQuotaStatus`）需要 `read_channels`；`allChannelSummarys` 对这类用户不返回上游地址、自定义端点、实时接口地址和自动禁用策略。
 - 商业模块开启时，`/v1/models` 不返回 `pricing`（模型库价就是计费用的上游成本）；对外价格以 `/commercial/public/pricing` 为准。
 - 商业模块开启时，系统设置里的「注入用量成本」开关锁定为关闭（打开会报错），API 响应一律不带 `usage.cost`，上游自己返回的成本也去掉。
 
@@ -383,7 +383,7 @@ Commercial settings come from two places: the server config (`commercial.*` in t
 
 ### What tenants can see
 - Users with project roles only no longer get system-level permissions: they cannot see upstream cost (cost fields in GraphQL return null or 0), the site-wide dashboards or channel details. Holders of the system-level `read_channels` or `read_dashboard` scope are not affected.
-- Such users cannot set cost quotas on API keys or key profile templates either (403), and a cost quota error carries no amounts. Request executions follow the read rules of their request; the headers, body, URL and model name an execution sent upstream and the raw upstream response, as well as a request's response headers, read as null for such users (`requestBody` as `{}`), and executions cannot be filtered by upstream URL or model name. Channel probe data and upstream account quotas (`providerQuotaStatus`) need `read_channels`; `allChannelSummarys` gives such users no upstream address, custom endpoints, realtime endpoint or auto-disable policy.
+- Such users cannot set cost quotas on API keys or key profile templates either (403), and a cost quota error carries no amounts. Request executions follow the read rules of their request; the headers, body, URL and model name an execution sent upstream and the raw upstream response, as well as a request's response headers, read as null for such users (`requestBody` as `{}`), `errorMessage` redacts upstream URLs, query parameters and dial/DNS targets, and executions cannot be filtered by upstream URL, model name or `errorMessage*`. Channel probe data and upstream account quotas (`providerQuotaStatus`) need `read_channels`; `allChannelSummarys` gives such users no upstream address, custom endpoints, realtime endpoint or auto-disable policy.
 - With the commercial module on, `/v1/models` leaves out `pricing` (model library prices are the upstream cost billing uses); public prices are at `/commercial/public/pricing`.
 - With the commercial module on, the usage cost injection switch in the system settings stays off (turning it on fails), and API responses carry no `usage.cost`, not even a cost the upstream reports itself.
 

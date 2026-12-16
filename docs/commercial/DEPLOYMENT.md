@@ -90,10 +90,10 @@ curl -sS https://api.example.com/admin/system/initialize \
   | 路径 | 每 IP 速率 | 突发 |
   | --- | --- | --- |
   | `/commercial/auth/register`、`/auth/invitations/<令牌>/register` | 3 次/分钟 | 5 |
-  | `/admin/auth/signin`、`/admin/auth/refresh` | 15 次/分钟 | 15 |
-  | `/admin/graphql` | 120 次/分钟 | 120 |
+  | `/admin/auth/signin`、`/admin/auth/refresh`、`/oauth/oidc/exchange` | 15 次/分钟 | 15 |
+  | `/admin/graphql`、`/openapi/v1/graphql`、`/admin/plugins/<插件>/graphql` | 120 次/分钟 | 120 |
   | `/commercial/public/email-code`、`/commercial/auth/reset-password` | 两者合计 6 次/分钟 | 5 |
-  | `/admin/commercial/orders`、`/admin/commercial/redeem`、`/admin/commercial/orders/<订单号>/cancel`（只计 POST） | 20 次/分钟 | 10 |
+  | `/admin/commercial/orders`、`/admin/commercial/redeem`、`/admin/commercial/orders/<订单号>/cancel`、`POST /admin/commercial/plans/<id>/subscribe`（只计 POST） | 20 次/分钟 | 10 |
   | `/commercial/payments/webhook/<渠道>` | 10 次/秒 | 50 |
 
 - `/health` 返回版本、构建信息和运行时长。nginx 只对本机和私网地址（`127.0.0.1`、`::1`、`10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`）开放，公网访问返回 403。compose 的健康检查在网关容器内直接访问 `http://127.0.0.1:8090/health`，不经过 nginx。外部监控要用 `/health` 时，把监控的地址加进 `nginx.conf` 的 `allow`。
@@ -160,12 +160,13 @@ docker compose -f docker-compose.prod.yml ps
 - 生成：`openssl rand -hex 32`（64 位 hex），也接受 32 字节的 base64。其他字符串只做一次不加盐的 SHA-256，短于 32 个字符时启动告警；不要用口令。
 - 保管：离线备份（如密码管理器或离线介质），不要和数据库转储放在同一处，转储加上密钥就等于明文。所有副本必须用同一个值。
 - 加密范围：
-  - 运行时设置里的密钥字段：`payment.easypay_key`、`payment.alipay_private_key`、`payment.alipay_public_key`、`payment.wechat_apiv3_key`、`payment.wechat_private_key`、`payment.wechat_platform_pub`、`payment.wechat_public_key`、`payment.stripe_secret_key`、`payment.stripe_webhook_secret`、`alert_webhook_url`、`alert_webhook_secret`、`smtp_password`、`turnstile_secret_key`。在后台保存设置时加密，库里以 `enc:v1:` 开头。配置主密钥之前保存的明文要在后台再保存一次才会加密（密钥字段显示为 `***`，原样保存即可）。
+  - 运行时设置里的密钥字段：`payment.easypay_key`、`payment.alipay_private_key`、`payment.alipay_public_key`、`payment.wechat_apiv3_key`、`payment.wechat_private_key`、`payment.wechat_platform_pub`、`payment.wechat_public_key`、`payment.stripe_secret_key`、`payment.stripe_webhook_secret`、`alert_webhook_url`、`alert_webhook_secret`、`smtp_password`、`turnstile_secret_key`。在后台保存设置时加密，库里以 `enc:v1:` 开头；此外配置了 `commercial.secret_key` 后，网关启动时会通过 `backfillSettingsSecretsHook` 自动把存量明文密钥字段回填加密，无需等人工重新保存。
+  - 用户 TOTP 两步验证密钥：`commercial_user_mfa.secret_enc`（同样以 `enc:v1:` 开头；恢复码只存单向哈希）。
   - 渠道凭证（API Key、OAuth 令牌、服务账号 JSON 等），由 `commercial.encrypt_channel_credentials` 控制，见下文。代理密码、覆盖请求头等渠道设置不在加密范围内。
 - 主密钥不对或丢失时：
   - 运行时设置读不出来：设置接口返回 500，所有计费请求返回 503，并告警 `settings_decrypt_failed`。
   - 已加密的渠道凭证解不开：每次读到这些渠道都记一条 ERROR 日志 `channel credentials do not decrypt with commercial.secret_key`（带 `channel_id`）；启动约 1 分钟后的同步任务还会告警 `channel_credentials`（payload 是解不开的渠道数）。
-  - 处理：先设法找回原来的密钥（旧的 `.env` 备份、其他副本的环境变量）。找不回时换上新密钥，清空设置里所有 `enc:v1:` 开头的值，等 10 秒（设置缓存）或重启网关，再在后台重新填写这些密钥；解不开的渠道在「渠道」页重新填写凭证。
+  - 处理：先设法找回原来的密钥（旧的 `.env` 备份、其他副本的环境变量）。找不回时换上新密钥，清空设置里所有 `enc:v1:` 开头的值，等 10 秒（设置缓存）或重启网关，再在后台重新填写这些密钥；解不开的渠道在「渠道」页重新填写凭证；已开启 TOTP 的用户因 `commercial_user_mfa.secret_enc` 无法解密，由 Owner 调用 `DELETE /admin/commercial/manage/mfa/:userId` 或直接删除 `commercial_user_mfa` 中对应行后重新绑定。
 
     ```sql
     -- PostgreSQL
@@ -179,21 +180,21 @@ docker compose -f docker-compose.prod.yml ps
 - 更换主密钥：
   1. 设置 `encrypt_channel_credentials: false` 并重启，约 1 分钟后已加密的渠道凭证被解回明文，确认日志里没有解密错误。
   2. 准备好设置里各个密钥的原值（从支付商户后台、SMTP 服务商、Cloudflare 等处重新获取），因为它们不会被自动重新加密。
-  3. 换上新密钥，用上面的 SQL 清空 `enc:v1:` 值，改回 `encrypt_channel_credentials: true`，重启。
+  3. 换上新密钥，用上面的 SQL 清空 `enc:v1:` 值（并通知已开启 TOTP 的用户重新绑定，用 `DELETE /admin/commercial/manage/mfa/:userId` 或删除 `commercial_user_mfa` 对应行重置），改回 `encrypt_channel_credentials: true`，重启。
   4. 在后台重新填写设置里的密钥并保存。
 - 渠道凭证加密（`commercial.encrypt_channel_credentials`，默认 `true`）：
   - 配置了主密钥才生效。启动约 1 分钟后，后台任务把存量渠道分批加密，`updated_at` 保持不变；之后的写入直接加密。读取时自动解密，后台、GraphQL 和网关转发的行为不变。
   - 多副本升级：先在所有副本上设为 `false` 完成升级，再统一改为 `true` 并重启。旧版本不认识密文，会把它当成 API Key 发给上游。
   - 回滚：保留主密钥，设为 `false` 并重启，约 1 分钟后已加密的凭证被解回明文；确认日志里没有解密错误后，才能降级到不支持加密的版本或移除主密钥。保留主密钥并关闭商业模块（`commercial.enabled: false`）同样会解回明文。
   - 系统自带的备份导出读到的是明文；`pg_dump` 等数据库转储里是密文。
-- 运行时设置的密钥从这一版开始加密保存。多副本滚动升级期间，如果新版本副本保存了设置，旧版本副本会把密文当成密钥使用，支付签名和回调验签随之失败；所以所有副本升级完之前不要在后台保存设置，升级完成后再保存一次，确认所有密钥都已加密。
+- 运行时设置的密钥从这一版开始加密保存。配置了 `commercial.secret_key` 时，新版本副本启动会自动通过 `backfillSettingsSecretsHook` 将存量明文密钥加密写回数据库；因此多副本滚动升级期间，若旧版本副本尚不支持 `enc:v1:` 密文，旧副本会把密文当成密钥导致支付签名和回调验签失败。请先停机切换或在所有副本均升级到支持解密的版本前不要提前注入 `commercial.secret_key`。
 
 ### 9. 缓存与 Redis
 
 - `cache.mode` 取 `memory`（程序默认，只在本进程内）、`redis` 或 `two-level`（本地内存 + Redis，compose 的设置）。商业计费的在途预扣、每用户并发上限、RPM，以及注册、验证码等限流计数都放在 Redis；`memory` 模式下这些只在单个进程内有效。多副本部署必须用 `redis` 或 `two-level`，并让所有副本连同一个 Redis。
 - Redis 是计费的硬依赖，出错时一律拒绝而不是放行：
-  - 网关启动时连不上 Redis 会直接退出。
-  - 运行中 Redis 出错或写满：计费请求返回 503（`error.type` 为 `billing_unavailable`）并告警 `billing_unavailable`；RPM 限流出错同样返回 503（告警 `rate_limiter_unavailable`，key 为 `rpm`）；注册返回 503（key 为 `register`）；发送验证码返回 500。
+  - 网关启动时是否因连不上 Redis 退出取决于 `cache.mode`（设为 `redis` / `two-level` 时缓存层初始化要求连通）或 `commercial.require_redis: true`（默认 `false`；`commercial.enabled: true` 且为 `true` 时，未配置或连不上 Redis 都会直接报错退出）。
+  - 运行中 Redis 出错或写满：计费请求返回 503（`error.type` 为 `billing_unavailable`）并告警 `billing_unavailable`；RPM 限流出错同样返回 503（告警 `rate_limiter_unavailable`，key 为 `rpm`）；注册返回 503（key 为 `register`）；发送验证码返回 503 `rate_limiter_unavailable`。
   - 日志出现 `commercial Redis backend unavailable, falling back to in-memory backend` 时，这个进程的预扣和限流退回到进程内存：单副本还能工作，多副本时各副本看不到彼此的预扣。修复 Redis 后重启网关。
 - 淘汰策略必须是 `noeviction`（Redis 默认值；compose 里的 redis 服务只设置了 `maxmemory 384mb`，没有改策略）。`allkeys-lru` 等策略会在内存写满时悄悄删掉预扣和限流计数，等于放开限制。
 - 监控：
@@ -217,6 +218,7 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_commercial_settlements_request ON co
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_commercial_settlements_user_created ON commercial_usage_settlements (user_id, created_at);
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_commercial_ledger_type_created ON commercial_ledger_entries (entry_type, created_at);
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_commercial_rebates_invitee ON commercial_rebates (invitee_user_id);
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_commercial_moderation_hits_created ON commercial_moderation_hits (created_at);
 ```
 
 - 每条语句单独执行（`CONCURRENTLY` 不能放在事务里），并在网关使用的 schema 下执行（通常是 `public`）。compose 部署可用 `docker compose -f docker-compose.prod.yml exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'` 进入。
@@ -274,6 +276,7 @@ curl -sS https://api.example.com/admin/commercial/manage/settings -H "Authorizat
 | `max_inflight_per_user` | `0`（即 8） | 每个用户同时在途的计费请求数，超出返回 429 `too_many_inflight`；不能关闭 |
 | `allow_unpriced_models` | `false` | 为 `true` 时放行有路由没定价的模型，按 `fallback_per_1k_micro_usd` 收费并告警 `unpriced_usage`；按次端点不受影响 |
 | `min_reserve_micro_usd` | `10000`（$0.01） | 每个请求至少预扣的金额；实际预扣取它与按价格估算的最高费用中的较大者 |
+| `max_charge_per_call_micro` | `null`（$50） | 单次调用费用上限（微美元，`0` 表示不限）；准入超出返回 400 `max_charge_per_call_exceeded`，结算超出触发 `charge_exceeded_cap` 告警 |
 | `quota_timezone` | `""`（Asia/Shanghai） | 每日额度、每日消费上限和报表按哪个时区划分日期，必须是 IANA 时区名，不能是 `Local` |
 | `default_daily_spend_cap_micro` | `0`（不限） | 每个用户每天最多被扣多少；Owner 可以用 `/admin/commercial/manage/wallets/<用户 ID>/daily-spend-cap` 单独设置 |
 | `default_rpm_per_user` | `0`（不限） | 每个用户每分钟的计费请求数，超出返回 429 `rate_limit_exceeded` |
@@ -298,12 +301,12 @@ curl -sS https://api.example.com/admin/commercial/manage/settings -H "Authorizat
     -d '{"model":"dall-e-3","price_micro":40000,"enabled":true}'
   ```
 
-  `$OWNER_TOKEN` 是 Owner 登录 `POST /admin/auth/signin`（请求体 `{"email":"...","password":"..."}`，开启了 MFA 时再加 `totp_code`）返回的 `token`。
+  `$OWNER_TOKEN` 是 Owner 登录 `POST /admin/auth/signin`（请求体 `{"email":"...","password":"..."}`，开启了 MFA 时再加 `totp_code`，配置了 Turnstile 时再加 `turnstile_token`）返回的 `token`。
 - 套餐：首次启动时写入的示例套餐默认未启用，定价后再启用。
 
 ### 12. 支付回调与渠道开通
 
-- 回调地址是 `https://<域名>/commercial/payments/webhook/<渠道>`，渠道为 `easypay`、`alipay`、`wechat`、`stripe`。下单时网关用运行时设置 `public_web_base_url`（为空时用当前请求的域名）拼出回调地址和付款后的返回页 `/billing?order=<订单号>`，所以它必须是公网可访问的 HTTPS 地址，并且 `server.trusted_proxies` 要正确。开始收款前一定要配置它：为空时下单的人改个 Host 头，就能让自己订单的返回页指向别的网站。公开品牌信息（`/commercial/public/brand`）的 API 地址只取 `public_api_base_url` 或 `public_web_base_url`，都没配置时为空，页面改用浏览器当前的地址。
+- 回调地址是 `https://<域名>/commercial/payments/webhook/<渠道>`，渠道为 `easypay`、`alipay`、`wechat`、`stripe`。下单时网关按 `public_web_base_url` → `server.public_url` → 当前请求的 `Host` 顺序拼出回调地址和付款后的返回页 `/billing?order=<订单号>`，所以它必须是公网可访问的 HTTPS 地址，并且 `server.trusted_proxies` 要正确。开始收款前一定要配置它：两者都为空时下单的人改个 Host 头，就能让自己订单的返回页指向别的网站。公开品牌信息（`/commercial/public/brand`）的 API 地址只取 `public_api_base_url` 或 `public_web_base_url`，都没配置时为空，页面改用浏览器当前的地址。
 - 回调必须能从公网通过 HTTPS 访问到网关：不要被防火墙、WAF、CDN 的人机校验或额外的认证拦住。nginx 对这条路径只做每 IP 10 次/秒的限流（第 4 节）。
 - 订单在下单 30 分钟后过期。下单后 2 小时内，网关会按 1、2、5、10 分钟递增、之后每 30 分钟一次的间隔主动查单（已过期、已取消的订单也查），查到已付就入账并告警 `payment_callback_missed`。Owner 也可以用 `POST /admin/commercial/manage/orders/<订单号>/sync` 立即查单。
 - 保存渠道配置后，用 `POST /admin/commercial/manage/payment-channels/<渠道>/test` 检查凭证。它只能证明查单用到的凭证可用；支付宝公钥、微信 APIv3 密钥和平台公钥、Stripe 的 `whsec_` 只在回调验签时用到，要靠一笔真实的小额付款验证。
@@ -325,7 +328,7 @@ curl -sS https://api.example.com/admin/commercial/manage/settings -H "Authorizat
 易支付：
 
 - 填 `easypay_base_url`、`easypay_pid`、`easypay_key`，按需打开 `easypay_alipay`、`easypay_wechat`。
-- `easypay_base_url` 必须是 https：查单和退款接口的答复没有签名，只能靠 TLS 防篡改，不是 https 时查单直接报错。
+- `easypay_base_url` 必须是 `https://`（本地测试用回环地址除外）：查单和退款接口的答复没有签名，只能靠 TLS 防篡改，保存设置时非 https 地址会被直接拒绝。
 - 易支付协议没有关单接口：已取消的订单在易支付侧超时之前仍可能被付款，迟到的付款照常入账。退款接口因部署而异，不支持时返回 502 `refund_not_supported`：先在易支付后台退款，再用新的退款单号加 `offline: true` 登记。
 
 Stripe：
@@ -351,6 +354,7 @@ Stripe：
 | `model_not_priced` | 模型名 | 有请求用了没有价格的模型，已返回 403 |
 | `unpriced_usage` | 模型 ID | `allow_unpriced_models` 打开时，一次用量按兜底价扣了费 |
 | `wallet_negative` | `balance_below_zero` | 结算后余额变成负数（单个请求的费用超过了预扣），该用户之后的请求会被拒绝 |
+| `charge_exceeded_cap` | 模型名 | 单次调用结算金额超过 `max_charge_per_call_micro` 上限（默认 $50），已记账并告警排查 |
 | `settings_decrypt_failed` | `runtime_settings` | 运行时设置里的密钥解不开，主密钥不对或丢失（第 8 节） |
 | `channel_credentials` | `undecryptable`、`sync_failed` | `undecryptable`：有渠道凭证解不开，payload 是渠道数，渠道 ID 见 ERROR 日志（第 8 节）。`sync_failed`：启动后把存量凭证改成当前加密模式的同步出错，payload 带错误；同步会按 1 分钟起、翻倍、最长 1 小时的间隔重跑，直到成功 |
 | `payment_callback_rejected` | 渠道名 | 支付回调没通过验签或无法解析，已拒绝（每个渠道每分钟最多记 60 条）。任何人都能请求回调地址，偶发可以忽略；持续出现时检查验签用的支付宝公钥、微信 APIv3 密钥和公钥、Stripe `whsec_` |
@@ -482,10 +486,10 @@ Then configure the brand, public URLs and payment channels in the Commercial Adm
   | Path | Rate per IP | Burst |
   | --- | --- | --- |
   | `/commercial/auth/register`, `/auth/invitations/<token>/register` | 3 per minute | 5 |
-  | `/admin/auth/signin`, `/admin/auth/refresh` | 15 per minute | 15 |
-  | `/admin/graphql` | 120 per minute | 120 |
+  | `/admin/auth/signin`, `/admin/auth/refresh`, `/oauth/oidc/exchange` | 15 per minute | 15 |
+  | `/admin/graphql`, `/openapi/v1/graphql`, `/admin/plugins/<plugin>/graphql` | 120 per minute | 120 |
   | `/commercial/public/email-code`, `/commercial/auth/reset-password` | 6 per minute across both | 5 |
-  | `/admin/commercial/orders`, `/admin/commercial/redeem`, `/admin/commercial/orders/<order no>/cancel` (POST only) | 20 per minute | 10 |
+  | `/admin/commercial/orders`, `/admin/commercial/redeem`, `/admin/commercial/orders/<order no>/cancel`, `POST /admin/commercial/plans/<id>/subscribe` (POST only) | 20 per minute | 10 |
   | `/commercial/payments/webhook/<provider>` | 10 per second | 50 |
 
 - `/health` reports the version, build and uptime. nginx serves it only to the host and private addresses (`127.0.0.1`, `::1`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`) and answers 403 to the internet. The compose healthcheck calls `http://127.0.0.1:8090/health` inside the gateway container and does not pass through nginx. For an external monitor that needs `/health`, add its address to the `allow` lines in `nginx.conf`.
@@ -552,12 +556,13 @@ The master key is `commercial.secret_key`. Provide it only through the `AXONHUB_
 - Generate it with `openssl rand -hex 32` (64 hex characters); the base64 of 32 bytes works too. Any other string is hashed once with unsalted SHA-256, and one shorter than 32 characters logs a warning at startup; do not use a passphrase.
 - Keep it offline (for example in a password manager or on offline media) and away from the database dumps: a dump together with the key is as good as plaintext. Every replica must use the same value.
 - What it encrypts:
-  - The secret fields of the runtime settings: `payment.easypay_key`, `payment.alipay_private_key`, `payment.alipay_public_key`, `payment.wechat_apiv3_key`, `payment.wechat_private_key`, `payment.wechat_platform_pub`, `payment.wechat_public_key`, `payment.stripe_secret_key`, `payment.stripe_webhook_secret`, `alert_webhook_url`, `alert_webhook_secret`, `smtp_password` and `turnstile_secret_key`. They are encrypted when the settings are saved and stored with an `enc:v1:` prefix. Plaintext saved before the master key was configured is encrypted only after the settings are saved again in the console (secret fields show as `***`; save them unchanged).
+  - The secret fields of the runtime settings: `payment.easypay_key`, `payment.alipay_private_key`, `payment.alipay_public_key`, `payment.wechat_apiv3_key`, `payment.wechat_private_key`, `payment.wechat_platform_pub`, `payment.wechat_public_key`, `payment.stripe_secret_key`, `payment.stripe_webhook_secret`, `alert_webhook_url`, `alert_webhook_secret`, `smtp_password` and `turnstile_secret_key`. They are encrypted when the settings are saved and stored with an `enc:v1:` prefix. In addition, once `commercial.secret_key` is set, the gateway automatically encrypts legacy plaintext secret fields on startup via `backfillSettingsSecretsHook` without waiting for a manual re-save.
+  - User TOTP two-factor secrets: `commercial_user_mfa.secret_enc` (also stored with the `enc:v1:` prefix; recovery codes store one-way hashes only).
   - Channel credentials (API keys, OAuth tokens, service-account JSON and so on), controlled by `commercial.encrypt_channel_credentials` as described below. Proxy passwords, override headers and other channel settings are not encrypted.
 - With a wrong or lost master key:
   - The runtime settings cannot be read: the settings endpoints return 500, every metered request gets 503, and a `settings_decrypt_failed` alert goes out.
   - Encrypted channel credentials cannot be decrypted: every read of such a channel logs the ERROR `channel credentials do not decrypt with commercial.secret_key` (with its `channel_id`), and the sync job about a minute after startup raises a `channel_credentials` alert whose payload is the number of such channels.
-  - To recover, first try to find the original key (an older `.env` backup, another replica's environment). If it is gone, set a new key, clear every `enc:v1:` value in the settings, wait 10 seconds (the settings cache) or restart the gateway, and enter those secrets again in the console; re-enter the credentials of the affected channels on the Channels page.
+  - To recover, first try to find the original key (an older `.env` backup, another replica's environment). If it is gone, set a new key, clear every `enc:v1:` value in the settings, wait 10 seconds (the settings cache) or restart the gateway, and enter those secrets again in the console; re-enter the credentials of the affected channels on the Channels page. For users with TOTP enabled, `commercial_user_mfa.secret_enc` can no longer be decrypted; reset their MFA via `DELETE /admin/commercial/manage/mfa/:userId` or delete their row from `commercial_user_mfa` so they can re-enroll.
 
     ```sql
     -- PostgreSQL
@@ -571,21 +576,21 @@ The master key is `commercial.secret_key`. Provide it only through the `AXONHUB_
 - To change the master key:
   1. Set `encrypt_channel_credentials: false` and restart; about a minute later the channel credentials are decrypted back. Check the log for decryption errors.
   2. Gather the original values of the secret settings (from the payment provider dashboards, the SMTP provider, Cloudflare and so on), since they are not re-encrypted automatically.
-  3. Set the new key, clear the `enc:v1:` values with the SQL above, set `encrypt_channel_credentials: true` again and restart.
+  3. Set the new key, clear the `enc:v1:` values with the SQL above (and reset TOTP-enrolled users via `DELETE /admin/commercial/manage/mfa/:userId` or by deleting their rows from `commercial_user_mfa` so they can re-enroll), set `encrypt_channel_credentials: true` again and restart.
   4. Enter the secret settings again in the console and save.
 - Channel credential encryption (`commercial.encrypt_channel_credentials`, default `true`):
   - It needs the master key. About a minute after startup a background job encrypts existing channels in batches, keeping their `updated_at`; every later write is encrypted directly. Reads decrypt them, so the console, GraphQL and gateway forwarding behave as before.
   - Multiple replicas: upgrade every replica with the setting `false` first, then switch all of them to `true` and restart. An old version does not understand the ciphertext and would send it upstream as the API key.
   - Rollback: keep the master key, set it to `false` and restart; about a minute later the encrypted credentials are decrypted back. Only after the log shows no decryption errors, downgrade to a version without encryption or remove the master key. Turning the commercial module off (`commercial.enabled: false`) while keeping the key also decrypts them.
   - The built-in backup export reads plaintext; a database dump such as `pg_dump` contains ciphertext.
-- The secret fields of the runtime settings are stored encrypted from this version on. During a rolling upgrade of several replicas, settings saved by a new replica make the old replicas use the ciphertext as the key, so payment signing and callback verification fail on them. Do not save settings in the console until every replica is upgraded, then save them once to make sure every secret is encrypted.
+- The secret fields of the runtime settings are stored encrypted from this version on. When `commercial.secret_key` is set, a new replica automatically encrypts legacy plaintext secrets on startup via `backfillSettingsSecretsHook`. During a rolling upgrade of several replicas, older replicas that cannot decrypt `enc:v1:` ciphertext will treat it as the raw secret and fail payment signing and callback verification. Either switch over with downtime or avoid setting `commercial.secret_key` until every replica runs a version that understands `enc:v1:`.
 
 ### 9. Cache and Redis
 
 - `cache.mode` is `memory` (the program default, one process only), `redis` or `two-level` (local memory plus Redis, as compose sets it). Commercial billing keeps its in-flight reservations, the per-user concurrency limit, RPM and the sign-up and email-code counters in Redis; in `memory` mode they only hold within one process. Multi-replica deployments must use `redis` or `two-level`, with every replica on the same Redis.
 - Billing depends on Redis and fails closed:
-  - The gateway exits at startup if it cannot reach Redis.
-  - When Redis fails or is full at runtime, metered requests get 503 (`error.type` `billing_unavailable`) and raise the `billing_unavailable` alert; a failing RPM limiter also answers 503 (alert `rate_limiter_unavailable`, key `rpm`); sign-up answers 503 (key `register`); email-code requests answer 500.
+  - Whether the gateway exits at startup when Redis is unreachable depends on `cache.mode` (`redis` or `two-level` requires connectivity during cache initialization) or `commercial.require_redis: true` (default `false`; when `commercial.enabled: true` and `require_redis: true`, either an unconfigured or an unreachable Redis fails startup).
+  - When Redis fails or is full at runtime, metered requests get 503 (`error.type` `billing_unavailable`) and raise the `billing_unavailable` alert; a failing RPM limiter also answers 503 (alert `rate_limiter_unavailable`, key `rpm`); sign-up answers 503 (key `register`); email-code requests answer 503 `rate_limiter_unavailable`.
   - The log line `commercial Redis backend unavailable, falling back to in-memory backend` means this process keeps its reservations and limits in memory: a single replica still works, but replicas no longer see each other's reservations. Fix Redis and restart the gateway.
 - The eviction policy must be `noeviction` (the Redis default; the compose redis service only sets `maxmemory 384mb` and keeps it). Policies such as `allkeys-lru` silently drop reservations and rate-limit counters when memory fills up, which lifts the limits.
 - Monitoring:
@@ -609,6 +614,7 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_commercial_settlements_request ON co
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_commercial_settlements_user_created ON commercial_usage_settlements (user_id, created_at);
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_commercial_ledger_type_created ON commercial_ledger_entries (entry_type, created_at);
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_commercial_rebates_invitee ON commercial_rebates (invitee_user_id);
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_commercial_moderation_hits_created ON commercial_moderation_hits (created_at);
 ```
 
 - Run each statement on its own (`CONCURRENTLY` cannot run inside a transaction) and in the schema the gateway uses (usually `public`). With compose: `docker compose -f docker-compose.prod.yml exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'`.
@@ -666,6 +672,7 @@ Each replica picks up a change within 10 seconds.
 | `max_inflight_per_user` | `0` (meaning 8) | Concurrent metered requests per user; beyond it the answer is 429 `too_many_inflight`. Cannot be turned off |
 | `allow_unpriced_models` | `false` | `true` admits models that some route has no price for, charged at `fallback_per_1k_micro_usd` with an `unpriced_usage` alert; per-call endpoints are not affected |
 | `min_reserve_micro_usd` | `10000` ($0.01) | Least amount reserved per request; the reservation is the larger of this and the highest cost estimated from prices |
+| `max_charge_per_call_micro` | `null` ($50) | Per-call charge cap in micro-USD (`0` disables); admission past the cap returns 400 `max_charge_per_call_exceeded`, and settlement past the cap emits the `charge_exceeded_cap` alert |
 | `quota_timezone` | `""` (Asia/Shanghai) | Time zone that daily quotas, daily spend caps and reports count days in; an IANA name, not `Local` |
 | `default_daily_spend_cap_micro` | `0` (no cap) | Most a user is charged per day; the Owner can set a per-user cap at `/admin/commercial/manage/wallets/<user id>/daily-spend-cap` |
 | `default_rpm_per_user` | `0` (no limit) | Metered requests per user per minute; beyond it the answer is 429 `rate_limit_exceeded` |
@@ -690,12 +697,12 @@ Wallets are always kept in US dollars. Channel prices are entered in the system 
     -d '{"model":"dall-e-3","price_micro":40000,"enabled":true}'
   ```
 
-  `$OWNER_TOKEN` is the `token` returned by the Owner's sign-in, `POST /admin/auth/signin` with body `{"email":"...","password":"..."}` (plus `totp_code` when MFA is on).
+  `$OWNER_TOKEN` is the `token` returned by the Owner's sign-in, `POST /admin/auth/signin` with body `{"email":"...","password":"..."}` (plus `totp_code` when MFA is on, and `turnstile_token` when Turnstile is configured).
 - Plans: the example plans written at first start are disabled; price them before enabling them.
 
 ### 12. Payment callbacks and provider setup
 
-- The callback URL is `https://<domain>/commercial/payments/webhook/<provider>`, with `easypay`, `alipay`, `wechat` or `stripe` as the provider. When an order is created, the gateway builds the callback URL and the return page `/billing?order=<order no>` from the runtime setting `public_web_base_url` (or, when it is empty, from the host of the current request), so it must be the public HTTPS address, and `server.trusted_proxies` must be right. Set it before taking payments: while it is empty, whoever places an order can change the Host header to send the return page of their own order to another site. The API address in the public brand info (`/commercial/public/brand`) comes only from `public_api_base_url` or `public_web_base_url`, and is empty when neither is set, so pages use the address in the browser.
+- The callback URL is `https://<domain>/commercial/payments/webhook/<provider>`, with `easypay`, `alipay`, `wechat` or `stripe` as the provider. When an order is created, the gateway builds the callback URL and the return page `/billing?order=<order no>` from `public_web_base_url`, falling back to `server.public_url`, and finally to the `Host` of the current request, so it must be the public HTTPS address, and `server.trusted_proxies` must be right. Set it before taking payments: while both are empty, whoever places an order can change the Host header to send the return page of their own order to another site. The API address in the public brand info (`/commercial/public/brand`) comes only from `public_api_base_url` or `public_web_base_url`, and is empty when neither is set, so pages use the address in the browser.
 - Callbacks must reach the gateway from the internet over HTTPS: no firewall, WAF, CDN challenge or extra authentication in the way. nginx only rate-limits this path at 10 requests per second per IP (section 4).
 - Orders expire 30 minutes after they are placed. For 2 hours after placement the gateway queries the provider itself, waiting 1, 2, 5 and 10 minutes between queries and then 30 minutes (expired and cancelled orders included); a paid order is credited and raises `payment_callback_missed`. The Owner can also query at once with `POST /admin/commercial/manage/orders/<order no>/sync`.
 - After saving a provider's settings, check the credentials with `POST /admin/commercial/manage/payment-channels/<provider>/test`. It only proves the credentials used for order queries; the Alipay public key, the WeChat Pay APIv3 key and platform key, and Stripe's `whsec_` secret are only used to verify callbacks, so confirm them with a small real payment.
@@ -717,7 +724,7 @@ WeChat Pay (APIv3):
 EasyPay:
 
 - Fill in `easypay_base_url`, `easypay_pid` and `easypay_key`, and turn on `easypay_alipay` and `easypay_wechat` as needed.
-- `easypay_base_url` must be https: answers of the query and refund API are not signed and only TLS protects them, so queries fail outright over plain http.
+- `easypay_base_url` must be `https://` (loopback hosts excepted for local tests): answers of the query and refund API are not signed and only TLS protects them, so non-HTTPS URLs are rejected when saving settings.
 - The EasyPay protocol cannot close orders: a cancelled order can still be paid until EasyPay times it out, and such late payments are credited. Refund support depends on the deployment; without it the answer is 502 `refund_not_supported`: refund in the EasyPay dashboard first, then record it with a new refund number and `offline: true`.
 
 Stripe:
@@ -743,6 +750,7 @@ Every alert is logged by the gateway at WARN (message `commercial alert`, with `
 | `model_not_priced` | model name | A request used a model without a price and got 403 |
 | `unpriced_usage` | model ID | With `allow_unpriced_models` on, some usage was charged at the fallback rate |
 | `wallet_negative` | `balance_below_zero` | A balance went below zero after settlement (one request cost more than its reservation); the user's next requests are refused |
+| `charge_exceeded_cap` | model name | A single settled charge exceeded `max_charge_per_call_micro` (default $50); recorded and alerted for review |
 | `settings_decrypt_failed` | `runtime_settings` | Secrets in the runtime settings cannot be decrypted: wrong or lost master key (section 8) |
 | `channel_credentials` | `undecryptable`, `sync_failed` | `undecryptable`: some channel credentials cannot be decrypted; the payload has their number and the ERROR log their IDs (section 8). `sync_failed`: the sync after startup that converts stored credentials to the current encryption mode failed, with the error in the payload; it runs again after waits from 1 minute, doubling up to 1 hour, until it succeeds |
 | `payment_callback_rejected` | provider | A payment callback failed signature verification or could not be parsed and was turned away (at most 60 recorded per provider per minute). Anyone can post to the callback URL, so an occasional one can be ignored; if they keep coming, check the verification secrets: Alipay public key, WeChat Pay APIv3 key and public key, Stripe `whsec_` |

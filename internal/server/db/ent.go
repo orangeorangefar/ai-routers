@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"entgo.io/ent/dialect"
@@ -95,13 +96,17 @@ func NewEntClient(cfg Config) *ent.Client {
 	return client
 }
 
+var sqliteSharedCacheWarnOnce sync.Once
+
 // ensureSQLiteDSN appends SQLite PRAGMA DSN parameters for modernc.org/sqlite when absent.
 // Users can override any pragma by setting it explicitly in the DSN.
 func ensureSQLiteDSN(dialectName, dsn string, disableWAL bool) string {
 	switch dialectName {
 	case "sqlite3", "sqlite":
 		if strings.Contains(dsn, "cache=shared") && !strings.Contains(dsn, "mode=memory") {
-			log.Warn(context.Background(), "SQLite file DSN includes cache=shared, which can cause SQLITE_LOCKED deadlocks under concurrent writes (busy_timeout does not retry it); remove cache=shared from db.dsn")
+			sqliteSharedCacheWarnOnce.Do(func() {
+				log.Warn(context.Background(), "SQLite file DSN includes cache=shared, which can cause SQLITE_LOCKED deadlocks under concurrent writes (busy_timeout does not retry it); remove cache=shared from db.dsn")
+			})
 		}
 		if !disableWAL && !strings.Contains(dsn, "journal_mode") {
 			dsn = appendSQLiteDSNParam(dsn, "_pragma=journal_mode(WAL)")

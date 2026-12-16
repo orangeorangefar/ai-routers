@@ -105,11 +105,11 @@ func provideRuntimeBackends(lc fx.Lifecycle, cfg Config, cacheCfg xcache.Config)
 				RateLimiter:  NewRedisRateLimiter(client),
 			}, nil
 		}
-		if cfg.RequireRedis {
+		if cfg.Enabled && cfg.RequireRedis {
 			return runtimeBackends{}, fmt.Errorf("commercial.require_redis is enabled but Redis is unreachable: %w", err)
 		}
 		log.Warn(context.Background(), "commercial Redis backend unavailable, falling back to in-memory backend", log.Cause(err))
-	} else if cfg.RequireRedis {
+	} else if cfg.Enabled && cfg.RequireRedis {
 		return runtimeBackends{}, fmt.Errorf("commercial.require_redis is enabled but no Redis connection is configured")
 	}
 	return runtimeBackends{

@@ -11,10 +11,11 @@
 1. 备份数据库，并离线保存 `.env`。
 2. compose 部署：`.env` 必须有 `GATEWAY_TAG`、`REDIS_PASSWORD`、`AXONHUB_COMMERCIAL_SECRET_KEY`（`openssl rand -hex 32`），且 `config.commercial.yml` 必须存在（`cp config.commercial.example.yml config.commercial.yml`），缺任何一项 compose 都拒绝启动。
 3. PostgreSQL 上商业表很大时，先用 `CREATE INDEX CONCURRENTLY` 预建新索引（DEPLOYMENT.md 第 10 节）。
-4. 多副本滚动升级：先设 `commercial.encrypt_channel_credentials: false`，所有副本升级完之前不要在后台保存设置（DEPLOYMENT.md 第 8 节）。
-5. 上线前为所有对外模型定价，并为开放的按次端点配置按次价格，否则请求返回 403 `model_not_priced`（DEPLOYMENT.md 第 11 节）。
-6. 系统货币必须是 USD 或 CNY，否则计费请求全部返回 503。
-7. 两步验证、注册邮箱验证码和 Turnstile 已接入控制台：登录页和 OIDC 回调页会要求两步验证的验证码或恢复码，「账户与安全」页可以开通两步验证，注册页会先获取邮箱验证码再提交，登录、注册和「忘记密码」页均显示 Turnstile（[COMMERCIAL_GUIDE.md](COMMERCIAL_GUIDE.md) 第五、八节）。
+4. 多副本滚动升级：先设 `commercial.encrypt_channel_credentials: false`；注意配置了 `commercial.secret_key` 后，新版本副本启动会自动通过 `backfillSettingsSecretsHook` 将存量明文运行时密钥加密写回库，若旧版本副本尚不支持 `enc:v1:` 密文，请先完成全量升级再注入 `commercial.secret_key` 或改为停机切换（DEPLOYMENT.md 第 8 节）。
+5. 若已有部署仍在使用未修改的 v1 占位隐私政策，请在商业运营后台 `/commercial` 更新（或替换为律师审阅文本），以反映已补充采集的 IP/UA、条款同意记录与两步验证/OIDC 绑定信息。
+6. 上线前为所有对外模型定价，并为开放的按次端点配置按次价格，否则请求返回 403 `model_not_priced`（DEPLOYMENT.md 第 11 节）。
+7. 系统货币必须是 USD 或 CNY，否则计费请求全部返回 503。
+8. 两步验证、注册邮箱验证码和 Turnstile 已接入控制台：登录页和 OIDC 回调页会要求两步验证的验证码或恢复码，「账户与安全」页可以开通两步验证，注册页会先获取邮箱验证码再提交，登录、注册和「忘记密码」页均显示 Turnstile（[COMMERCIAL_GUIDE.md](COMMERCIAL_GUIDE.md) 第五、八节）。
 
 ### 2. 默认值变化
 
@@ -76,7 +77,7 @@ GraphQL：
 - `addUserToProject` 只允许系统 Owner 或持有系统级 `write_users` 的用户调用。
 - 商业模块开启且调用方既没有 `read_channels` 也没有 `read_dashboard` 时，成本字段返回 null 或 0，用成本、渠道或数据存储做过滤条件的查询被拒绝；项目成员看到的渠道摘要不含备注、错误信息、大部分设置、上游地址、自定义端点和自动禁用策略。执行记录里发往上游的请求头、请求体、URL、模型名、上游原始响应和请求的响应头返回 null（`requestBody` 返回 `{}`），也不能按上游 URL 或模型名过滤执行记录。上游账户额度（`providerQuotaStatus`）需要 `read_channels`。
 - `checkForUpdate` 改为读取 `orangeorangefar/ai-routers` 的 Release，并且需要 `read_settings`；`checkProviderQuotas` 需要 `write_channels`；`previewPromptProtectionRule` 需要 `read_channels`。
-- 请求执行记录（`RequestExecution`，包括 `node(id)` 和关联查询）按所属请求的读取规则过滤，渠道探测（`ChannelProbe`）需要 `read_channels`。
+- 请求执行记录（`RequestExecution`，包括 `node(id)` 和关联查询）按所属请求的读取规则过滤；对非系统查看者，`RequestExecution.errorMessage` 会脱敏上游 URL、查询参数与拨号/DNS 地址，且拒绝 `errorMessage*` 过滤条件。渠道探测（`ChannelProbe`）需要 `read_channels`。
 - 商业模块开启且调用方既没有 `read_channels` 也没有 `read_dashboard` 时，给 API Key 或 Key 配置模板设置成本配额返回 403。
 - `updateMyPassword`：同一账号 15 分钟内旧密码校验失败 5 次后返回错误码 `TOO_MANY_ATTEMPTS`。
 
@@ -106,10 +107,11 @@ These notes list the default changes, breaking changes and deployment changes of
 1. Back up the database, and keep `.env` offline.
 2. Compose deployments: `.env` must set `GATEWAY_TAG`, `REDIS_PASSWORD` and `AXONHUB_COMMERCIAL_SECRET_KEY` (`openssl rand -hex 32`), and `config.commercial.yml` must exist (`cp config.commercial.example.yml config.commercial.yml`); compose refuses to start without any of them.
 3. On PostgreSQL with large commercial tables, create the new indexes with `CREATE INDEX CONCURRENTLY` first (section 10 of DEPLOYMENT.md).
-4. Rolling upgrades of several replicas: set `commercial.encrypt_channel_credentials: false` first, and do not save settings in the console until every replica is upgraded (section 8 of DEPLOYMENT.md).
-5. Before going live, price every public model and give the per-call endpoints you offer per-call prices, or requests get 403 `model_not_priced` (section 11 of DEPLOYMENT.md).
-6. The system currency must be USD or CNY, or every metered request gets 503.
-7. Two-factor authentication, sign-up email codes and Turnstile are in the console: the sign-in and OIDC callback pages ask for the two-factor code or a recovery code, the Account & security page turns two-factor on, the sign-up page requests the email code before signing up, and the sign-in, sign-up and "forgot password" pages all show Turnstile (sections 5 and 8 of [COMMERCIAL_GUIDE.md](COMMERCIAL_GUIDE.md)).
+4. Rolling upgrades of several replicas: set `commercial.encrypt_channel_credentials: false` first; note that once `commercial.secret_key` is set, a new replica automatically encrypts legacy plaintext runtime secrets on startup via `backfillSettingsSecretsHook`, so if older replicas cannot read `enc:v1:` ciphertext, upgrade all replicas before setting `commercial.secret_key` or switch over with downtime (section 8 of DEPLOYMENT.md).
+5. Existing deployments still serving the unedited v1 seed privacy policy should update it in `/commercial` (or replace it with counsel-reviewed text) so it reflects IP/User-Agent, legal acceptance, and MFA/OIDC binding disclosures.
+6. Before going live, price every public model and give the per-call endpoints you offer per-call prices, or requests get 403 `model_not_priced` (section 11 of DEPLOYMENT.md).
+7. The system currency must be USD or CNY, or every metered request gets 503.
+8. Two-factor authentication, sign-up email codes and Turnstile are in the console: the sign-in and OIDC callback pages ask for the two-factor code or a recovery code, the Account & security page turns two-factor on, the sign-up page requests the email code before signing up, and the sign-in, sign-up and "forgot password" pages all show Turnstile (sections 5 and 8 of [COMMERCIAL_GUIDE.md](COMMERCIAL_GUIDE.md)).
 
 ### 2. Default changes
 
@@ -171,7 +173,7 @@ GraphQL:
 - `addUserToProject` is limited to the System Owner and holders of system-level `write_users`.
 - With the commercial module on and a caller holding neither `read_channels` nor `read_dashboard`, cost fields return null or 0, filters on cost, channels or data storages are refused, and channel summaries for project members omit remarks, error messages, most settings, upstream addresses, custom endpoints and auto-disable policies. The headers, body, URL and model name an execution sent upstream, the raw upstream response and a request's response headers read as null (`requestBody` as `{}`), and executions cannot be filtered by upstream URL or model name. Upstream account quotas (`providerQuotaStatus`) need `read_channels`.
 - `checkForUpdate` reads the releases of `orangeorangefar/ai-routers` and needs `read_settings`; `checkProviderQuotas` needs `write_channels`; `previewPromptProtectionRule` needs `read_channels`.
-- Request executions (`RequestExecution`, through `node(id)` and edges too) follow the read rules of their request, and channel probes (`ChannelProbe`) need `read_channels`.
+- Request executions (`RequestExecution`, through `node(id)` and edges too) follow the read rules of their request; for non-system viewers, `RequestExecution.errorMessage` redacts upstream URLs, query parameters and dial/DNS targets, and `errorMessage*` filters are rejected. Channel probes (`ChannelProbe`) need `read_channels`.
 - With the commercial module on, a caller holding neither `read_channels` nor `read_dashboard` gets 403 when setting a cost quota on an API key or a key profile template.
 - `updateMyPassword`: after 5 failed old-password checks for one account within 15 minutes it answers with error code `TOO_MANY_ATTEMPTS`.
 

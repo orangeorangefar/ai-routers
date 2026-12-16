@@ -143,9 +143,13 @@ if [ "$FIX_MODE" = true ] && [ "$UNUSED_KEYS_COUNT" -gt 0 ]; then
           if [ -f "$json_file" ]; then
             # 使用 temp 文件避免原地修改的问题
             TEMP_JSON=$(mktemp)
-            # 先按扁平顶层键删除，否则按点分路径精确删除（避免误删整棵嵌套商业翻译树）
-            jq --arg k "$key" 'if has($k) then del(.[$k]) else delpaths([$k | split(".")]) end' "$json_file" > "$TEMP_JSON"
-            mv "$TEMP_JSON" "$json_file"
+            # 先按扁平顶层键删除，否则仅在顶层节点为对象时按点分路径精确删除（避免误删或非对象报错）
+            if jq --arg k "$key" '($k | split(".")) as $p | if has($k) then del(.[$k]) elif (.[$p[0]]? | type) == "object" then delpaths([$p]) else . end' "$json_file" > "$TEMP_JSON"; then
+              mv "$TEMP_JSON" "$json_file"
+            else
+              rm -f "$TEMP_JSON"
+              exit 1
+            fi
           fi
         done
       fi

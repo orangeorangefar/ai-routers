@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"go.uber.org/fx"
 
 	"github.com/looplj/axonhub/internal/commercial/payment"
@@ -27,8 +28,10 @@ import (
 )
 
 const (
-	orderJobsInterval = 30 * time.Second
-	orderPollBatch    = 50
+	orderJobsInterval       = 30 * time.Second
+	orderPollBatch          = 50
+	moderationPruneJob      = "moderation_prune"
+	moderationPruneInterval = time.Hour
 )
 
 // ErrGatewayQuery marks an order query that got no usable answer from the gateway.
@@ -70,15 +73,34 @@ func (s *Service) runOrderJobs(ctx context.Context) {
 	}
 	s.pollOrders(ctx)
 	s.pollRefunds(ctx)
-	if rs, err := s.GetSettings(ctx); err == nil {
-		if days := rs.moderationHitRetentionDays(); days > 0 {
-			cutoff := time.Now().UTC().AddDate(0, 0, -days)
-			if n, err := s.store.PruneModerationHits(ctx, cutoff); err != nil {
-				log.Error(ctx, "commercial moderation hit cleanup failed", log.Cause(err))
-			} else if n > 0 {
-				log.Info(ctx, "commercial moderation hits pruned", log.Int64("count", n), log.Int("retention_days", days))
-			}
-		}
+	s.maybePruneModerationHits(ctx)
+}
+
+func (s *Service) maybePruneModerationHits(ctx context.Context) {
+	rs, err := s.GetSettings(ctx)
+	if err != nil {
+		log.Warn(ctx, "commercial moderation hit cleanup skipped: settings unavailable", log.Cause(err))
+		return
+	}
+	days := rs.moderationHitRetentionDays()
+	if days <= 0 {
+		return
+	}
+	now := time.Now().UTC()
+	// Fresh holder UUID ensures the same process also waits for the full hourly lease interval.
+	_, ok, err := s.store.acquireJobLease(ctx, moderationPruneJob, uuid.NewString(), now, now.Add(moderationPruneInterval))
+	if err != nil {
+		log.Warn(ctx, "commercial moderation hit cleanup lease failed", log.Cause(err))
+		return
+	}
+	if !ok {
+		return
+	}
+	cutoff := now.AddDate(0, 0, -days)
+	if n, err := s.store.PruneModerationHits(ctx, cutoff); err != nil {
+		log.Error(ctx, "commercial moderation hit cleanup failed", log.Cause(err))
+	} else if n > 0 {
+		log.Info(ctx, "commercial moderation hits pruned", log.Int64("count", n), log.Int("retention_days", days))
 	}
 }
 

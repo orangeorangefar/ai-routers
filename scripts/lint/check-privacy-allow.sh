@@ -8,6 +8,15 @@ set -euo pipefail
 
 echo "Checking privacy bypass governance rules..."
 
+if ! command -v rg >/dev/null 2>&1; then
+  if [[ "${CI:-}" == "true" ]]; then
+    echo "ERROR: rg (ripgrep) is required in CI" >&2
+    exit 1
+  fi
+  echo "SKIP: rg (ripgrep) is not installed; skipping privacy bypass scan locally" >&2
+  exit 0
+fi
+
 # 允许部分文件中的 authz bypass API 调用。
 BYPASS_ALLOWLIST=(
   "internal/server/orchestrator/orchestrator.go"

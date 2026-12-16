@@ -366,7 +366,7 @@ var legalSeedDocs = []LegalDoc{
 
 ## 2. 计量计费、钱包余额与订阅套餐
 
-API 调用按实时公开单价与实际 Token 消耗精准结算。在适用模型范围内优先扣减生效套餐额度，超出部分自动从预充值钱包余额扣减。
+API 调用按实时公开单价与实际 Token 消耗结算（按次计费端点按配置的按次价格结算；未能即时取得实际用量的请求可能先按估算暂记并在对账后多退少补）。在适用模型范围内优先扣减生效套餐额度，超出部分自动从预充值钱包余额扣减。预充值余额与有效周期遵循平台退款政策。
 
 ## 3. 合理使用与风控规范
 
@@ -386,7 +386,7 @@ Applies to all API, Console, and Billing services operated under {{brand}}.
 
 ## 2. Billing, Credits & Subscriptions
 
-API requests are metered by actual token usage at published retail pricing. Subscription plan quotas are applied first within eligible model scopes, with overflow billed to your prepaid wallet balance. Prepaid credits and active periods follow the platform refund policy.
+API requests are metered by actual token usage at published retail pricing (per-call endpoints are billed at configured per-call prices; requests without an immediate usage report may be held as an estimated charge and reconciled once settled). Subscription plan quotas are applied first within eligible model scopes, with overflow billed to your prepaid wallet balance. Prepaid credits and active periods follow the platform refund policy.
 
 ## 3. Acceptable Use & Fair Limits
 
@@ -414,7 +414,7 @@ While {{brand}} employs adaptive latency routing and automatic failover across u
 
 ## 4. 数据安全与删除申请
 
-系统对用户密码采用强哈希存储，并在配置主密钥时对支付密钥等敏感设置进行加密与脱敏保护。您可以在控制台「账号设置」中自助导出数据或注销账号；如需协助或注销前退款，请联系 {{email}}。
+系统对用户密码采用强哈希存储，并在配置主密钥时对支付密钥等敏感设置进行加密与脱敏保护。您可以在控制台「账户与安全」中自助导出数据或注销账号；如需协助或注销前退款，请联系 {{email}}。
 `},
 	{Slug: LegalPrivacy, Locale: "en", Title: "Privacy Policy", BodyMarkdown: `> **Notice: this is placeholder text. Have a lawyer review and replace it (请由律师审阅后替换).**
 
@@ -434,7 +434,7 @@ Checkout transactions are processed through configured third-party gateways (Ali
 
 ## 4. Security & Data Inquiries
 
-All passwords are stored as strong hashes, and gateway secrets are masked and encrypted at rest when a secret key is configured. You can export your data or delete your account from the Account settings page; for assistance or pre-deletion refunds, contact {{email}}.
+All passwords are stored as strong hashes, and gateway secrets are masked and encrypted at rest when a secret key is configured. You can export your data or delete your account from the Account & security page; for assistance or pre-deletion refunds, contact {{email}}.
 `},
 	{Slug: LegalRefund, Locale: "zh", Title: "退款政策", BodyMarkdown: `> **提示：本文为占位文本，请由律师审阅后替换。**
 
