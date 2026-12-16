@@ -35,7 +35,7 @@ import (
 const (
 	alertDedupWindow     = 10 * time.Minute
 	alertMaxRetries      = 2
-	alertSignatureHeader = "X-AIRouters-Signature" // hex(HMAC-SHA256(body, alert_webhook_secret))
+	alertSignatureHeader = "X-Airouters-Signature" // hex(HMAC-SHA256(body, alert_webhook_secret))
 )
 
 // Alerter delivers operational alerts; safe for concurrent use.

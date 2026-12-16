@@ -146,11 +146,10 @@ func requestedModelFromURL(c *gin.Context) string {
 		return m
 	}
 	p := c.Request.URL.Path
-	idx := strings.Index(p, "/models/")
-	if idx < 0 {
+	_, rest, ok := strings.Cut(p, "/models/")
+	if !ok {
 		return ""
 	}
-	rest := p[idx+len("/models/"):]
 	if colon := strings.IndexByte(rest, ':'); colon > 0 {
 		return strings.TrimSpace(rest[:colon])
 	}

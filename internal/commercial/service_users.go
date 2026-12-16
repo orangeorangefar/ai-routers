@@ -25,6 +25,7 @@ import (
 
 type cachedOwner struct {
 	keyPayer
+
 	expiresAt time.Time
 }
 

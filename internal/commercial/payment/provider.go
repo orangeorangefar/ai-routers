@@ -150,7 +150,7 @@ func ParseDecimalToCents(raw string) (int64, error) {
 		return 0, fmt.Errorf("missing integer part in amount: %q", raw)
 	}
 	var major int64
-	for i := 0; i < len(intPart); i++ {
+	for i := range len(intPart) {
 		c := intPart[i]
 		if c < '0' || c > '9' {
 			return 0, fmt.Errorf("non-digit in amount: %q", raw)
@@ -167,7 +167,7 @@ func ParseDecimalToCents(raw string) (int64, error) {
 		if len(frac) == 0 || len(frac) > 2 {
 			return 0, fmt.Errorf("amount must have 1 or 2 decimal places: %q", raw)
 		}
-		for i := 0; i < len(frac); i++ {
+		for i := range len(frac) {
 			c := frac[i]
 			if c < '0' || c > '9' {
 				return 0, fmt.Errorf("non-digit in fractional amount: %q", raw)
@@ -308,10 +308,7 @@ func normalizePEM(raw, defaultType string) []byte {
 	var b strings.Builder
 	b.WriteString("-----BEGIN " + defaultType + "-----\n")
 	for i := 0; i < len(clean); i += 64 {
-		end := i + 64
-		if end > len(clean) {
-			end = len(clean)
-		}
+		end := min(i+64, len(clean))
 		b.WriteString(clean[i:end])
 		b.WriteByte('\n')
 	}

@@ -169,19 +169,24 @@ func (s *Service) ExportAccountData(ctx context.Context, userID int) (*AccountEx
 		if err != nil {
 			return err
 		}
-		out.Account = ExportedAccount{ID: u.ID, Email: u.Email, FirstName: u.FirstName, LastName: u.LastName,
-			PreferLanguage: u.PreferLanguage, Avatar: u.Avatar, CreatedAt: u.CreatedAt, OIDCIdentities: []ExportedIdentity{}}
+		out.Account = ExportedAccount{
+			ID: u.ID, Email: u.Email, FirstName: u.FirstName, LastName: u.LastName,
+			PreferLanguage: u.PreferLanguage, Avatar: u.Avatar, CreatedAt: u.CreatedAt, OIDCIdentities: []ExportedIdentity{},
+		}
 		for _, id := range u.Edges.OidcIdentities {
 			out.Account.OIDCIdentities = append(out.Account.OIDCIdentities, ExportedIdentity{
-				Issuer: id.Issuer, IdpName: id.IdpName, Email: id.Email, LastLoginAt: id.LastLoginAt, CreatedAt: id.CreatedAt})
+				Issuer: id.Issuer, IdpName: id.IdpName, Email: id.Email, LastLoginAt: id.LastLoginAt, CreatedAt: id.CreatedAt,
+			})
 		}
 		keys, err := s.entClient.APIKey.Query().Where(apikey.UserIDEQ(userID)).Order(ent.Asc(apikey.FieldID)).All(bctx)
 		if err != nil {
 			return err
 		}
 		for _, k := range keys {
-			out.APIKeys = append(out.APIKeys, ExportedAPIKey{ID: k.ID, Name: k.Name, Type: string(k.Type), Status: string(k.Status),
-				ProjectID: k.ProjectID, Scopes: k.Scopes, CreatedAt: k.CreatedAt, UpdatedAt: k.UpdatedAt})
+			out.APIKeys = append(out.APIKeys, ExportedAPIKey{
+				ID: k.ID, Name: k.Name, Type: string(k.Type), Status: string(k.Status),
+				ProjectID: k.ProjectID, Scopes: k.Scopes, CreatedAt: k.CreatedAt, UpdatedAt: k.UpdatedAt,
+			})
 		}
 		return nil
 	})

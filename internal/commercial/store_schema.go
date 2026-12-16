@@ -43,7 +43,7 @@ func (d dialect) rebind(query string) string {
 	var b strings.Builder
 	b.Grow(len(query) + 16)
 	idx := 1
-	for i := 0; i < len(query); i++ {
+	for i := range len(query) {
 		if query[i] == '?' {
 			fmt.Fprintf(&b, "$%d", idx)
 			idx++

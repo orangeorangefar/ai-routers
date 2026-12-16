@@ -78,19 +78,17 @@ func (m *MemoryReservationStore) ReserveCapped(_ context.Context, userID int, re
 	userMap := m.entries[userID]
 	var activeSum int64
 	active := 0
-	if userMap != nil {
-		for reqID, entry := range userMap {
-			if !entry.expiresAt.After(now) {
-				delete(userMap, reqID)
-				continue
-			}
-			if reqID == requestID {
-				// Idempotent re-reservation for same request ID.
-				continue
-			}
-			activeSum += entry.amountMicro
-			active++
+	for reqID, entry := range userMap {
+		if !entry.expiresAt.After(now) {
+			delete(userMap, reqID)
+			continue
 		}
+		if reqID == requestID {
+			// Idempotent re-reservation for same request ID.
+			continue
+		}
+		activeSum += entry.amountMicro
+		active++
 	}
 
 	if maxInflight > 0 && active >= maxInflight {
@@ -191,9 +189,9 @@ for i = 1, #fields, 2 do
     elseif fid ~= reqId then
       activeSum = activeSum + amt
       activeCount = activeCount + 1
-    end
-  end
-end
+    end -- expiry check
+  end -- separator check
+end -- field loop
 
 if #expired > 0 then
   redis.call('HDEL', key, unpack(expired))
@@ -234,9 +232,9 @@ for i = 1, #fields, 2 do
       table.insert(expired, fid)
     else
       activeSum = activeSum + amt
-    end
-  end
-end
+    end -- expiry check
+  end -- separator check
+end -- field loop
 
 if #expired > 0 then
   redis.call('HDEL', key, unpack(expired))
@@ -277,10 +275,7 @@ func (r *RedisReservationStore) ReserveCapped(ctx context.Context, userID int, r
 	now := time.Now()
 	nowMs := now.UnixMilli()
 	expiresMs := now.Add(ttl).UnixMilli()
-	ttlSec := int64(ttl.Seconds()) + 60
-	if ttlSec < 60 {
-		ttlSec = 60
-	}
+	ttlSec := max(int64(ttl.Seconds())+60, 60)
 
 	res, err := redisReserveLua.Run(ctx, r.client, []string{r.key(userID)},
 		requestID, reserveMicro, availableMicro, nowMs, expiresMs, ttlSec, max(maxInflight, 0),

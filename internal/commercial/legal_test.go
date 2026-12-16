@@ -129,8 +129,10 @@ func TestRegisterRecordsAcceptedLegalVersions(t *testing.T) {
 	require.NoError(t, err)
 
 	// The form showed terms v1, which is no longer current: the sign-up stops before anything is spent.
-	_, err = svc.RegisterUser(ctx, RegisterInput{Email: "b@example.com", Password: "password-123", FirstName: "B",
-		PreferLanguage: "en", LegalVersions: map[string]int{"terms": 1, "privacy": 1}})
+	_, err = svc.RegisterUser(ctx, RegisterInput{
+		Email: "b@example.com", Password: "password-123", FirstName: "B",
+		PreferLanguage: "en", LegalVersions: map[string]int{"terms": 1, "privacy": 1},
+	})
 	require.ErrorIs(t, err, ErrLegalOutdated)
 
 	router := gin.New()
@@ -142,8 +144,10 @@ func TestRegisterRecordsAcceptedLegalVersions(t *testing.T) {
 	require.Equal(t, http.StatusConflict, w.Code)
 	require.Contains(t, w.Body.String(), `"code":"legal_outdated"`)
 
-	res, err = svc.RegisterUser(ctx, RegisterInput{Email: "b@example.com", Password: "password-123", FirstName: "B",
-		PreferLanguage: "zh-CN", LegalVersions: map[string]int{"terms": 1, "privacy": 1}})
+	res, err = svc.RegisterUser(ctx, RegisterInput{
+		Email: "b@example.com", Password: "password-123", FirstName: "B",
+		PreferLanguage: "zh-CN", LegalVersions: map[string]int{"terms": 1, "privacy": 1},
+	})
 	require.NoError(t, err, "the Chinese terms are still at v1")
 	accepted, err = svc.Store().ListLegalAcceptances(ctx, res.User.ID.ID)
 	require.NoError(t, err)

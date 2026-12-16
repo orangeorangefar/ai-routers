@@ -247,46 +247,14 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 			return
 		}
 
-		var (
-			userID  int
-			isOwner bool
-			active  = true // JWT sessions: upstream checks the user's status on every request
-		)
 		projID, _ := contexts.GetProjectID(ctx)
 		apiKey, _ := contexts.GetAPIKey(ctx)
-		if apiKey != nil {
-			if apiKey.Type == apikey.TypeNoauth {
-				c.Next()
-				return
-			}
-			payer, err := svc.resolveKeyPayer(ctx, apiKey, projID)
-			if err != nil {
-				log.Error(ctx, "commercial billing resolve api key owner failed; failing closed", log.Cause(err))
-				abortBillingUnavailable(c)
-				return
-			}
-			if payer.userID <= 0 {
-				log.Warn(ctx, "commercial billing could not resolve api key owner; failing closed")
-				abortInsufficientBalance(c)
-				return
-			}
-			userID, isOwner, active = payer.userID, payer.isOwner, payer.active
-		} else if u, ok := contexts.GetUser(ctx); ok && u != nil {
-			// JWT-authenticated inference route (e.g. POST /admin/playground/chat).
-			userID = u.ID
-			isOwner = u.IsOwner
-		} else {
+		userID, isOwner, skip, ok := svc.resolveAdmissionPayer(c, rs, projID, apiKey)
+		if skip {
 			c.Next()
 			return
 		}
-		if isOwner && !rs.EnforceForOwners {
-			c.Next()
-			return
-		}
-		// Upstream API key auth does not check who created the key: a deactivated account's keys stop here.
-		if !active {
-			abortBilling(c, http.StatusForbidden, "permission_error", "account_disabled",
-				"This account has been disabled. Please contact the administrator.")
+		if !ok {
 			return
 		}
 
@@ -300,34 +268,11 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 		if svc.moderateRequest(c, rs, userID, isOwner, body) {
 			return
 		}
-
-		if limit := rs.DefaultRPMPerUser; limit > 0 {
-			allowed, retryAfter, err := svc.rateLimiter.Allow(ctx, "rpm:user:"+strconv.Itoa(userID), limit, time.Minute)
-			if err != nil {
-				log.Error(ctx, "commercial billing rate limiter failed; failing closed", log.Cause(err))
-				svc.alerter.Notify(ctx, "rate_limiter_unavailable", "rpm", map[string]any{"user_id": userID, "error": err.Error()})
-				abortBillingUnavailable(c)
-				return
-			}
-			if !allowed {
-				c.Header("Retry-After", strconv.Itoa(max(int(retryAfter.Seconds()+0.999), 1)))
-				abortBilling(c, http.StatusTooManyRequests, "rate_limit_error", "rate_limit_exceeded",
-					"Too many requests per minute for this account. Retry later.")
-				return
-			}
-		}
-
-		// Usage cost is in the system currency; refuse to meter what cannot be converted to USD.
-		currency, err := svc.systemCurrency(ctx)
-		if err != nil {
-			log.Error(ctx, "commercial billing read system currency failed; failing closed", log.Cause(err))
-			abortBillingUnavailable(c)
+		if !svc.checkAdmissionRPM(c, rs, userID) {
 			return
 		}
-		if _, err := unitsPerUSD(currency, rs.CNYPerUSD); err != nil {
-			svc.alerter.Notify(ctx, "billing_currency_unsupported", "system_currency", map[string]any{"currency": currency, "error": err.Error()})
-			abortBilling(c, http.StatusServiceUnavailable, "billing_unavailable", "billing_currency_unsupported",
-				"Billing does not support the configured system currency. Please contact the administrator.")
+		currency, ok := svc.resolveAdmissionCurrency(c, rs)
+		if !ok {
 			return
 		}
 
@@ -336,131 +281,16 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 			breq.model = orchestrator.NewModelMapper().MapModel(ctx, apiKey, breq.model)
 		}
 
-		// What the user has in flight before the funds are read; see the second look after the reservation.
-		inflightBefore, err := svc.Reservations().ActiveSum(ctx, userID)
-		if err != nil {
-			inflightBefore = math.MaxInt64 // not knowing means looking again; reserving fails closed if the store is down
-		}
-		now := time.Now()
-		funds, err := svc.admissionFunds(ctx, rs, userID, breq.model, isPerCallEndpoint(c.Request), now)
-		if err != nil {
-			log.Error(ctx, "commercial billing read the funds failed; failing closed", log.Cause(err))
-			abortBillingUnavailable(c)
-			return
-		}
-		// A debt is paid off before anything else runs, plan quota left or not; a plan with the wallet at 0 runs.
-		if funds.balanceMicro < 0 {
-			abortWalletInDebt(c)
-			return
-		}
-
-		// Endpoints without reliable token usage reserve and charge their per-call price; the rest quote by tokens.
-		var (
-			perCall      *perCallCharge
-			reserveMicro int64
-		)
-		if isPerCallEndpoint(c.Request) {
-			var priced bool
-			perCall, priced, err = svc.perCallQuote(ctx, breq)
-			if err == nil && !priced {
-				err = ErrModelNotPriced
-			}
-			reserveMicro = perCall.retailMicro()
-		} else {
-			var quote int64
-			quote, err = svc.quoteReserveMicro(ctx, breq, currency, rs)
-			reserveMicro = max(quote, computeReserveMicro(rs.MinReserveMicroUSD, c.Request))
-		}
-		if errors.Is(err, ErrModelNotPriced) {
-			svc.alerter.Notify(ctx, "model_not_priced", breq.model, map[string]any{"model": breq.model, "user_id": userID})
-			abortBilling(c, http.StatusForbidden, "permission_error", "model_not_priced",
-				"This model has no price configured, so it cannot be billed. Please contact the administrator.")
-			return
-		}
-		if err != nil {
-			log.Error(ctx, "commercial billing price the request failed; failing closed", log.Cause(err))
-			abortBillingUnavailable(c)
-			return
-		}
-		ttl := svc.cfg.InflightTTL
-		if ttl <= 0 {
-			ttl = 5 * time.Minute
-		}
-		keepUntilClose := strings.EqualFold(c.GetHeader("Upgrade"), "websocket") || strings.Contains(c.Request.URL.Path, "/realtime")
-		if keepUntilClose && ttl < 30*time.Minute {
-			ttl = 30 * time.Minute
-		}
-
-		reqID := uuid.NewString()
-		allowed, activeInflight, err := svc.Reservations().ReserveCapped(ctx, userID, reqID, reserveMicro, funds.availableMicro, rs.maxInflightOrDefault(), ttl)
-		if errors.Is(err, ErrTooManyInflight) {
-			c.Header("Retry-After", "1")
-			abortBilling(c, http.StatusTooManyRequests, "rate_limit_error", "too_many_inflight",
-				"Too many concurrent requests for this account. Retry after a running request finishes.")
-			return
-		}
-		if err != nil {
-			// Without the reservation store nothing bounds concurrent spending: fail closed.
-			log.Error(ctx, "commercial inflight reserve failed; failing closed", log.Cause(err))
-			svc.alerter.Notify(ctx, "billing_unavailable", "reservation_store", map[string]any{"user_id": userID, "error": err.Error()})
-			abortBillingUnavailable(c)
-			return
-		}
-		// A request of the user that settled while the funds were read has let go of its reservation, yet its charge
-		// may be missing from them. Only what was in flight before can have settled: unless the room left covers all
-		// of it, look again now that this request holds its reservation.
-		if allowed && funds.availableMicro-activeInflight-reserveMicro < inflightBefore {
-			funds, err = svc.admissionFunds(ctx, rs, userID, breq.model, isPerCallEndpoint(c.Request), now)
-			if err != nil || funds.balanceMicro < 0 || funds.availableMicro-activeInflight < reserveMicro {
-				_ = svc.Reservations().Release(ctx, userID, reqID)
-				allowed = false
-			}
-			switch {
-			case err != nil:
-				log.Error(ctx, "commercial billing read the funds failed; failing closed", log.Cause(err))
-				abortBillingUnavailable(c)
-				return
-			case funds.balanceMicro < 0:
-				abortWalletInDebt(c)
-				return
-			}
-		}
-		if !allowed && funds.capBinds {
-			if funds.capLeftMicro <= 0 {
-				c.Header("Retry-After", strconv.Itoa(max(int(untilNextQuotaDay(rs, now).Seconds()), 1)))
-			}
-			abortBilling(c, http.StatusTooManyRequests, "insufficient_quota", "daily_spend_cap_exceeded",
-				"This request would exceed the account's daily spending limit, which resets at midnight.")
-			return
-		}
-		if !allowed {
-			log.Info(ctx, "commercial request rejected due to insufficient balance",
-				log.Int("user_id", userID),
-				log.Int64("balance_micro", funds.balanceMicro),
-				log.Int64("sub_remain_micro", funds.subRemainMicro),
-				log.Int64("inflight_micro", activeInflight),
-				log.Int64("reserve_micro", reserveMicro),
-			)
-			abortInsufficientBalance(c)
+		state, ok := svc.admitAndReserve(c, rs, breq, currency, projID, userID, isOwner)
+		if !ok {
 			return
 		}
 
 		reqCtx := ctx
 		var wsCancel context.CancelFunc
-		if keepUntilClose {
+		if state.keepUntilClose {
 			reqCtx, wsCancel = context.WithCancel(ctx)
-		}
-		state := &inflightBillingState{
-			userID:         userID,
-			isOwner:        isOwner,
-			projectID:      projID,
-			requestID:      reqID,
-			model:          breq.model,
-			req:            breq,
-			currency:       currency,
-			perCall:        perCall,
-			keepUntilClose: keepUntilClose,
-			cancel:         wsCancel,
+			state.cancel = wsCancel
 		}
 		// The orchestrator reports the request row it persists: charges for this request are keyed by its ID.
 		reqCtx = contexts.WithRequestRecordObserver(reqCtx, func(id int) { state.record.Store(int64(id)) })
@@ -482,6 +312,237 @@ func BillingMiddleware(svc *Service) gin.HandlerFunc {
 			svc.estimateUnsettled(c, state)
 		}
 	}
+}
+
+func (s *Service) resolveAdmissionPayer(c *gin.Context, rs *RuntimeSettings, projID int, apiKey *ent.APIKey) (int, bool, bool, bool) {
+	ctx := c.Request.Context()
+	var (
+		userID  int
+		isOwner bool
+		active  = true // JWT sessions: upstream checks the user's status on every request
+	)
+	if apiKey != nil {
+		if apiKey.Type == apikey.TypeNoauth {
+			return 0, false, true, false
+		}
+		payer, err := s.resolveKeyPayer(ctx, apiKey, projID)
+		if err != nil {
+			log.Error(ctx, "commercial billing resolve api key owner failed; failing closed", log.Cause(err))
+			abortBillingUnavailable(c)
+			return 0, false, false, false
+		}
+		if payer.userID <= 0 {
+			log.Warn(ctx, "commercial billing could not resolve api key owner; failing closed")
+			abortInsufficientBalance(c)
+			return 0, false, false, false
+		}
+		userID, isOwner, active = payer.userID, payer.isOwner, payer.active
+	} else if u, ok := contexts.GetUser(ctx); ok && u != nil {
+		// JWT-authenticated inference route (e.g. POST /admin/playground/chat).
+		userID = u.ID
+		isOwner = u.IsOwner
+	} else {
+		return 0, false, true, false
+	}
+	if isOwner && !rs.EnforceForOwners {
+		return 0, false, true, false
+	}
+	// Upstream API key auth does not check who created the key: a deactivated account's keys stop here.
+	if !active {
+		abortBilling(c, http.StatusForbidden, "permission_error", "account_disabled",
+			"This account has been disabled. Please contact the administrator.")
+		return 0, false, false, false
+	}
+	return userID, isOwner, false, true
+}
+
+func (s *Service) checkAdmissionRPM(c *gin.Context, rs *RuntimeSettings, userID int) bool {
+	limit := rs.DefaultRPMPerUser
+	if limit <= 0 {
+		return true
+	}
+	ctx := c.Request.Context()
+	allowed, retryAfter, err := s.rateLimiter.Allow(ctx, "rpm:user:"+strconv.Itoa(userID), limit, time.Minute)
+	if err != nil {
+		log.Error(ctx, "commercial billing rate limiter failed; failing closed", log.Cause(err))
+		s.alerter.Notify(ctx, "rate_limiter_unavailable", "rpm", map[string]any{"user_id": userID, "error": err.Error()})
+		abortBillingUnavailable(c)
+		return false
+	}
+	if !allowed {
+		c.Header("Retry-After", strconv.Itoa(max(int(retryAfter.Seconds()+0.999), 1)))
+		abortBilling(c, http.StatusTooManyRequests, "rate_limit_error", "rate_limit_exceeded",
+			"Too many requests per minute for this account. Retry later.")
+		return false
+	}
+	return true
+}
+
+func (s *Service) resolveAdmissionCurrency(c *gin.Context, rs *RuntimeSettings) (string, bool) {
+	ctx := c.Request.Context()
+	// Usage cost is in the system currency; refuse to meter what cannot be converted to USD.
+	currency, err := s.systemCurrency(ctx)
+	if err != nil {
+		log.Error(ctx, "commercial billing read system currency failed; failing closed", log.Cause(err))
+		abortBillingUnavailable(c)
+		return "", false
+	}
+	if _, err := unitsPerUSD(currency, rs.CNYPerUSD); err != nil {
+		s.alerter.Notify(ctx, "billing_currency_unsupported", "system_currency", map[string]any{"currency": currency, "error": err.Error()})
+		abortBilling(c, http.StatusServiceUnavailable, "billing_unavailable", "billing_currency_unsupported",
+			"Billing does not support the configured system currency. Please contact the administrator.")
+		return "", false
+	}
+	return currency, true
+}
+
+func (s *Service) quoteAdmissionReserve(c *gin.Context, rs *RuntimeSettings, breq billingRequest, currency string, userID int) (*perCallCharge, int64, bool) {
+	ctx := c.Request.Context()
+	// Endpoints without reliable token usage reserve and charge their per-call price; the rest quote by tokens.
+	var (
+		perCall      *perCallCharge
+		reserveMicro int64
+		err          error
+	)
+	if isPerCallEndpoint(c.Request) {
+		var priced bool
+		perCall, priced, err = s.perCallQuote(ctx, breq)
+		if err == nil && !priced {
+			err = ErrModelNotPriced
+		}
+		reserveMicro = perCall.retailMicro()
+	} else {
+		var quote int64
+		quote, err = s.quoteReserveMicro(ctx, breq, currency, rs)
+		reserveMicro = max(quote, computeReserveMicro(rs.MinReserveMicroUSD, c.Request))
+	}
+	if errors.Is(err, ErrModelNotPriced) {
+		s.alerter.Notify(ctx, "model_not_priced", breq.model, map[string]any{"model": breq.model, "user_id": userID})
+		abortBilling(c, http.StatusForbidden, "permission_error", "model_not_priced",
+			"This model has no price configured, so it cannot be billed. Please contact the administrator.")
+		return nil, 0, false
+	}
+	if err != nil {
+		log.Error(ctx, "commercial billing price the request failed; failing closed", log.Cause(err))
+		abortBillingUnavailable(c)
+		return nil, 0, false
+	}
+	return perCall, reserveMicro, true
+}
+
+func (s *Service) admitAndReserve(c *gin.Context, rs *RuntimeSettings, breq billingRequest, currency string, projID, userID int, isOwner bool) (*inflightBillingState, bool) {
+	ctx := c.Request.Context()
+	// What the user has in flight before the funds are read; see the second look after the reservation.
+	inflightBefore, err := s.Reservations().ActiveSum(ctx, userID)
+	if err != nil {
+		inflightBefore = math.MaxInt64 // not knowing means looking again; reserving fails closed if the store is down
+	}
+	now := time.Now()
+	perCallEndpoint := isPerCallEndpoint(c.Request)
+	funds, err := s.admissionFunds(ctx, rs, userID, breq.model, perCallEndpoint, now)
+	if err != nil {
+		log.Error(ctx, "commercial billing read the funds failed; failing closed", log.Cause(err))
+		abortBillingUnavailable(c)
+		return nil, false
+	}
+	// A debt is paid off before anything else runs, plan quota left or not; a plan with the wallet at 0 runs.
+	if funds.balanceMicro < 0 {
+		abortWalletInDebt(c)
+		return nil, false
+	}
+
+	perCall, reserveMicro, ok := s.quoteAdmissionReserve(c, rs, breq, currency, userID)
+	if !ok {
+		return nil, false
+	}
+	ttl := s.cfg.InflightTTL
+	if ttl <= 0 {
+		ttl = 5 * time.Minute
+	}
+	keepUntilClose := strings.EqualFold(c.GetHeader("Upgrade"), "websocket") || strings.Contains(c.Request.URL.Path, "/realtime")
+	if keepUntilClose && ttl < 30*time.Minute {
+		ttl = 30 * time.Minute
+	}
+
+	reqID := uuid.NewString()
+	allowed, activeInflight, err := s.Reservations().ReserveCapped(ctx, userID, reqID, reserveMicro, funds.availableMicro, rs.maxInflightOrDefault(), ttl)
+	if errors.Is(err, ErrTooManyInflight) {
+		c.Header("Retry-After", "1")
+		abortBilling(c, http.StatusTooManyRequests, "rate_limit_error", "too_many_inflight",
+			"Too many concurrent requests for this account. Retry after a running request finishes.")
+		return nil, false
+	}
+	if err != nil {
+		// Without the reservation store nothing bounds concurrent spending: fail closed.
+		log.Error(ctx, "commercial inflight reserve failed; failing closed", log.Cause(err))
+		s.alerter.Notify(ctx, "billing_unavailable", "reservation_store", map[string]any{"user_id": userID, "error": err.Error()})
+		abortBillingUnavailable(c)
+		return nil, false
+	}
+	// A request of the user that settled while the funds were read has let go of its reservation, yet its charge
+	// may be missing from them. Only what was in flight before can have settled: unless the room left covers all
+	// of it, look again now that this request holds its reservation.
+	if allowed && funds.availableMicro-activeInflight-reserveMicro < inflightBefore {
+		funds, allowed, ok = s.recheckSettledAdmission(c, rs, userID, reqID, breq.model, perCallEndpoint, activeInflight, reserveMicro, now)
+		if !ok {
+			return nil, false
+		}
+	}
+	if !allowed {
+		s.abortAdmissionDenied(c, rs, userID, funds, activeInflight, reserveMicro, now)
+		return nil, false
+	}
+	return &inflightBillingState{
+		userID:         userID,
+		isOwner:        isOwner,
+		projectID:      projID,
+		requestID:      reqID,
+		model:          breq.model,
+		req:            breq,
+		currency:       currency,
+		perCall:        perCall,
+		keepUntilClose: keepUntilClose,
+	}, true
+}
+
+func (s *Service) recheckSettledAdmission(c *gin.Context, rs *RuntimeSettings, userID int, reqID, model string, perCall bool, activeInflight, reserveMicro int64, now time.Time) (admissionFunds, bool, bool) {
+	ctx := c.Request.Context()
+	funds, err := s.admissionFunds(ctx, rs, userID, model, perCall, now)
+	allowed := true
+	if err != nil || funds.balanceMicro < 0 || funds.availableMicro-activeInflight < reserveMicro {
+		_ = s.Reservations().Release(ctx, userID, reqID)
+		allowed = false
+	}
+	switch {
+	case err != nil:
+		log.Error(ctx, "commercial billing read the funds failed; failing closed", log.Cause(err))
+		abortBillingUnavailable(c)
+		return funds, false, false
+	case funds.balanceMicro < 0:
+		abortWalletInDebt(c)
+		return funds, false, false
+	}
+	return funds, allowed, true
+}
+
+func (s *Service) abortAdmissionDenied(c *gin.Context, rs *RuntimeSettings, userID int, funds admissionFunds, activeInflight, reserveMicro int64, now time.Time) {
+	if funds.capBinds {
+		if funds.capLeftMicro <= 0 {
+			c.Header("Retry-After", strconv.Itoa(max(int(untilNextQuotaDay(rs, now).Seconds()), 1)))
+		}
+		abortBilling(c, http.StatusTooManyRequests, "insufficient_quota", "daily_spend_cap_exceeded",
+			"This request would exceed the account's daily spending limit, which resets at midnight.")
+		return
+	}
+	log.Info(
+		c.Request.Context(), "commercial request rejected due to insufficient balance",
+		log.Int("user_id", userID),
+		log.Int64("balance_micro", funds.balanceMicro),
+		log.Int64("sub_remain_micro", funds.subRemainMicro),
+		log.Int64("inflight_micro", activeInflight),
+		log.Int64("reserve_micro", reserveMicro),
+	)
+	abortInsufficientBalance(c)
 }
 
 // releaseReservation frees the request's in-flight reservation, once.

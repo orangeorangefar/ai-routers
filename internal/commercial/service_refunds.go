@@ -271,7 +271,7 @@ func (s *Service) applyRefundNotify(ctx context.Context, providerName string, re
 		detail := map[string]any{"trigger": "callback", "refund_no": rr.RefundNo, "gateway_status": rr.GatewayStatus, "error": "no such refund here"}
 		s.recordPaymentEvent(ctx, PaymentEvent{OrderNo: res.OrderNo, Provider: providerName, EventType: paymentEventCallback, Verified: true, Result: paymentResultRejected}, detail)
 		s.alerter.Notify(ctx, "payment_refund_unmatched", providerName, map[string]any{"order_no": res.OrderNo, "refund_no": rr.RefundNo})
-		return nil
+		return nil //nolint:nilerr // acknowledge unmatched refund callback after alerting so gateway stops retrying
 	}
 	_, err = s.applyRefundAnswer(ctx, r, paymentEventCallback, rr, nil, map[string]any{"trigger": "callback"})
 	if errors.Is(err, ErrGatewayRefund) {

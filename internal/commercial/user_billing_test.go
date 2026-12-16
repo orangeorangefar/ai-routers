@@ -55,8 +55,10 @@ func TestListMyCharges_ShowsWhatEachRequestChargedAndWhatPaid(t *testing.T) {
 
 	settle(t, store, 1, 1, "m", 100_000, 300_000, 0) // the plan pays
 	settle(t, store, 2, 1, "m", 100_000, 400_000, 0) // the plan's last 200_000, then the wallet
-	_, _, err = store.ChargeRequest(ctx, RequestCharge{Key: "req:3", Kind: chargeKindPerCall, RequestID: 3, UserID: 1, ModelID: "img",
-		Units: 1, RetailChargeMicro: 70_000})
+	_, _, err = store.ChargeRequest(ctx, RequestCharge{
+		Key: "req:3", Kind: chargeKindPerCall, RequestID: 3, UserID: 1, ModelID: "img",
+		Units: 1, RetailChargeMicro: 70_000,
+	})
 	require.NoError(t, err)
 	_, err = store.SettleUsage(ctx, UsageSettlement{UsageLogID: 3, RequestID: 3, UserID: 1, ModelID: "img", UpstreamCostMicro: 5_000})
 	require.NoError(t, err) // the per-call request's usage: its charge is the per-call row
@@ -110,8 +112,10 @@ func TestListMyCharges_ByRequestIDsWhateverTheDayAndOnlyTheCallersOwn(t *testing
 	settle(t, store, 1, 1, "m", 100_000, 300_000, 0)
 	settle(t, store, 2, 1, "m", 100_000, 400_000, 0)
 	backdate(t, store, 2, time.Now().AddDate(-2, 0, 0)) // older than any date range the list can ask for
-	_, _, err := store.ChargeRequest(ctx, RequestCharge{Key: "req:3", Kind: chargeKindPerCall, RequestID: 3, UserID: 1, ModelID: "img",
-		Units: 1, RetailChargeMicro: 70_000})
+	_, _, err := store.ChargeRequest(ctx, RequestCharge{
+		Key: "req:3", Kind: chargeKindPerCall, RequestID: 3, UserID: 1, ModelID: "img",
+		Units: 1, RetailChargeMicro: 70_000,
+	})
 	require.NoError(t, err)
 	_, err = store.SettleUsage(ctx, UsageSettlement{UsageLogID: 3, RequestID: 3, UserID: 1, ModelID: "img", UpstreamCostMicro: 5_000})
 	require.NoError(t, err)              // the per-call request's usage: its charge is the per-call row
@@ -155,8 +159,10 @@ func TestWalletDashboard_ShowsTheSubscriptionAsBoughtAndTodaysUse(t *testing.T) 
 	ctx := t.Context()
 	svc, store := newUserBillingService(t)
 	updateSettings(t, svc, func(rs *RuntimeSettings) { rs.QuotaTimezone = "America/New_York" })
-	plan, err := store.CreatePlan(ctx, Plan{Slug: "d", NameEn: "D", PriceMicro: 2_000_000, DurationDays: 30,
-		DailyQuotaMicro: 500_000, MonthlyQuotaMicro: 5_000_000, AllowedModels: []string{"m"}, Enabled: true})
+	plan, err := store.CreatePlan(ctx, Plan{
+		Slug: "d", NameEn: "D", PriceMicro: 2_000_000, DurationDays: 30,
+		DailyQuotaMicro: 500_000, MonthlyQuotaMicro: 5_000_000, AllowedModels: []string{"m"}, Enabled: true,
+	})
 	require.NoError(t, err)
 	fund(t, store, 1, 20_000_000)
 	bought, _, err := svc.SubscribePlanFromWallet(ctx, 1, plan.ID)
@@ -203,8 +209,10 @@ func TestPurchasablePlans_SayWhetherBuyingRenewsOrIsBlocked(t *testing.T) {
 	svc, store := newUserBillingService(t)
 	var plans []*Plan
 	for _, slug := range []string{"a", "b", "off"} {
-		p, err := store.CreatePlan(ctx, Plan{Slug: slug, NameEn: slug, PriceMicro: 1_000_000, DurationDays: 10, DailyQuotaMicro: 1,
-			Enabled: slug != "off"})
+		p, err := store.CreatePlan(ctx, Plan{
+			Slug: slug, NameEn: slug, PriceMicro: 1_000_000, DurationDays: 10, DailyQuotaMicro: 1,
+			Enabled: slug != "off",
+		})
 		require.NoError(t, err)
 		plans = append(plans, p)
 	}

@@ -66,8 +66,10 @@ func (h *Handlers) ListMyCharges(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"items": items, "total": total, "from": r.day(0), "to": r.day(r.days() - 1),
-		"quota_timezone": r.zone.String()})
+	c.JSON(http.StatusOK, gin.H{
+		"items": items, "total": total, "from": r.day(0), "to": r.day(r.days() - 1),
+		"quota_timezone": r.zone.String(),
+	})
 }
 
 // parseRequestIDs reads request_ids: 1 to maxChargeRequestIDs positive request ids, comma separated.

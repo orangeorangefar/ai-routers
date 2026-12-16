@@ -45,7 +45,7 @@ func (s *Store) BatchCreateRedeemCodes(ctx context.Context, count int, prefix st
 
 	now := time.Now().UTC()
 	created := make([]RedeemCode, 0, count)
-	for i := 0; i < count; i++ {
+	for range count {
 		code := generateCode(prefix, 6)
 		rc := RedeemCode{
 			Code:       code,

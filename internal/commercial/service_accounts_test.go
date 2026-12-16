@@ -117,11 +117,9 @@ func TestEmailCode_ConcurrentGuessesStayWithinLimit(t *testing.T) {
 
 	var wg sync.WaitGroup
 	for range 20 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			_ = store.ConsumeEmailCode(ctx, "a@example.com", EmailPurposeRegister, "wrong!", 5)
-		}()
+		})
 	}
 	wg.Wait()
 	var attempts int

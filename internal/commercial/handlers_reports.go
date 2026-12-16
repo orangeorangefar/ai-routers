@@ -26,7 +26,7 @@ func (h *Handlers) registerReportRoutes(_, m *gin.RouterGroup) {
 }
 
 // reportRange reads the days a report covers from the query: from and to as YYYY-MM-DD in the quota time zone, or
-// the days days that end with to (today by default), 30 when neither from nor days is given.
+// the requested number of days ending with to (today by default), 30 when neither from nor days is given.
 func (h *Handlers) reportRange(c *gin.Context) (reportRange, bool) {
 	days := 0
 	if v := c.Query("days"); v != "" {

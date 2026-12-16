@@ -38,10 +38,7 @@ func (s *Service) GetUserWalletDashboard(ctx context.Context, userID int) (*Wall
 	}
 	inflight, _ := s.reservations.ActiveSum(ctx, userID)
 	wallet.InflightMicro = inflight
-	wallet.AvailableMicro = wallet.BalanceMicro - inflight
-	if wallet.AvailableMicro < 0 {
-		wallet.AvailableMicro = 0
-	}
+	wallet.AvailableMicro = max(wallet.BalanceMicro-inflight, 0)
 
 	sub, err := s.store.GetActiveSubscription(ctx, userID, quotaLocation(rs))
 	if err != nil {
@@ -97,10 +94,7 @@ func (s *Service) EnrichWallets(ctx context.Context, wallets []Wallet) []Wallet 
 		wallets[i].UserEmail = emails[wallets[i].UserID]
 		inflight, _ := s.reservations.ActiveSum(ctx, wallets[i].UserID)
 		wallets[i].InflightMicro = inflight
-		wallets[i].AvailableMicro = wallets[i].BalanceMicro - inflight
-		if wallets[i].AvailableMicro < 0 {
-			wallets[i].AvailableMicro = 0
-		}
+		wallets[i].AvailableMicro = max(wallets[i].BalanceMicro-inflight, 0)
 	}
 	return wallets
 }

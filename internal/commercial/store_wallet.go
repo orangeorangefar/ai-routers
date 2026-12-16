@@ -41,7 +41,7 @@ func (s *Store) EnsureWallet(ctx context.Context, userID int, welcomeCreditMicro
 	}
 
 	var lastErr error
-	for attempt := 0; attempt < 5; attempt++ {
+	for range 5 {
 		tx, err := s.db.BeginTx(ctx, nil)
 		if err != nil {
 			return nil, err

@@ -180,7 +180,7 @@ func openChannel(ctx context.Context, box *SecretBox, ch *ent.Channel) {
 		plain, err := box.Decrypt(s)
 		if err != nil {
 			failed = true
-			return s, nil
+			return s, nil //nolint:nilerr // keep unreadable ciphertext sealed so one bad row cannot fail all channel reads
 		}
 		return plain, nil
 	})

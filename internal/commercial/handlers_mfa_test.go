@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -129,8 +130,8 @@ func (f *mfaFixture) auditActions(t *testing.T) []string {
 	logs, _, err := f.svc.Store().ListAuditLogs(context.Background(), "", 50, 0)
 	require.NoError(t, err)
 	var actions []string
-	for i := len(logs) - 1; i >= 0; i-- {
-		actions = append(actions, logs[i].Action+" "+string(logs[i].Detail))
+	for _, entry := range slices.Backward(logs) {
+		actions = append(actions, entry.Action+" "+string(entry.Detail))
 	}
 	return actions
 }

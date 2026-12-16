@@ -31,6 +31,11 @@ import (
 
 const defaultWechatAPIBase = "https://api.mch.weixin.qq.com"
 
+type wechatAPIError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
 type WechatPayProvider struct {
 	AppID       string
 	MchID       string
@@ -336,7 +341,7 @@ func (p *WechatPayProvider) Refund(ctx context.Context, req RefundRequest) (*Ref
 	if status == http.StatusOK {
 		return refundAnswer(ans, req)
 	}
-	var e struct{ Code, Message string }
+	var e wechatAPIError
 	_ = json.Unmarshal(ans, &e)
 	if status == http.StatusTooManyRequests || status >= http.StatusInternalServerError {
 		// WeChat Pay asks to retry with the same out_refund_no: the outcome is not known yet.
@@ -357,7 +362,7 @@ func (p *WechatPayProvider) QueryRefund(ctx context.Context, req RefundRequest) 
 	if status == http.StatusOK {
 		return refundAnswer(ans, req)
 	}
-	var e struct{ Code, Message string }
+	var e wechatAPIError
 	_ = json.Unmarshal(ans, &e)
 	if status == http.StatusNotFound && e.Code == "RESOURCE_NOT_EXISTS" {
 		return &RefundResult{OrderNo: req.OrderNo, RefundNo: req.RefundNo, Status: RefundNotFound, GatewayStatus: e.Code}, nil
@@ -399,7 +404,7 @@ func (p *WechatPayProvider) QueryOrder(ctx context.Context, orderNo, _ string) (
 		return nil, fmt.Errorf("wechat order query: %w", err)
 	}
 	if status != http.StatusOK {
-		var e struct{ Code, Message string }
+		var e wechatAPIError
 		_ = json.Unmarshal(body, &e)
 		if status == http.StatusNotFound && e.Code == "ORDER_NOT_EXIST" {
 			return &NotifyResult{OrderNo: orderNo, Currency: "CNY", TradeStatus: e.Code}, nil
@@ -430,7 +435,7 @@ func (p *WechatPayProvider) CloseOrder(ctx context.Context, orderNo, _ string) (
 	if status == http.StatusNoContent || status == http.StatusOK {
 		return nil, nil
 	}
-	var e struct{ Code, Message string }
+	var e wechatAPIError
 	_ = json.Unmarshal(ans, &e)
 	res, err := p.QueryOrder(ctx, orderNo, "")
 	switch {

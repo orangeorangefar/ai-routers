@@ -22,9 +22,7 @@ import (
 	"strings"
 )
 
-var (
-	ErrNotFound = errors.New("record not found")
-)
+var ErrNotFound = errors.New("record not found")
 
 type Store struct {
 	db      *sql.DB

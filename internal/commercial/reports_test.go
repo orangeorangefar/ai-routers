@@ -40,11 +40,15 @@ func backdate(t *testing.T, store *Store, usageLogID int, at time.Time) {
 func chargeUnsettled(t *testing.T, store *Store, perCallRequestID, estimateRequestID int) {
 	t.Helper()
 	ctx := t.Context()
-	_, _, err := store.ChargeRequest(ctx, RequestCharge{Key: fmt.Sprintf("req:%d", perCallRequestID), Kind: chargeKindPerCall,
-		RequestID: perCallRequestID, UserID: 2, ModelID: "img", Units: 1, RetailChargeMicro: 70_000})
+	_, _, err := store.ChargeRequest(ctx, RequestCharge{
+		Key: fmt.Sprintf("req:%d", perCallRequestID), Kind: chargeKindPerCall,
+		RequestID: perCallRequestID, UserID: 2, ModelID: "img", Units: 1, RetailChargeMicro: 70_000,
+	})
 	require.NoError(t, err)
-	id, _, err := store.InsertPendingEstimate(ctx, RequestCharge{Key: fmt.Sprintf("req:%d", estimateRequestID),
-		RequestID: estimateRequestID, UserID: 2, ModelID: "m", RetailChargeMicro: 90_000}, time.Now())
+	id, _, err := store.InsertPendingEstimate(ctx, RequestCharge{
+		Key:       fmt.Sprintf("req:%d", estimateRequestID),
+		RequestID: estimateRequestID, UserID: 2, ModelID: "m", RetailChargeMicro: 90_000,
+	}, time.Now())
 	require.NoError(t, err)
 	_, charged, err := store.ChargeDueEstimate(ctx, id, "", nil)
 	require.NoError(t, err)
@@ -63,8 +67,10 @@ func TestProfitOverview_RevenueIsWhatWalletsPaidPlusPlansSold(t *testing.T) {
 
 	settle(t, store, 1, 1, "m", 600_000, 800_000, 0) // the plan pays
 	settle(t, store, 2, 2, "m", 300_000, 400_000, 0) // the wallet pays
-	_, err = store.SettleUsage(ctx, UsageSettlement{UsageLogID: 3, RequestID: 3, UserID: 2, ModelID: "n",
-		RetailChargeMicro: 50_000, UpstreamCostUnknown: true}) // the fallback rate
+	_, err = store.SettleUsage(ctx, UsageSettlement{
+		UsageLogID: 3, RequestID: 3, UserID: 2, ModelID: "n",
+		RetailChargeMicro: 50_000, UpstreamCostUnknown: true,
+	}) // the fallback rate
 	require.NoError(t, err)
 	chargeUnsettled(t, store, 4, 5)
 	_, refund, _, err := store.CancelSubscription(ctx, 1, true)
@@ -252,8 +258,10 @@ func TestProfitReport_RefundsAndForfeitedBalances(t *testing.T) {
 	}
 
 	// A plan bought through the gateway two days ago, partly refunded today.
-	planOrder := paidTestOrder(t, store, nil, Order{OrderNo: "ORD-RPT-PLAN", UserID: 1, OrderType: OrderTypePlan, PlanID: &plan.ID,
-		Provider: "sandbox", AmountMicro: 10_000_000, Currency: "USD"})
+	planOrder := paidTestOrder(t, store, nil, Order{
+		OrderNo: "ORD-RPT-PLAN", UserID: 1, OrderType: OrderTypePlan, PlanID: &plan.ID,
+		Provider: "sandbox", AmountMicro: 10_000_000, Currency: "USD",
+	})
 	sold := time.Now().AddDate(0, 0, -2).UTC()
 	for _, q := range []string{`UPDATE commercial_ledger_entries SET created_at = ? WHERE ref_id = ?`, `UPDATE commercial_orders SET paid_at = ? WHERE order_no = ?`} {
 		_, err = store.db.ExecContext(ctx, store.rebind(q), sold, planOrder.OrderNo)
@@ -328,8 +336,10 @@ func TestAdminReportExport_StreamsEveryMoneyEventOfTheRange(t *testing.T) {
 		settle(t, store, i, 1+i%2, "m", 3, 4, 0)
 	}
 	backdate(t, store, 1, time.Now().AddDate(0, 0, -40)) // before the 30 days exported
-	_, err = store.SettleUsage(ctx, UsageSettlement{UsageLogID: settled + 1, RequestID: settled + 1, UserID: 2,
-		ModelID: `=HYPERLINK("http://x")`, RetailChargeMicro: 50_000, UpstreamCostUnknown: true})
+	_, err = store.SettleUsage(ctx, UsageSettlement{
+		UsageLogID: settled + 1, RequestID: settled + 1, UserID: 2,
+		ModelID: `=HYPERLINK("http://x")`, RetailChargeMicro: 50_000, UpstreamCostUnknown: true,
+	})
 	require.NoError(t, err)
 	chargeUnsettled(t, store, settled+2, settled+3)
 	_, _, _, err = store.CancelSubscription(ctx, 1, true)

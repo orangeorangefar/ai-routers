@@ -76,17 +76,23 @@ func TestExportAccountData(t *testing.T) {
 	require.NoError(t, err)
 	_, err = store.AdjustWallet(ctx, u.ID, 9_000_000, LedgerTypeTopup, "topup:1", "test top-up", true, false)
 	require.NoError(t, err)
-	_, err = store.CreateOrder(ctx, Order{OrderNo: "ORD-EXPORT-1", UserID: u.ID, OrderType: OrderTypeTopup, Provider: "sandbox",
-		AmountMicro: 9_000_000, Currency: "USD", Status: OrderStatusPaid, ExpiresAt: time.Now().Add(time.Hour)})
+	_, err = store.CreateOrder(ctx, Order{
+		OrderNo: "ORD-EXPORT-1", UserID: u.ID, OrderType: OrderTypeTopup, Provider: "sandbox",
+		AmountMicro: 9_000_000, Currency: "USD", Status: OrderStatusPaid, ExpiresAt: time.Now().Add(time.Hour),
+	})
 	require.NoError(t, err)
-	plan, err := store.CreatePlan(ctx, Plan{Slug: "starter", NameZh: "入门", NameEn: "Starter", PriceMicro: 1_000_000,
-		DurationDays: 30, MonthlyQuotaMicro: 1_000_000, AllowedModels: []string{}, Enabled: true})
+	plan, err := store.CreatePlan(ctx, Plan{
+		Slug: "starter", NameZh: "入门", NameEn: "Starter", PriceMicro: 1_000_000,
+		DurationDays: 30, MonthlyQuotaMicro: 1_000_000, AllowedModels: []string{}, Enabled: true,
+	})
 	require.NoError(t, err)
 	_, _, err = store.SubscribeFromWallet(ctx, u.ID, plan.ID, nil)
 	require.NoError(t, err)
 	for i, model := range []string{"gpt-a", "gpt-a", "gpt-b"} {
-		_, err = store.SettleUsage(ctx, UsageSettlement{UsageLogID: 100 + i, RequestID: 200 + i, UserID: u.ID, ModelID: model,
-			PromptTokens: 10, CompletionTokens: 5, CachedTokens: 1, UpstreamCostMicro: 777_777, RetailChargeMicro: 2_000_000})
+		_, err = store.SettleUsage(ctx, UsageSettlement{
+			UsageLogID: 100 + i, RequestID: 200 + i, UserID: u.ID, ModelID: model,
+			PromptTokens: 10, CompletionTokens: 5, CachedTokens: 1, UpstreamCostMicro: 777_777, RetailChargeMicro: 2_000_000,
+		})
 		require.NoError(t, err)
 	}
 	require.NoError(t, store.InsertLegalAcceptances(ctx, u.ID, "en", map[string]int{"terms": 1}))
@@ -120,10 +126,14 @@ func TestExportAccountData(t *testing.T) {
 
 	month := time.Now().UTC().Format("2006-01")
 	require.Equal(t, []UsageSummaryRow{
-		{Month: month, ModelID: "gpt-a", Requests: 2, PromptTokens: 20, CompletionTokens: 10, CachedTokens: 2,
-			RetailChargeMicro: 4_000_000, WalletDeductedMicro: 3_000_000},
-		{Month: month, ModelID: "gpt-b", Requests: 1, PromptTokens: 10, CompletionTokens: 5, CachedTokens: 1,
-			RetailChargeMicro: 2_000_000, WalletDeductedMicro: 2_000_000},
+		{
+			Month: month, ModelID: "gpt-a", Requests: 2, PromptTokens: 20, CompletionTokens: 10, CachedTokens: 2,
+			RetailChargeMicro: 4_000_000, WalletDeductedMicro: 3_000_000,
+		},
+		{
+			Month: month, ModelID: "gpt-b", Requests: 1, PromptTokens: 10, CompletionTokens: 5, CachedTokens: 1,
+			RetailChargeMicro: 2_000_000, WalletDeductedMicro: 2_000_000,
+		},
 	}, got.UsageSummary, "the plan quota covers the first 1 USD of gpt-a")
 }
 
@@ -147,17 +157,23 @@ func TestExportAccountData_ChargesRefundsMFAAndDailyCap(t *testing.T) {
 	store := f.svc.store
 	fund(t, store, u.ID, 10_000_000)
 
-	_, _, err := store.ChargeRequest(ctx, RequestCharge{Key: "req:301", Kind: chargeKindPerCall, RequestID: 301, UserID: u.ID,
-		ModelID: "img", Units: 1, RetailChargeMicro: 70_000})
+	_, _, err := store.ChargeRequest(ctx, RequestCharge{
+		Key: "req:301", Kind: chargeKindPerCall, RequestID: 301, UserID: u.ID,
+		ModelID: "img", Units: 1, RetailChargeMicro: 70_000,
+	})
 	require.NoError(t, err)
-	id, _, err := store.InsertPendingEstimate(ctx, RequestCharge{Key: "req:302", RequestID: 302, UserID: u.ID, ModelID: "m",
-		RetailChargeMicro: 90_000}, time.Now())
+	id, _, err := store.InsertPendingEstimate(ctx, RequestCharge{
+		Key: "req:302", RequestID: 302, UserID: u.ID, ModelID: "m",
+		RetailChargeMicro: 90_000,
+	}, time.Now())
 	require.NoError(t, err)
 	_, charged, err := store.ChargeDueEstimate(ctx, id, "", nil)
 	require.NoError(t, err)
 	require.True(t, charged)
-	_, _, err = store.InsertPendingEstimate(ctx, RequestCharge{Key: "req:303", RequestID: 303, UserID: u.ID, ModelID: "m",
-		RetailChargeMicro: 50_000}, time.Now().Add(time.Hour))
+	_, _, err = store.InsertPendingEstimate(ctx, RequestCharge{
+		Key: "req:303", RequestID: 303, UserID: u.ID, ModelID: "m",
+		RetailChargeMicro: 50_000,
+	}, time.Now().Add(time.Hour))
 	require.NoError(t, err) // not charged yet: not exported
 
 	for _, o := range []Order{
@@ -165,8 +181,10 @@ func TestExportAccountData_ChargesRefundsMFAAndDailyCap(t *testing.T) {
 		{OrderNo: "ORD-EXP-RF-2", UserID: other.ID, Provider: "sandbox", AmountMicro: 2_000_000, Currency: "USD"},
 	} {
 		ord := paidTestOrder(t, store, nil, o)
-		_, _, err = store.BeginRefund(ctx, refundStart{OrderNo: ord.OrderNo, RefundNo: "RF-" + ord.OrderNo, AmountMicro: 500_000,
-			Reason: "asked by the user", Offline: true, CreatedBy: 1})
+		_, _, err = store.BeginRefund(ctx, refundStart{
+			OrderNo: ord.OrderNo, RefundNo: "RF-" + ord.OrderNo, AmountMicro: 500_000,
+			Reason: "asked by the user", Offline: true, CreatedBy: 1,
+		})
 		require.NoError(t, err)
 	}
 	enableTestMFA(t, store, u.ID, "enc:v1:TOTPSECRETVALUE", "RECOVERYHASHVALUE")

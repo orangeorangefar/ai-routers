@@ -429,9 +429,10 @@ func (f *ReportFigures) derive() {
 
 // DailyProfitPoint is one quota-time-zone day in the commercial admin profit chart.
 type DailyProfitPoint struct {
-	Date string `json:"date"`
 	ReportFigures
-	RetailChargeMicro int64 `json:"retail_charge_micro"` // revenue_micro under its earlier name
+
+	Date              string `json:"date"`
+	RetailChargeMicro int64  `json:"retail_charge_micro"` // revenue_micro under its earlier name
 }
 
 // ModelProfitSummary aggregates a report's usage by model. Plan sales belong to no model, so a model's revenue is
@@ -489,10 +490,8 @@ func PlanAllowsModel(allowed []string, modelID string) bool {
 		if p == "*" || p == target {
 			return true
 		}
-		if strings.HasSuffix(p, "*") {
-			if strings.HasPrefix(target, strings.TrimSuffix(p, "*")) {
-				return true
-			}
+		if prefix, ok := strings.CutSuffix(p, "*"); ok && strings.HasPrefix(target, prefix) {
+			return true
 		}
 	}
 	return false

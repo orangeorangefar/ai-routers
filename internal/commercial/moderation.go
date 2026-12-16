@@ -119,7 +119,7 @@ func normalizeModerationSettings(rs *RuntimeSettings) error {
 		return errors.New("moderation_action must be block or log")
 	}
 	lines := []string{}
-	for _, line := range strings.Split(rs.ModerationKeywords, "\n") {
+	for line := range strings.SplitSeq(rs.ModerationKeywords, "\n") {
 		if line = strings.TrimSpace(line); line != "" {
 			lines = append(lines, line)
 		}
@@ -316,14 +316,17 @@ func looksLikeBinary(s string) bool {
 	if len(s) < 512 {
 		return false
 	}
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if !('A' <= c && c <= 'Z' || 'a' <= c && c <= 'z' || '0' <= c && c <= '9' ||
-			c == '+' || c == '/' || c == '=' || c == '-' || c == '_' || c == '\n' || c == '\r') {
+	for i := range len(s) {
+		if !isBase64Byte(s[i]) {
 			return false
 		}
 	}
 	return true
+}
+
+func isBase64Byte(c byte) bool {
+	return 'A' <= c && c <= 'Z' || 'a' <= c && c <= 'z' || '0' <= c && c <= '9' ||
+		c == '+' || c == '/' || c == '=' || c == '-' || c == '_' || c == '\n' || c == '\r'
 }
 
 func migrateModerationHits(ctx context.Context, tx *sql.Tx, d dialect) error {

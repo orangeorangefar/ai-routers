@@ -50,6 +50,7 @@ func (o Order) MarshalJSON() ([]byte, error) {
 	type order Order // without this method
 	return json.Marshal(struct {
 		order
+
 		Payment *PaymentInstruction `json:"payment"`
 	}{order(o), o.paymentInstruction()})
 }

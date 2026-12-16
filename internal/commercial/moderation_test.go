@@ -246,8 +246,10 @@ func TestModerationInBillingMiddleware(t *testing.T) {
 	hits, total, err := f.svc.store.ListModerationHits(ctx, 10, 0)
 	require.NoError(t, err)
 	require.EqualValues(t, 2, total)
-	require.Equal(t, ModerationHit{ID: hits[0].ID, CreatedAt: hits[0].CreatedAt, UserID: 99, RequestID: "ar-test-1",
-		Rule: "forbidden", Action: ModerationActionLog}, hits[0])
+	require.Equal(t, ModerationHit{
+		ID: hits[0].ID, CreatedAt: hits[0].CreatedAt, UserID: 99, RequestID: "ar-test-1",
+		Rule: "forbidden", Action: ModerationActionLog,
+	}, hits[0])
 	require.Equal(t, `re:(?i)secret\s+plan`, hits[1].Rule)
 	require.Equal(t, ModerationActionBlock, hits[1].Action)
 

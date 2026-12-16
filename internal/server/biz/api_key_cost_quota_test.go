@@ -59,9 +59,11 @@ func TestCostQuotaRequiresUpstreamCostVisibility(t *testing.T) {
 		require.Equal(t, xerrors.ErrCodeForbidden, coded.Code)
 	}
 
-	commercial := NewAPIKeyService(APIKeyServiceParams{CacheConfig: xcache.Config{Mode: xcache.ModeMemory}, Ent: client,
+	commercial := NewAPIKeyService(APIKeyServiceParams{
+		CacheConfig: xcache.Config{Mode: xcache.ModeMemory}, Ent: client,
 		ProjectService: &ProjectService{ProjectCache: xcache.NewFromConfig[xcache.Entry[ent.Project]](xcache.Config{Mode: xcache.ModeMemory})},
-		KeyPrefix:      "ah", HideUpstreamCost: hidden})
+		KeyPrefix:      "ah", HideUpstreamCost: hidden,
+	})
 	defer commercial.Stop()
 	templates := NewAPIKeyProfileTemplateService(APIKeyProfileTemplateServiceParams{Ent: client, HideUpstreamCost: hidden})
 
@@ -87,9 +89,11 @@ func TestCostQuotaRequiresUpstreamCostVisibility(t *testing.T) {
 	})
 
 	t.Run("commercial off keeps upstream behavior", func(t *testing.T) {
-		upstream := NewAPIKeyService(APIKeyServiceParams{CacheConfig: xcache.Config{Mode: xcache.ModeMemory}, Ent: client,
+		upstream := NewAPIKeyService(APIKeyServiceParams{
+			CacheConfig: xcache.Config{Mode: xcache.ModeMemory}, Ent: client,
 			ProjectService: &ProjectService{ProjectCache: xcache.NewFromConfig[xcache.Entry[ent.Project]](xcache.Config{Mode: xcache.ModeMemory})},
-			KeyPrefix:      "ah"})
+			KeyPrefix:      "ah",
+		})
 		defer upstream.Stop()
 		_, err := upstream.UpdateAPIKeyProfiles(contextFor(tenant), key.ID, profiles(cost))
 		require.NoError(t, err)

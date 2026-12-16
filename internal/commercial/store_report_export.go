@@ -21,8 +21,10 @@ import (
 const exportBatch = 500
 
 // exportHeader names the columns of exportRow.csv; amounts are USD.
-var exportHeader = []string{"time", "day", "type", "user_id", "model", "request_id", "usage_retail_usd", "plan_paid_usd",
-	"wallet_paid_usd", "plan_sales_usd", "revenue_usd", "upstream_cost_usd", "ref", "topup_refund_usd", "forfeited_usd", "bonus_usd"}
+var exportHeader = []string{
+	"time", "day", "type", "user_id", "model", "request_id", "usage_retail_usd", "plan_paid_usd",
+	"wallet_paid_usd", "plan_sales_usd", "revenue_usd", "upstream_cost_usd", "ref", "topup_refund_usd", "forfeited_usd", "bonus_usd",
+}
 
 // exportRow is one money event of a report: usage settled or charged, a plan sold or refunded, an order refunded, a
 // balance forfeited, or free credit granted.
@@ -44,9 +46,11 @@ func (e exportRow) csv(zone *time.Location) []string {
 	if e.requestID != 0 {
 		requestID = strconv.FormatInt(e.requestID, 10)
 	}
-	return []string{at.Format(time.RFC3339), at.Format(time.DateOnly), e.kind, strconv.FormatInt(e.userID, 10),
+	return []string{
+		at.Format(time.RFC3339), at.Format(time.DateOnly), e.kind, strconv.FormatInt(e.userID, 10),
 		csvText(e.model), requestID, usd(e.usageRetail), usd(e.planPaid), usd(e.walletPaid), usd(e.planSales),
-		usd(e.walletPaid + e.planSales), upstream, csvText(e.ref), usd(e.topupRefund), usd(e.forfeited), usd(e.bonus)}
+		usd(e.walletPaid + e.planSales), upstream, csvText(e.ref), usd(e.topupRefund), usd(e.forfeited), usd(e.bonus),
+	}
 }
 
 // usd formats micro-USD as an exact decimal number of dollars.
@@ -67,7 +71,8 @@ type exportSource struct {
 }
 
 var exportSources = []exportSource{
-	{"commercial_usage_settlements t", "", `t.created_at, t.user_id, t.model_id, t.request_id, t.usage_log_id,
+	{
+		"commercial_usage_settlements t", "", `t.created_at, t.user_id, t.model_id, t.request_id, t.usage_log_id,
 		t.retail_charge_micro, t.sub_deducted_micro, t.wallet_deducted_micro, t.upstream_cost_micro, t.upstream_cost_unknown`,
 		func(rows *sql.Rows, id *int64) (exportRow, error) {
 			e := exportRow{kind: "usage"}
@@ -78,9 +83,11 @@ var exportSources = []exportSource{
 			e.ref = fmt.Sprintf("usage:%d", usageLogID)
 			e.upstream = sql.NullInt64{Int64: upstream, Valid: !unknown}
 			return e, err
-		}},
+		},
+	},
 	// The upstream cost of a per-call request whose usage settled is on its settlement.
-	{"commercial_request_charges c", standingCharge + " AND ", fmt.Sprintf(`c.created_at, c.user_id, c.model_id, c.request_id,
+	{
+		"commercial_request_charges c", standingCharge + " AND ", fmt.Sprintf(`c.created_at, c.user_id, c.model_id, c.request_id,
 		c.kind, c.retail_charge_micro, c.sub_deducted_micro, c.wallet_deducted_micro, CASE WHEN %s THEN 1 ELSE 0 END`, chargeCostUnknown),
 		func(rows *sql.Rows, id *int64) (exportRow, error) {
 			var e exportRow
@@ -89,9 +96,11 @@ var exportSources = []exportSource{
 			e.ref = fmt.Sprintf("charge:%d", *id)
 			e.upstream.Valid = unknown == 0
 			return e, err
-		}},
-	{"commercial_ledger_entries t", fmt.Sprintf(`t.entry_type IN (%s, %s, %s, %s) AND (t.entry_type <> %s OR t.delta_micro > 0) AND `,
-		lit(LedgerTypePlanPurchase), lit(LedgerTypePlanRefund), lit(LedgerTypeAccountClosure), bonusLedgerTypes, lit(LedgerTypeAdminAdjust)),
+		},
+	},
+	{
+		"commercial_ledger_entries t", fmt.Sprintf(`t.entry_type IN (%s, %s, %s, %s) AND (t.entry_type <> %s OR t.delta_micro > 0) AND `,
+			lit(LedgerTypePlanPurchase), lit(LedgerTypePlanRefund), lit(LedgerTypeAccountClosure), bonusLedgerTypes, lit(LedgerTypeAdminAdjust)),
 		`t.created_at, t.user_id, t.entry_type, t.retail_charge_micro, t.delta_micro, t.ref_id`,
 		func(rows *sql.Rows, id *int64) (exportRow, error) {
 			e := exportRow{upstream: sql.NullInt64{Valid: true}}
@@ -108,9 +117,11 @@ var exportSources = []exportSource{
 				e.bonus = delta
 			}
 			return e, err
-		}},
+		},
+	},
 	// As in the report: a refund that deducted no wallet takes back plan sales, the rest refunds credits.
-	{"commercial_refunds t", fmt.Sprintf(`t.status <> %s AND `, lit(RefundStatusFailed)),
+	{
+		"commercial_refunds t", fmt.Sprintf(`t.status <> %s AND `, lit(RefundStatusFailed)),
 		`t.created_at, COALESCE((SELECT o.user_id FROM commercial_orders o WHERE o.order_no = t.order_no), 0),
 		t.amount_micro, t.wallet_deducted_micro, t.refund_no`,
 		func(rows *sql.Rows, id *int64) (exportRow, error) {
@@ -123,7 +134,8 @@ var exportSources = []exportSource{
 				e.topupRefund = amount
 			}
 			return e, err
-		}},
+		},
+	},
 }
 
 // exportReport calls emit with every money event of r, a source at a time, each in id order.

@@ -34,7 +34,9 @@ func quotaLocation(rs *RuntimeSettings) *time.Location {
 		name = cmp.Or(rs.QuotaTimezone, name)
 	}
 	if loc, ok := quotaLocations.Load(name); ok {
-		return loc.(*time.Location)
+		if typed, ok := loc.(*time.Location); ok {
+			return typed
+		}
 	}
 	loc, err := time.LoadLocation(name)
 	if err != nil {

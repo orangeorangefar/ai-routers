@@ -72,7 +72,7 @@ func runReservationConcurrencySuite(t *testing.T, resStore ReservationStore) {
 	)
 
 	wg.Add(workers)
-	for i := 0; i < workers; i++ {
+	for i := range workers {
 		reqID := fmt.Sprintf("req-%d", i)
 		go func() {
 			defer wg.Done()
@@ -659,7 +659,7 @@ func TestAdversarial_ConcurrentSettleUsageSubscriptionNoLostUpdate(t *testing.T)
 	const eachCharge = int64(100_000)
 	var wg sync.WaitGroup
 	wg.Add(workers)
-	for i := 0; i < workers; i++ {
+	for i := range workers {
 		logID := 50100 + i
 		go func() {
 			defer wg.Done()
@@ -704,7 +704,7 @@ func TestAdversarial_RegisterIPRateLimiter(t *testing.T) {
 	ctx := context.Background()
 
 	runCase := func(t *testing.T, rl RateLimiter) {
-		for i := 0; i < 5; i++ {
+		for i := range 5 {
 			allowed, _, err := rl.Allow(ctx, "register:203.0.113.10", 5, time.Hour)
 			require.NoError(t, err)
 			require.True(t, allowed, "attempt %d should be allowed", i+1)

@@ -543,9 +543,11 @@ func (s *Store) insertRefundTx(ctx context.Context, tx *sql.Tx, r *Refund, nextP
 		 reason, failure_reason, offline, wallet_deducted_micro, rebate_reversed_micro, rebate_shortfall_micro,
 		 cancel_subscription_id, created_by, poll_attempts, next_poll_at, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`
-	args := []any{r.OrderNo, r.RefundNo, r.Provider, r.AmountMicro, r.AmountCNYCents, r.AmountUSDCents, r.Status, r.ProviderRefundID,
+	args := []any{
+		r.OrderNo, r.RefundNo, r.Provider, r.AmountMicro, r.AmountCNYCents, r.AmountUSDCents, r.Status, r.ProviderRefundID,
 		r.Reason, r.FailureReason, r.Offline, r.WalletDeductedMicro, r.RebateReversedMicro, r.RebateShortfallMicro,
-		r.CancelSubscriptionID, r.CreatedBy, nextPoll, r.CreatedAt, r.UpdatedAt}
+		r.CancelSubscriptionID, r.CreatedBy, nextPoll, r.CreatedAt, r.UpdatedAt,
+	}
 	if s.dialect == "postgres" {
 		return tx.QueryRowContext(ctx, s.rebind(q+" RETURNING id"), args...).Scan(&r.ID)
 	}

@@ -59,8 +59,11 @@ func validatePaymentSettings(p *PaymentProviderSettings) error {
 		{p.EasyPayEnabled, []field{{"easypay_base_url", p.EasyPayBaseURL}, {"easypay_pid", p.EasyPayPID}, {"easypay_key", p.EasyPayKey}}},
 		{p.AlipayEnabled, []field{{"alipay_app_id", p.AlipayAppID}, {"alipay_private_key", p.AlipayPrivateKey}, {"alipay_public_key", p.AlipayPublicKey}}},
 		{p.WechatEnabled, []field{
-			{"wechat_app_id", p.WechatAppID}, {"wechat_mch_id", p.WechatMchID}, {"wechat_serial_no", p.WechatSerialNo},
-			{"wechat_apiv3_key", p.WechatAPIv3Key}, {"wechat_private_key", p.WechatPrivateKey},
+			{"wechat_app_id", p.WechatAppID},
+			{"wechat_mch_id", p.WechatMchID},
+			{"wechat_serial_no", p.WechatSerialNo},
+			{"wechat_apiv3_key", p.WechatAPIv3Key},
+			{"wechat_private_key", p.WechatPrivateKey},
 		}},
 		{p.StripeEnabled, []field{{"stripe_secret_key", p.StripeSecretKey}, {"stripe_webhook_secret", p.StripeWebhookSecret}}},
 	}

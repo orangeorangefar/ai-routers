@@ -127,7 +127,7 @@ func VerifyStripeSignature(header string, payload []byte, secret string, now tim
 	}
 	var ts int64
 	var sigs []string
-	for _, part := range strings.Split(header, ",") {
+	for part := range strings.SplitSeq(header, ",") {
 		kv := strings.SplitN(strings.TrimSpace(part), "=", 2)
 		if len(kv) != 2 {
 			continue

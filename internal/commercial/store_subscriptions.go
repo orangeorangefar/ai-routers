@@ -28,35 +28,40 @@ import (
 	"fmt"
 	"math"
 	"math/bits"
-	"strings"
 	"time"
 )
 
 // migrateSubscriptionPlanSnapshot adds the plan terms a subscription keeps from its purchase, and fills them for
 // existing subscriptions from their plans as they are now.
 func migrateSubscriptionPlanSnapshot(ctx context.Context, tx *sql.Tx, d dialect) error {
-	columns := []struct{ name, ddl, from string }{
-		{"plan_slug", d.varchar(64) + " NULL", "slug"},
-		{"plan_name_zh", d.varchar(128) + " NULL", "name_zh"},
-		{"plan_name_en", d.varchar(128) + " NULL", "name_en"},
-		{"price_micro", "BIGINT NULL", "price_micro"},
-		{"paid_micro", "BIGINT NULL", "price_micro"},
-		{"duration_days", "INTEGER NULL", "duration_days"},
-		{"daily_quota_micro", "BIGINT NULL", "daily_quota_micro"},
-		{"period_quota_micro", "BIGINT NULL", "monthly_quota_micro"},
-		{"allowed_models_json", "TEXT NULL", "allowed_models_json"},
-		{"sell_multiplier_ppm", "BIGINT NULL", ""},
+	columns := []struct{ name, ddl string }{
+		{"plan_slug", d.varchar(64) + " NULL"},
+		{"plan_name_zh", d.varchar(128) + " NULL"},
+		{"plan_name_en", d.varchar(128) + " NULL"},
+		{"price_micro", "BIGINT NULL"},
+		{"paid_micro", "BIGINT NULL"},
+		{"duration_days", "INTEGER NULL"},
+		{"daily_quota_micro", "BIGINT NULL"},
+		{"period_quota_micro", "BIGINT NULL"},
+		{"allowed_models_json", "TEXT NULL"},
+		{"sell_multiplier_ppm", "BIGINT NULL"},
 	}
-	var sets []string
 	for _, c := range columns {
 		if err := addColumnIfNotExists(ctx, tx, d, "commercial_user_subscriptions", c.name, map[dialect]string{anyDialect: c.ddl}); err != nil {
 			return err
 		}
-		if c.from != "" {
-			sets = append(sets, c.name+" = (SELECT p."+c.from+" FROM commercial_plans p WHERE p.id = commercial_user_subscriptions.plan_id)")
-		}
 	}
-	_, err := tx.ExecContext(ctx, `UPDATE commercial_user_subscriptions SET `+strings.Join(sets, ", ")+` WHERE price_micro IS NULL`)
+	_, err := tx.ExecContext(ctx, `UPDATE commercial_user_subscriptions SET
+		plan_slug = (SELECT p.slug FROM commercial_plans p WHERE p.id = commercial_user_subscriptions.plan_id),
+		plan_name_zh = (SELECT p.name_zh FROM commercial_plans p WHERE p.id = commercial_user_subscriptions.plan_id),
+		plan_name_en = (SELECT p.name_en FROM commercial_plans p WHERE p.id = commercial_user_subscriptions.plan_id),
+		price_micro = (SELECT p.price_micro FROM commercial_plans p WHERE p.id = commercial_user_subscriptions.plan_id),
+		paid_micro = (SELECT p.price_micro FROM commercial_plans p WHERE p.id = commercial_user_subscriptions.plan_id),
+		duration_days = (SELECT p.duration_days FROM commercial_plans p WHERE p.id = commercial_user_subscriptions.plan_id),
+		daily_quota_micro = (SELECT p.daily_quota_micro FROM commercial_plans p WHERE p.id = commercial_user_subscriptions.plan_id),
+		period_quota_micro = (SELECT p.monthly_quota_micro FROM commercial_plans p WHERE p.id = commercial_user_subscriptions.plan_id),
+		allowed_models_json = (SELECT p.allowed_models_json FROM commercial_plans p WHERE p.id = commercial_user_subscriptions.plan_id)
+		WHERE price_micro IS NULL`)
 	return err
 }
 
@@ -298,7 +303,8 @@ func (s *Store) subscribeTx(ctx context.Context, tx *sql.Tx, userID int, plan *P
 	// Return the timestamps actually stored. PostgreSQL keeps microseconds and MySQL
 	// may round to seconds, so the in-memory expiry can disagree with the next read.
 	saved, _, err := scanSubscription(tx.QueryRowContext(ctx, s.rebind(
-		"SELECT "+subscriptionColumns+" FROM commercial_user_subscriptions s WHERE s.id = ?"), sub.ID))
+		"SELECT "+subscriptionColumns+" FROM commercial_user_subscriptions s WHERE s.id = ?",
+	), sub.ID))
 	return saved, err
 }
 
@@ -336,8 +342,7 @@ func (s *Store) renewSubscriptionTx(ctx context.Context, tx *sql.Tx, sub *UserSu
 // wallet row ends up locked.
 func (s *Store) fulfillPlanOrderTx(ctx context.Context, tx *sql.Tx, order *Order, plan *Plan, rs *RuntimeSettings, now time.Time) (*UserSubscription, error) {
 	sub, err := s.subscribeTx(ctx, tx, order.UserID, plan, order.AmountMicro, rs, now)
-	var blocked *PlanSwitchBlockedError
-	if errors.As(err, &blocked) {
+	if blocked, ok := errors.AsType[*PlanSwitchBlockedError](err); ok {
 		return nil, s.creditBlockedPlanOrderTx(ctx, tx, order, fmt.Sprintf("Paid order %s for plan %s credited to the wallet: plan %s is active until %s",
 			order.OrderNo, plan.Slug, blocked.Current.PlanSlug, blocked.Current.ExpiresAt.Format(time.DateOnly)), now)
 	}

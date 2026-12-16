@@ -62,10 +62,7 @@ func (m *MemoryRateLimiter) Allow(_ context.Context, key string, limit int, wind
 
 	if len(pruned) >= limit {
 		m.buckets[key] = pruned
-		retry := pruned[0].Add(window).Sub(now)
-		if retry < time.Second {
-			retry = time.Second
-		}
+		retry := max(pruned[0].Add(window).Sub(now), time.Second)
 		return false, retry, nil
 	}
 

@@ -31,9 +31,7 @@ import (
 	"github.com/looplj/axonhub/internal/log"
 )
 
-var (
-	ErrProviderDisabled = errors.New("selected payment provider is not enabled")
-)
+var ErrProviderDisabled = errors.New("selected payment provider is not enabled")
 
 func (s *Service) ListEnabledPaymentChannels(ctx context.Context) ([]PaymentChannelInfo, error) {
 	rs, err := s.GetSettings(ctx)

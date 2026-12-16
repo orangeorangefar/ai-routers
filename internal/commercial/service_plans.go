@@ -18,6 +18,7 @@ import (
 // another plan is active buying is refused with 409 plan_switch_blocked until it expires.
 type PurchasablePlan struct {
 	Plan
+
 	CanRenew           bool       `json:"can_renew"`            // the user holds this plan: buying extends it
 	RenewExpiresAt     *time.Time `json:"renew_expires_at"`     // the expiry a renewal gives
 	SwitchBlockedUntil *time.Time `json:"switch_blocked_until"` // another plan is active until then

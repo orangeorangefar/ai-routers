@@ -178,7 +178,7 @@ func (fx *tenantFixture) post(t *testing.T, token string, projectID int, query s
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+token)
 	if projectID != 0 {
-		req.Header.Set("X-Project-ID", fmt.Sprintf("gid://axonhub/Project/%d", projectID))
+		req.Header.Set("X-Project-Id", fmt.Sprintf("gid://axonhub/Project/%d", projectID))
 	}
 	w := httptest.NewRecorder()
 	fx.engine.ServeHTTP(w, req)

@@ -122,6 +122,7 @@ func TestAdmission_WalletInDebtBlocksPlanUsers(t *testing.T) {
 // its reservation after admission read the funds of another, before that one reserves.
 type settleBeforeReserve struct {
 	*MemoryReservationStore
+
 	settle func()
 }
 

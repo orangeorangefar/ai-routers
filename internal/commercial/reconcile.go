@@ -319,7 +319,7 @@ func (r *reconciler) settle(ctx context.Context, ul *ent.UsageLog) (done bool, g
 		return true, nil
 	}
 	if errors.Is(err, ErrUnsupportedCurrency) || ctx.Err() != nil {
-		return false, nil
+		return false, nil //nolint:nilerr // hold row until currency config is fixed or context resumes
 	}
 	r.failures[ul.ID]++
 	if r.failures[ul.ID] < reconcileMaxFailures {

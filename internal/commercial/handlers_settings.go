@@ -23,6 +23,7 @@ func (h *Handlers) registerSettingsRoutes(_, m *gin.RouterGroup) {
 // adminSettingsResponse is the masked settings plus the JSON paths the server config locks (read-only in the UI).
 type adminSettingsResponse struct {
 	*RuntimeSettings
+
 	LockedByServer []string `json:"locked_by_server"`
 }
 

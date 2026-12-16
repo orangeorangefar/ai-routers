@@ -79,7 +79,10 @@ func (p *WechatPayProvider) canDownloadCerts() bool {
 // ponytail: one lock per merchant held over the download, so callbacks wait for a refresh; fine at callback rates.
 func (p *WechatPayProvider) platformCert(ctx context.Context, serial string) (*rsa.PublicKey, error) {
 	v, _ := wechatCerts.LoadOrStore(p.apiBase()+"|"+strings.TrimSpace(p.MchID), &wechatCertSet{})
-	set := v.(*wechatCertSet)
+	set, ok := v.(*wechatCertSet)
+	if !ok {
+		set = &wechatCertSet{}
+	}
 	set.mu.Lock()
 	defer set.mu.Unlock()
 	serial = strings.ToUpper(serial)
@@ -104,7 +107,7 @@ func (p *WechatPayProvider) downloadCerts(ctx context.Context) (map[string]*rsa.
 		return nil, fmt.Errorf("wechat platform certificates: %w", err)
 	}
 	if status != http.StatusOK {
-		var e struct{ Code, Message string }
+		var e wechatAPIError
 		_ = json.Unmarshal(body, &e)
 		return nil, fmt.Errorf("wechat platform certificates: HTTP %d %s %s", status, e.Code, e.Message)
 	}

@@ -82,8 +82,10 @@ var accountErrors = []struct {
 	{ErrCaptchaFailed, http.StatusBadRequest, "captcha_failed", ""},
 	{ErrCaptchaUnavailable, http.StatusServiceUnavailable, "captcha_unavailable", ErrCaptchaUnavailable.Error()},
 	// Same answer as any other failed sign-up, so the endpoint does not confirm that an account exists.
-	{ErrEmailAlreadyExists, http.StatusBadRequest, "registration_failed",
-		"registration failed: check your details, or sign in or reset your password if you already have an account"},
+	{
+		ErrEmailAlreadyExists, http.StatusBadRequest, "registration_failed",
+		"registration failed: check your details, or sign in or reset your password if you already have an account",
+	},
 	{ErrNotFound, http.StatusNotFound, "not_found", ""},
 	{ErrLegalOutdated, http.StatusConflict, "legal_outdated", ""},
 	{ErrLegalDocConflict, http.StatusConflict, "legal_doc_conflict", ""},
@@ -95,16 +97,16 @@ var accountErrors = []struct {
 }
 
 func writeAccountError(c *gin.Context, err error) {
-	var rl *RateLimitError
-	if errors.As(err, &rl) {
+	if rl, ok := errors.AsType[*RateLimitError](err); ok {
 		c.Header("Retry-After", strconv.Itoa(max(1, int(math.Ceil(rl.RetryAfter.Seconds())))))
 		c.JSON(http.StatusTooManyRequests, gin.H{"error": err.Error(), "code": "rate_limited"})
 		return
 	}
-	var br *BalanceRemainingError
-	if errors.As(err, &br) {
-		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "balance_remaining",
-			"balance_micro": br.BalanceMicro, "active_subscription": br.ActiveSubscription})
+	if br, ok := errors.AsType[*BalanceRemainingError](err); ok {
+		c.JSON(http.StatusConflict, gin.H{
+			"error": err.Error(), "code": "balance_remaining",
+			"balance_micro": br.BalanceMicro, "active_subscription": br.ActiveSubscription,
+		})
 		return
 	}
 	for _, e := range accountErrors {

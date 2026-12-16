@@ -42,7 +42,7 @@ type reportRange struct {
 }
 
 // newReportRange covers the days from to to, YYYY-MM-DD in zone and both included. An empty to is today at now, an
-// empty from the days days that end with to, 30 when days is 0.
+// empty from covers the requested number of days ending with to, 30 when days is 0.
 func newReportRange(zone *time.Location, from, to string, days int, now time.Time) (reportRange, error) {
 	last := now.In(zone)
 	if to != "" {
@@ -113,8 +113,10 @@ var chargeCostUnknown = fmt.Sprintf(`(c.kind = %s OR c.request_id = 0 OR NOT EXI
 	SELECT 1 FROM commercial_usage_settlements s WHERE s.request_id = c.request_id))`, lit(chargeKindEstimate))
 
 // bonusLedgerTypes lists the ledger entries that grant free credit, for SQL; of admin adjustments only credits count.
-var bonusLedgerTypes = strings.Join([]string{lit(LedgerTypeWelcomeBonus), lit(LedgerTypeRedeem), lit(LedgerTypeInviteRebate),
-	lit(LedgerTypeRebateReversal), lit(LedgerTypeAdminAdjust)}, ", ")
+var bonusLedgerTypes = strings.Join([]string{
+	lit(LedgerTypeWelcomeBonus), lit(LedgerTypeRedeem), lit(LedgerTypeInviteRebate),
+	lit(LedgerTypeRebateReversal), lit(LedgerTypeAdminAdjust),
+}, ", ")
 
 // GetProfitOverview reports the days of r.
 func (s *Store) GetProfitOverview(ctx context.Context, r reportRange) (*ProfitOverview, error) {
@@ -139,7 +141,8 @@ func (s *Store) GetProfitOverview(ctx context.Context, r reportRange) (*ProfitOv
 		table, timeCol, where, sums string
 		add                         func(f *ReportFigures, v []int64)
 	}{
-		{"commercial_usage_settlements", "created_at", "", `COUNT(*), COALESCE(SUM(wallet_deducted_micro), 0),
+		{
+			"commercial_usage_settlements", "created_at", "", `COUNT(*), COALESCE(SUM(wallet_deducted_micro), 0),
 			COALESCE(SUM(CASE WHEN upstream_cost_unknown THEN 0 ELSE upstream_cost_micro END), 0),
 			COALESCE(SUM(retail_charge_micro), 0), COALESCE(SUM(sub_deducted_micro), 0),
 			COALESCE(SUM(CASE WHEN upstream_cost_unknown THEN 1 ELSE 0 END), 0),
@@ -152,13 +155,15 @@ func (s *Store) GetProfitOverview(ctx context.Context, r reportRange) (*ProfitOv
 				f.PlanQuotaUsedMicro += v[4]
 				f.UnknownCostRequests += v[5]
 				f.UnknownCostRetailMicro += v[6]
-			}},
+			},
+		},
 		// A per-call request whose usage settled counts once, by its settlement.
-		{"commercial_request_charges c", "c.created_at", standingCharge, fmt.Sprintf(`COALESCE(SUM(c.wallet_deducted_micro), 0),
+		{
+			"commercial_request_charges c", "c.created_at", standingCharge, fmt.Sprintf(`COALESCE(SUM(c.wallet_deducted_micro), 0),
 			COALESCE(SUM(c.retail_charge_micro), 0), COALESCE(SUM(c.sub_deducted_micro), 0),
 			COALESCE(SUM(CASE WHEN %[1]s THEN 1 ELSE 0 END), 0), COALESCE(SUM(CASE WHEN %[1]s THEN c.retail_charge_micro ELSE 0 END), 0),
 			COALESCE(SUM(CASE WHEN c.kind = %[2]s THEN 1 ELSE 0 END), 0), COALESCE(SUM(CASE WHEN c.kind = %[2]s THEN c.retail_charge_micro ELSE 0 END), 0)`,
-			chargeCostUnknown, lit(chargeKindEstimate)),
+				chargeCostUnknown, lit(chargeKindEstimate)),
 			func(f *ReportFigures, v []int64) {
 				f.WalletRevenueMicro += v[0]
 				f.UsageRetailMicro += v[1]
@@ -168,8 +173,10 @@ func (s *Store) GetProfitOverview(ctx context.Context, r reportRange) (*ProfitOv
 				f.UnknownCostRetailMicro += v[4]
 				f.EstimatedCharges += v[5]
 				f.EstimatedRetailMicro += v[6]
-			}},
-		{"commercial_ledger_entries", "created_at",
+			},
+		},
+		{
+			"commercial_ledger_entries", "created_at",
 			fmt.Sprintf(`entry_type IN (%s, %s, %s, %s)`, lit(LedgerTypePlanPurchase), lit(LedgerTypePlanRefund), lit(LedgerTypeAccountClosure), bonusLedgerTypes),
 			fmt.Sprintf(`COALESCE(SUM(CASE WHEN entry_type = %s THEN retail_charge_micro WHEN entry_type = %s THEN -delta_micro ELSE 0 END), 0),
 				COALESCE(SUM(CASE WHEN entry_type = %s THEN -delta_micro ELSE 0 END), 0),
@@ -179,18 +186,25 @@ func (s *Store) GetProfitOverview(ctx context.Context, r reportRange) (*ProfitOv
 				f.PlanSalesMicro += v[0]
 				f.ForfeitedMicro += v[1]
 				f.BonusMicro += v[2]
-			}},
+			},
+		},
 		// A refund of an order that started a plan deducted no wallet: it takes back plan sales. The rest gave back
 		// credits bought, which were never revenue.
-		{"commercial_refunds", "created_at", fmt.Sprintf(`status <> %s`, lit(RefundStatusFailed)),
+		{
+			"commercial_refunds", "created_at", fmt.Sprintf(`status <> %s`, lit(RefundStatusFailed)),
 			`COALESCE(SUM(CASE WHEN wallet_deducted_micro = 0 THEN amount_micro ELSE 0 END), 0),
 			COALESCE(SUM(CASE WHEN wallet_deducted_micro = 0 THEN 0 ELSE amount_micro END), 0)`,
-			func(f *ReportFigures, v []int64) { f.PlanSalesMicro -= v[0]; f.TopupRefundsMicro += v[1] }},
-		{"commercial_orders", "paid_at", fmt.Sprintf(`status IN (%s, %s, %s)`, lit(OrderStatusPaid), lit(OrderStatusPartiallyRefunded), lit(OrderStatusRefunded)),
+			func(f *ReportFigures, v []int64) { f.PlanSalesMicro -= v[0]; f.TopupRefundsMicro += v[1] },
+		},
+		{
+			"commercial_orders", "paid_at", fmt.Sprintf(`status IN (%s, %s, %s)`, lit(OrderStatusPaid), lit(OrderStatusPartiallyRefunded), lit(OrderStatusRefunded)),
 			`COUNT(*), COALESCE(SUM(amount_micro), 0)`,
-			func(f *ReportFigures, v []int64) { f.PaidOrders += v[0]; f.TopupMicro += v[1] }},
-		{"commercial_rebates", "created_at", "", `COALESCE(SUM(rebate_amount_micro), 0)`,
-			func(f *ReportFigures, v []int64) { f.RebatesMicro += v[0] }},
+			func(f *ReportFigures, v []int64) { f.PaidOrders += v[0]; f.TopupMicro += v[1] },
+		},
+		{
+			"commercial_rebates", "created_at", "", `COALESCE(SUM(rebate_amount_micro), 0)`,
+			func(f *ReportFigures, v []int64) { f.RebatesMicro += v[0] },
+		},
 	}
 	for _, src := range sources {
 		bucket, args := r.dayBucket(src.timeCol)
@@ -259,7 +273,8 @@ func (s *Store) topModels(ctx context.Context, r reportRange, limit int) ([]Mode
 		sql  string
 		scan func(m *ModelProfitSummary, v []int64)
 	}{
-		{`SELECT model_id, COUNT(*), COALESCE(SUM(prompt_tokens + completion_tokens), 0),
+		{
+			`SELECT model_id, COUNT(*), COALESCE(SUM(prompt_tokens + completion_tokens), 0),
 			COALESCE(SUM(CASE WHEN upstream_cost_unknown THEN 0 ELSE upstream_cost_micro END), 0),
 			COALESCE(SUM(retail_charge_micro), 0), COALESCE(SUM(wallet_deducted_micro), 0), COALESCE(SUM(sub_deducted_micro), 0),
 			COALESCE(SUM(CASE WHEN upstream_cost_unknown THEN 1 ELSE 0 END), 0)
@@ -272,8 +287,10 @@ func (s *Store) topModels(ctx context.Context, r reportRange, limit int) ([]Mode
 				m.WalletRevenueMicro += v[4]
 				m.PlanQuotaUsedMicro += v[5]
 				m.UnknownCostRequests += v[6]
-			}},
-		{fmt.Sprintf(`SELECT c.model_id, COALESCE(SUM(CASE WHEN %s THEN 1 ELSE 0 END), 0), COALESCE(SUM(c.prompt_tokens + c.completion_tokens), 0),
+			},
+		},
+		{
+			fmt.Sprintf(`SELECT c.model_id, COALESCE(SUM(CASE WHEN %s THEN 1 ELSE 0 END), 0), COALESCE(SUM(c.prompt_tokens + c.completion_tokens), 0),
 			COALESCE(SUM(c.retail_charge_micro), 0), COALESCE(SUM(c.wallet_deducted_micro), 0), COALESCE(SUM(c.sub_deducted_micro), 0)
 		FROM commercial_request_charges c WHERE %s AND c.created_at >= ? AND c.created_at < ? GROUP BY c.model_id`, chargeCostUnknown, standingCharge),
 			func(m *ModelProfitSummary, v []int64) {
@@ -283,7 +300,8 @@ func (s *Store) topModels(ctx context.Context, r reportRange, limit int) ([]Mode
 				m.UsageRetailMicro += v[2]
 				m.WalletRevenueMicro += v[3]
 				m.PlanQuotaUsedMicro += v[4]
-			}},
+			},
+		},
 	} {
 		if err := eachSum(ctx, s, q.sql, []any{r.start(), r.end()}, func(model string, v []int64) {
 			if byModel[model] == nil {

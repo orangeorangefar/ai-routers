@@ -149,20 +149,27 @@ func TestPlanAndUsagePaths_LockTheWalletBeforeTheSubscription(t *testing.T) {
 	var paths []func() error
 	for i := range n {
 		no := pendingPlanOrder(t, store, user, plan, fmt.Sprintf("ORD-LOCK-%d", i))
-		paths = append(paths,
+		paths = append(
+			paths,
 			func() error { // late usage of an estimate
-				_, err := store.SettleUsage(ctx, UsageSettlement{UsageLogID: 1000 + i, RequestID: 100 + i, UserID: user,
-					ModelID: "m", RequestModel: "m", RetailChargeMicro: 12_000, SpendDay: day})
+				_, err := store.SettleUsage(ctx, UsageSettlement{
+					UsageLogID: 1000 + i, RequestID: 100 + i, UserID: user,
+					ModelID: "m", RequestModel: "m", RetailChargeMicro: 12_000, SpendDay: day,
+				})
 				return err
 			},
 			func() error {
-				_, err := store.SettleUsage(ctx, UsageSettlement{UsageLogID: 2000 + i, RequestID: 200 + i, UserID: user,
-					ModelID: "m", RequestModel: "m", RetailChargeMicro: 10_000, SpendDay: day})
+				_, err := store.SettleUsage(ctx, UsageSettlement{
+					UsageLogID: 2000 + i, RequestID: 200 + i, UserID: user,
+					ModelID: "m", RequestModel: "m", RetailChargeMicro: 10_000, SpendDay: day,
+				})
 				return err
 			},
 			func() error {
-				_, _, err := store.ChargeRequest(ctx, RequestCharge{Key: requestChargeKey(300+i, ""), Kind: chargeKindPerCall,
-					RequestID: 300 + i, UserID: user, ModelID: "m", RetailChargeMicro: 5_000, SpendDay: day})
+				_, _, err := store.ChargeRequest(ctx, RequestCharge{
+					Key: requestChargeKey(300+i, ""), Kind: chargeKindPerCall,
+					RequestID: 300 + i, UserID: user, ModelID: "m", RetailChargeMicro: 5_000, SpendDay: day,
+				})
 				return err
 			},
 			func() error {
@@ -174,8 +181,10 @@ func TestPlanAndUsagePaths_LockTheWalletBeforeTheSubscription(t *testing.T) {
 				return err
 			},
 			func() error { // the inviter's own usage, while the payments above pay it rebates
-				_, err := store.SettleUsage(ctx, UsageSettlement{UsageLogID: 4000 + i, UserID: inviter,
-					ModelID: "m", RequestModel: "m", RetailChargeMicro: 1_000, SpendDay: day})
+				_, err := store.SettleUsage(ctx, UsageSettlement{
+					UsageLogID: 4000 + i, UserID: inviter,
+					ModelID: "m", RequestModel: "m", RetailChargeMicro: 1_000, SpendDay: day,
+				})
 				return err
 			},
 		)
