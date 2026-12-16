@@ -149,7 +149,7 @@ func TestPollOrdersSettlesMissedPayment(t *testing.T) {
 
 	// The buyer pays but the callback never comes: the next poll finds the money.
 	gw.set(func(f *fakeAlipay) { f.paid[ord.OrderNo] = yuan(ord.PayAmountCNYCent) })
-	setOrderTime(t, store, ord.OrderNo, "next_poll_at", time.Now().Add(-time.Second))
+	setOrderTime(t, store, ord.OrderNo, "next_poll_at", time.Now().UTC().Truncate(time.Second).Add(-2*time.Second))
 	svc.runOrderJobs(ctx)
 	got, err := store.GetOrderByNo(ctx, ord.OrderNo)
 	require.NoError(t, err)
@@ -167,7 +167,7 @@ func TestPollOrdersSettlesMissedPayment(t *testing.T) {
 	require.Equal(t, "alipay", alert.Key)
 
 	// Paid orders and orders past the two-hour window are left alone.
-	setOrderTime(t, store, ord.OrderNo, "next_poll_at", time.Now().Add(-time.Second))
+	setOrderTime(t, store, ord.OrderNo, "next_poll_at", time.Now().UTC().Truncate(time.Second).Add(-2*time.Second))
 	svc.runOrderJobs(ctx)
 	require.Equal(t, 2, gw.hitsFor(ord.OrderNo))
 	require.Zero(t, gw.hitsFor(stale.OrderNo))
@@ -202,7 +202,8 @@ func TestClaimOrderPollBacksOffAndClaimsOnce(t *testing.T) {
 	createTestOrder(t, store, Order{OrderNo: "ORD-POLL", UserID: 63, Provider: "alipay", PayURL: "https://openapi.alipay.com/gateway.do?x=1", AmountMicro: 1_000_000, Currency: "CNY"})
 	createTestOrder(t, store, Order{OrderNo: "ORD-NOURL", UserID: 63, Provider: "alipay", AmountMicro: 1_000_000, Currency: "CNY"})
 	createTestOrder(t, store, Order{OrderNo: "ORD-SBX", UserID: 63, Provider: "sandbox", PayURL: "https://x/?sandbox_order=1", AmountMicro: 1_000_000, Currency: "CNY"})
-	created := time.Now().UTC().Add(-time.Minute)
+	// Truncate to whole seconds so MySQL TIMESTAMP (0 fractional digits) does not round created_at past now-1m.
+	created := time.Now().UTC().Truncate(time.Second).Add(-time.Minute)
 	for _, no := range []string{"ORD-POLL", "ORD-NOURL", "ORD-SBX"} {
 		setOrderTime(t, store, no, "created_at", created)
 	}

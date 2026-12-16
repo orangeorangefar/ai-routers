@@ -248,7 +248,7 @@ const (
 func setRefundPollDue(t *testing.T, store *Store, refundNo string) {
 	t.Helper()
 	_, err := store.db.ExecContext(context.Background(), store.rebind(`UPDATE commercial_refunds SET next_poll_at = ? WHERE refund_no = ?`),
-		time.Now().UTC().Add(-time.Second), refundNo)
+		time.Now().UTC().Truncate(time.Second).Add(-2*time.Second), refundNo)
 	require.NoError(t, err)
 }
 

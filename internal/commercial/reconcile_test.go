@@ -108,7 +108,7 @@ func TestReconcile_SettlesWhatTheRequestPathMissed(t *testing.T) {
 	playground := e.usage(nil, player, 0.01, 10*time.Minute)
 	recent := e.usage(tenantKey, nil, 0.01, 5*time.Second)
 	estimateID, _, err := e.store.InsertPendingEstimate(ctx, RequestCharge{Key: "corr:lost-timer", UserID: tenant.ID, ModelID: "m", RetailChargeMicro: 5_000},
-		time.Now().In(time.FixedZone("UTC+8", 8*60*60)).Add(-time.Second)) // a server not running in UTC
+		time.Now().In(time.FixedZone("UTC+8", 8*60*60)).Truncate(time.Second).Add(-2*time.Second)) // a server not running in UTC
 	require.NoError(t, err)
 
 	require.NoError(t, e.r.reconcile(ctx))

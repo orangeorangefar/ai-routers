@@ -173,7 +173,7 @@ func TestValidateSession_CacheAndFailures(t *testing.T) {
 	hourAgo := time.Now().Add(-time.Hour)
 
 	require.NoError(t, svc.ValidateSession(ctx, 1, hourAgo))
-	require.NoError(t, store.RevokeSessions(ctx, 1, time.Now(), 0), "as another replica would")
+	require.NoError(t, store.RevokeSessions(ctx, 1, time.Now().UTC().Truncate(time.Second), 0), "as another replica would")
 	require.NoError(t, svc.ValidateSession(ctx, 1, hourAgo), "seen only after the cache period")
 	svc.acct.revocations.loadedAt = time.Now().Add(-sessionRevocationTTL)
 	require.ErrorIs(t, svc.ValidateSession(ctx, 1, hourAgo), ErrSessionRevoked)
