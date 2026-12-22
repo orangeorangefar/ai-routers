@@ -4,6 +4,7 @@
 //   internal/commercial/payment/alipay.go
 //   internal/commercial/payment/wechat.go
 //   internal/commercial/payment/stripe.go
+//   internal/commercial/payment/nowpayments.go
 //   internal/commercial/service_orders.go
 // 注意事项:
 //   查单、关单和退款的答复不验签、只信 TLS：doQuery 要求 https（测试用的回环地址除外）且不跟随重定向；
@@ -35,9 +36,9 @@ import (
 type CheckoutRequest struct {
 	OrderNo        string
 	Subject        string
-	PayChannel     string // "alipay" | "wxpay" | "card" | "sandbox"
+	PayChannel     string // "alipay" | "wxpay" | "card" | "crypto" | "sandbox"
 	AmountCNYCents int64  // Used by CNY providers (EasyPay, Alipay, WeChat)
-	AmountUSDCents int64  // Used by USD providers (Stripe)
+	AmountUSDCents int64  // Used by USD providers (Stripe, NOWPayments)
 	Currency       string // "CNY" | "USD"
 	NotifyURL      string
 	ReturnURL      string
@@ -113,17 +114,21 @@ func ClaimedOrderNo(r *http.Request, body []byte) string {
 	}
 	if no == "" {
 		var evt struct {
-			Data struct {
+			OrderID string `json:"order_id"`
+			Data    struct {
 				Object struct {
 					ClientReferenceID string            `json:"client_reference_id"`
 					Metadata          map[string]string `json:"metadata"`
 				} `json:"object"`
 			} `json:"data"`
 		}
-		if json.Unmarshal(body, &evt) == nil { // Stripe
+		if json.Unmarshal(body, &evt) == nil { // Stripe, NOWPayments
 			no = evt.Data.Object.Metadata["order_no"]
 			if no == "" {
 				no = evt.Data.Object.ClientReferenceID
+			}
+			if no == "" {
+				no = evt.OrderID
 			}
 		}
 	}
@@ -201,6 +206,12 @@ type Provider interface {
 	Refund(ctx context.Context, req RefundRequest) (*RefundResult, error)
 	// QueryRefund asks about a refund sent before; RefundNotFound means the gateway never got it.
 	QueryRefund(ctx context.Context, req RefundRequest) (*RefundResult, error)
+}
+
+// CredentialTester is optionally implemented by gateways that validate credentials without QueryOrder
+// (for example, invoice-based gateways where a payment ID is only created after the payer chooses a coin).
+type CredentialTester interface {
+	TestCredentials(ctx context.Context) (string, error)
 }
 
 var (

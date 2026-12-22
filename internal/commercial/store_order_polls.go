@@ -39,10 +39,10 @@ type orderPoll struct {
 func (s *Store) DueOrderPolls(ctx context.Context, now time.Time, limit int) ([]orderPoll, error) {
 	rows, err := s.db.QueryContext(ctx, s.rebind(`
 		SELECT order_no, poll_attempts FROM commercial_orders
-		WHERE status IN (?, ?, ?) AND provider <> ? AND created_at > ? AND (pay_url <> '' OR qr_code <> '')
+		WHERE status IN (?, ?, ?) AND provider NOT IN (?, ?) AND created_at > ? AND (pay_url <> '' OR qr_code <> '')
 		  AND (next_poll_at <= ? OR (next_poll_at IS NULL AND created_at <= ?))
 		ORDER BY id LIMIT ?
-	`), OrderStatusPending, OrderStatusExpired, OrderStatusCancelled, "sandbox", now.Add(-orderPollWindow), now, now.Add(-orderPollDelays[0]), limit)
+	`), OrderStatusPending, OrderStatusExpired, OrderStatusCancelled, "sandbox", "nowpayments", now.Add(-orderPollWindow), now, now.Add(-orderPollDelays[0]), limit)
 	if err != nil {
 		return nil, err
 	}

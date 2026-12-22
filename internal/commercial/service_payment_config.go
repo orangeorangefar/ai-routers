@@ -49,7 +49,7 @@ var (
 // rather than on the first payment. An enabled channel needs every field its checkout and callbacks use;
 // any field filled in must have the right format.
 func validatePaymentSettings(p *PaymentProviderSettings) error {
-	for _, f := range []*string{&p.EasyPayBaseURL, &p.EasyPayPID, &p.AlipayAppID, &p.AlipayGatewayURL, &p.WechatAppID, &p.WechatMchID, &p.WechatSerialNo, &p.WechatPublicKeyID} {
+	for _, f := range []*string{&p.EasyPayBaseURL, &p.EasyPayPID, &p.AlipayAppID, &p.AlipayGatewayURL, &p.WechatAppID, &p.WechatMchID, &p.WechatSerialNo, &p.WechatPublicKeyID, &p.NowPaymentsBaseURL} {
 		*f = strings.TrimSpace(*f)
 	}
 	type field struct{ name, value string } // name is the JSON name under payment
@@ -67,6 +67,7 @@ func validatePaymentSettings(p *PaymentProviderSettings) error {
 			{"wechat_private_key", p.WechatPrivateKey},
 		}},
 		{p.StripeEnabled, []field{{"stripe_secret_key", p.StripeSecretKey}, {"stripe_webhook_secret", p.StripeWebhookSecret}}},
+		{p.NowPaymentsEnabled, []field{{"nowpayments_api_key", p.NowPaymentsAPIKey}, {"nowpayments_ipn_secret", p.NowPaymentsIPNSecret}}},
 	}
 	for _, c := range channels {
 		for _, f := range c.fields {
@@ -76,14 +77,16 @@ func validatePaymentSettings(p *PaymentProviderSettings) error {
 		}
 	}
 
-	for _, f := range []field{{"easypay_base_url", p.EasyPayBaseURL}, {"alipay_gateway_url", p.AlipayGatewayURL}} {
+	for _, f := range []field{{"easypay_base_url", p.EasyPayBaseURL}, {"alipay_gateway_url", p.AlipayGatewayURL}, {"nowpayments_base_url", p.NowPaymentsBaseURL}} {
 		if err := validateOptionalHTTPURL(f.value, false); err != nil {
 			return &settingError{"payment." + f.name, err.Error()}
 		}
 	}
-	if raw := strings.TrimSpace(p.EasyPayBaseURL); raw != "" {
-		if u, err := url.Parse(raw); err == nil && strings.EqualFold(u.Scheme, "http") && !isLoopbackHost(u.Hostname()) {
-			return &settingError{"payment.easypay_base_url", "must use https (http is only allowed for loopback addresses)"}
+	for _, f := range []field{{"easypay_base_url", p.EasyPayBaseURL}, {"nowpayments_base_url", p.NowPaymentsBaseURL}} {
+		if raw := strings.TrimSpace(f.value); raw != "" {
+			if u, err := url.Parse(raw); err == nil && strings.EqualFold(u.Scheme, "http") && !isLoopbackHost(u.Hostname()) {
+				return &settingError{"payment." + f.name, "must use https (http is only allowed for loopback addresses)"}
+			}
 		}
 	}
 	if err := checkKeyPair("alipay_private_key", p.AlipayPrivateKey, "alipay_public_key", p.AlipayPublicKey,
@@ -168,6 +171,13 @@ func (s *Service) TestPaymentChannel(ctx context.Context, providerName string) (
 	provider, err := paymentProvider(rs, providerName)
 	if err != nil {
 		return "", err
+	}
+	if tester, ok := provider.(payment.CredentialTester); ok {
+		status, err := tester.TestCredentials(ctx)
+		if err != nil {
+			return "", fmt.Errorf("%w: %w", ErrGatewayQuery, err)
+		}
+		return status, nil
 	}
 	probe := fmt.Sprintf("TEST%s%s", time.Now().UTC().Format("20060102150405"), generateCode("", 4))
 	res, err := provider.QueryOrder(ctx, probe, "cs_"+probe) // Stripe looks orders up by session id

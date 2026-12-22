@@ -21,6 +21,7 @@ func TestClaimedOrderNo(t *testing.T) {
 	require.Equal(t, "ORD2", ClaimedOrderNo(post, []byte("app_id=1&out_trade_no=ORD2&sign=x")))
 	require.Equal(t, "ORD3", ClaimedOrderNo(post, []byte(`{"data":{"object":{"metadata":{"order_no":"ORD3"},"client_reference_id":"X"}}}`)))
 	require.Equal(t, "ORD4", ClaimedOrderNo(post, []byte(`{"data":{"object":{"client_reference_id":"ORD4"}}}`)))
+	require.Equal(t, "ORD5", ClaimedOrderNo(post, []byte(`{"order_id":"ORD5","payment_status":"finished"}`)))
 
 	// WeChat encrypts the order number; garbage, oversized or odd values are dropped.
 	require.Empty(t, ClaimedOrderNo(post, []byte(`{"resource":{"ciphertext":"abc"}}`)))

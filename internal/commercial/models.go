@@ -75,6 +75,11 @@ type PaymentProviderSettings struct {
 	StripeSecretKey     string `json:"stripe_secret_key,omitempty"`
 	StripeWebhookSecret string `json:"stripe_webhook_secret,omitempty"`
 
+	NowPaymentsEnabled   bool   `json:"nowpayments_enabled"`
+	NowPaymentsAPIKey    string `json:"nowpayments_api_key,omitempty"`
+	NowPaymentsIPNSecret string `json:"nowpayments_ipn_secret,omitempty"`
+	NowPaymentsBaseURL   string `json:"nowpayments_base_url"`
+
 	SandboxEnabled bool `json:"sandbox_enabled"`
 }
 

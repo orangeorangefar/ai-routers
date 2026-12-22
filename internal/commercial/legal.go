@@ -410,7 +410,7 @@ While {{brand}} employs adaptive latency routing and automatic failover across u
 
 ## 3. 第三方支付安全
 
-充值支付由您选择的第三方支付网关（支付宝、微信支付、Stripe 或易支付）独立完成，{{brand}} 不存储任何银行卡号或支付密码。
+充值支付由您选择的第三方支付网关（支付宝、微信支付、Stripe、NOWPayments 或易支付）独立完成，{{brand}} 不存储任何银行卡号或支付密码。
 
 ## 4. 数据安全与删除申请
 
@@ -430,7 +430,7 @@ Gateway logs record model IDs, token counts, latency, and settlement amounts for
 
 ## 3. Payment Processing
 
-Checkout transactions are processed through configured third-party gateways (Alipay, WeChat Pay, Stripe, or EasyPay). {{brand}} never stores raw bank card numbers or payment passwords.
+Checkout transactions are processed through configured third-party gateways (Alipay, WeChat Pay, Stripe, NOWPayments, or EasyPay). {{brand}} never stores raw bank card numbers or payment passwords.
 
 ## 4. Security & Data Inquiries
 

@@ -42,7 +42,7 @@ func (s *Service) ListEnabledPaymentChannels(ctx context.Context) ([]PaymentChan
 		return nil, err
 	}
 	p := rs.Payment
-	channels := make([]PaymentChannelInfo, 0, 5)
+	channels := make([]PaymentChannelInfo, 0, 6)
 
 	if p.AlipayEnabled {
 		channels = append(channels, PaymentChannelInfo{
@@ -75,6 +75,13 @@ func (s *Service) ListEnabledPaymentChannels(ctx context.Context) ([]PaymentChan
 		})
 	}
 
+	if p.NowPaymentsEnabled {
+		channels = append(channels, PaymentChannelInfo{
+			Provider: "nowpayments", PayChannel: "crypto",
+			LabelZh: "加密货币（NOWPayments）", LabelEn: "Crypto (NOWPayments)", Currency: "USD",
+		})
+	}
+
 	if p.SandboxEnabled {
 		channels = append(channels, PaymentChannelInfo{
 			Provider: "sandbox", PayChannel: "sandbox",
@@ -90,7 +97,7 @@ func checkoutProvider(rs *RuntimeSettings, providerName string) (payment.Provide
 	name := strings.ToLower(strings.TrimSpace(providerName))
 	enabled := map[string]bool{
 		"easypay": p.EasyPayEnabled, "alipay": p.AlipayEnabled, "wechat": p.WechatEnabled,
-		"stripe": p.StripeEnabled, "sandbox": p.SandboxEnabled,
+		"stripe": p.StripeEnabled, "nowpayments": p.NowPaymentsEnabled, "sandbox": p.SandboxEnabled,
 	}[name]
 	if !enabled {
 		return nil, ErrProviderDisabled
@@ -124,6 +131,14 @@ func paymentProvider(rs *RuntimeSettings, providerName string) (payment.Provider
 	case "stripe":
 		return &payment.StripeProvider{
 			SecretKey: p.StripeSecretKey, WebhookSecret: p.StripeWebhookSecret, APIBaseURL: gatewayAPIBases["stripe"],
+		}, nil
+	case "nowpayments":
+		baseURL := p.NowPaymentsBaseURL
+		if override := gatewayAPIBases["nowpayments"]; override != "" {
+			baseURL = override
+		}
+		return &payment.NowPaymentsProvider{
+			APIKey: p.NowPaymentsAPIKey, IPNSecret: p.NowPaymentsIPNSecret, APIBaseURL: baseURL,
 		}, nil
 	case "sandbox":
 		return &payment.SandboxProvider{}, nil
@@ -186,7 +201,7 @@ func (s *Service) CreateOrder(ctx context.Context, userID int, input CreateOrder
 	}
 
 	currency := "CNY"
-	if provider.Name() == "stripe" {
+	if provider.Name() == "stripe" || provider.Name() == "nowpayments" {
 		currency = "USD"
 	}
 	cnyCents := MicroUSDToCNYCents(amountMicro, rs.CNYPerUSD)
@@ -284,6 +299,8 @@ func resolveOrderPayChannel(rs *RuntimeSettings, providerName, rawChannel string
 			payChannel = "wxpay"
 		case "stripe":
 			payChannel = "card"
+		case "nowpayments":
+			payChannel = "crypto"
 		case "sandbox":
 			payChannel = "sandbox"
 		case "easypay":

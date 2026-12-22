@@ -49,6 +49,8 @@ func (rs *RuntimeSettings) secretFields() []*string {
 
 		// payments
 		&p.WechatPublicKey,
+		&p.NowPaymentsAPIKey,
+		&p.NowPaymentsIPNSecret,
 
 		// security
 
