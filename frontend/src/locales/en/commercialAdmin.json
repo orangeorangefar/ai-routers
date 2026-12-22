@@ -582,11 +582,12 @@
         "USD": "US dollar (USD)"
       },
       "payment": {
-        "desc": "Secrets show as ***: leave them to keep them, clear and save to remove them. “Test” uses the saved config and only proves the query credentials; the Alipay public key, WeChat APIv3 key and platform key, and the Stripe webhook secret are only format-checked on save.",
+        "desc": "Secrets show as ***: leave them to keep them, clear and save to remove them. “Test” uses the saved config and only proves the API/query credentials; the Alipay public key, WeChat APIv3 key and platform key, Stripe webhook secret, and NOWPayments IPN secret are only verified by format check or live callbacks.",
         "easypay": "EasyPay",
         "alipay": "Alipay",
         "wechat": "WeChat Pay",
         "stripe": "Stripe",
+        "nowpayments": "NOWPayments (Crypto)",
         "test": "Test",
         "testOk": "Connected (trade status: {{status}})",
         "testFailed": "Connection failed",
@@ -900,6 +901,21 @@
           "stripe_webhook_secret": {
             "label": "Webhook signing secret",
             "hint": "Starts with whsec_"
+          },
+          "nowpayments_enabled": {
+            "label": "Enable NOWPayments"
+          },
+          "nowpayments_api_key": {
+            "label": "API key",
+            "hint": "From NOWPayments Store Settings → API keys"
+          },
+          "nowpayments_ipn_secret": {
+            "label": "IPN secret key",
+            "hint": "From NOWPayments Store Settings → Instant Payment Notifications"
+          },
+          "nowpayments_base_url": {
+            "label": "API base URL",
+            "hint": "Optional: blank uses https://api.nowpayments.io (use https://api-sandbox.nowpayments.io for sandbox)"
           }
         }
       }

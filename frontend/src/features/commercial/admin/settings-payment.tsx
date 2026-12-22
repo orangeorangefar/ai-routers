@@ -1,4 +1,4 @@
-// 职责: 设置页的支付渠道部分：沙箱、易支付、支付宝（含手机网站支付）、微信支付（证书模式与公钥模式、H5）、Stripe，每个渠道可测试连通性。
+// 职责: 设置页的支付渠道部分：沙箱、易支付、支付宝（含手机网站支付）、微信支付（证书模式与公钥模式、H5）、Stripe、NOWPayments（加密货币），每个渠道可测试连通性。
 // 关联文件:
 //   frontend/src/features/commercial/admin/settings-fields.tsx
 //   frontend/src/features/commercial/admin/admin-api.ts
@@ -105,6 +105,13 @@ export function PaymentSettings() {
           <SwitchSetting k='payment.stripe_enabled' className='sm:col-span-2' />
           <SecretSetting k='payment.stripe_secret_key' />
           <SecretSetting k='payment.stripe_webhook_secret' />
+        </ChannelCard>
+
+        <ChannelCard provider='nowpayments'>
+          <SwitchSetting k='payment.nowpayments_enabled' className='sm:col-span-2' />
+          <SecretSetting k='payment.nowpayments_api_key' />
+          <SecretSetting k='payment.nowpayments_ipn_secret' />
+          <TextSetting k='payment.nowpayments_base_url' placeholder='https://api.nowpayments.io' className='sm:col-span-2' />
         </ChannelCard>
       </CardContent>
     </Card>

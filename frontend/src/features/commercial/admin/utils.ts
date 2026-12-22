@@ -145,6 +145,10 @@ export const SETTING_FIELDS: Record<string, SettingKind> = {
   'payment.stripe_enabled': 'bool',
   'payment.stripe_secret_key': 'secret',
   'payment.stripe_webhook_secret': 'secret',
+  'payment.nowpayments_enabled': 'bool',
+  'payment.nowpayments_api_key': 'secret',
+  'payment.nowpayments_ipn_secret': 'secret',
+  'payment.nowpayments_base_url': 'text',
 };
 
 export type SettingsForm = Record<string, string | boolean>;

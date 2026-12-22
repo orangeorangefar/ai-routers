@@ -293,6 +293,10 @@ export interface PaymentProviderSettings {
   stripe_enabled: boolean;
   stripe_secret_key?: string;
   stripe_webhook_secret?: string;
+  nowpayments_enabled: boolean;
+  nowpayments_api_key?: string;
+  nowpayments_ipn_secret?: string;
+  nowpayments_base_url: string;
   sandbox_enabled: boolean;
 }
 

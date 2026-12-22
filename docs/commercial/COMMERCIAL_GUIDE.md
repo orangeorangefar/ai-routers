@@ -100,6 +100,7 @@ Register these callback URLs with each provider (replace `https://api.example.co
 - 支付宝 / Alipay: `https://api.example.com/commercial/payments/webhook/alipay`
 - 微信支付 / WeChat Pay: `https://api.example.com/commercial/payments/webhook/wechat`
 - Stripe: `https://api.example.com/commercial/payments/webhook/stripe`，订阅 8 个事件 / subscribed to 8 events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `charge.refunded`, `charge.dispute.created`, `charge.dispute.updated`, `charge.dispute.closed`
+- NOWPayments（加密货币 / Crypto）: `https://api.example.com/commercial/payments/webhook/nowpayments`（下单自动携带 `ipn_callback_url`；使用 IPN Secret 做 HMAC-SHA512 验签 / sent automatically via `ipn_callback_url`; verified with HMAC-SHA512 using the IPN secret）
 
 ### 运营安全检查清单 / Operations checklist
 

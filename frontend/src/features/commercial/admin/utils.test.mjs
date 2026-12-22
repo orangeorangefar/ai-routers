@@ -43,7 +43,15 @@ const settings = {
   smtp_password: '***',
   default_currency: 'CNY',
   locked_by_server: ['payment.sandbox_enabled'],
-  payment: { easypay_key: '***', easypay_enabled: true, sandbox_enabled: false },
+  payment: {
+    easypay_key: '***',
+    easypay_enabled: true,
+    nowpayments_enabled: true,
+    nowpayments_api_key: '***',
+    nowpayments_ipn_secret: '***',
+    nowpayments_base_url: 'https://api-sandbox.nowpayments.io',
+    sandbox_enabled: false,
+  },
 };
 
 test('settings round-trip keeps unknown fields, secrets and nulls', () => {
@@ -52,6 +60,9 @@ test('settings round-trip keeps unknown fields, secrets and nulls', () => {
   assert.equal(form.new_account_max_topup_micro, '200');
   assert.equal(form.rebate_first_order_only, true);
   assert.equal(form['payment.easypay_key'], '***');
+  assert.equal(form['payment.nowpayments_api_key'], '***');
+  assert.equal(form['payment.nowpayments_ipn_secret'], '***');
+  assert.equal(form['payment.nowpayments_base_url'], 'https://api-sandbox.nowpayments.io');
 
   const out = formToSettings({ ...form, welcome_credit_micro_usd: '1.5' }, settings);
   assert.ok('payload' in out);
@@ -64,6 +75,10 @@ test('settings round-trip keeps unknown fields, secrets and nulls', () => {
   assert.equal(p.smtp_password, '***', 'masked secrets go back as *** so the server keeps them');
   assert.equal(p.payment.easypay_key, '***');
   assert.equal(p.payment.easypay_enabled, true);
+  assert.equal(p.payment.nowpayments_enabled, true);
+  assert.equal(p.payment.nowpayments_api_key, '***');
+  assert.equal(p.payment.nowpayments_ipn_secret, '***');
+  assert.equal(p.payment.nowpayments_base_url, 'https://api-sandbox.nowpayments.io');
   assert.equal(p.rebate_first_order_only, true);
   assert.equal(settings.welcome_credit_micro_usd, 0, 'the original is not mutated');
   assert.equal(Object.keys(SETTING_FIELDS).filter((k) => !(k in form)).length, 0);

@@ -582,11 +582,12 @@
         "USD": "美元 (USD)"
       },
       "payment": {
-        "desc": "密钥以 *** 显示：不改动则保留，清空后保存即删除。“测试连通性”使用已保存的配置，只验证查单凭据；支付宝公钥、微信 APIv3 密钥与平台公钥、Stripe Webhook 密钥只在保存时校验格式。",
+        "desc": "密钥以 *** 显示：不改动则保留，清空后保存即删除。“测试连通性”使用已保存的配置，只验证 API / 查单凭据；支付宝公钥、微信 APIv3 密钥与平台公钥、Stripe Webhook 密钥和 NOWPayments IPN 密钥需靠格式校验或真实回调验证。",
         "easypay": "易支付",
         "alipay": "支付宝",
         "wechat": "微信支付",
         "stripe": "Stripe",
+        "nowpayments": "NOWPayments（加密货币）",
         "test": "测试连通性",
         "testOk": "连接正常（交易状态：{{status}}）",
         "testFailed": "连接失败",
@@ -900,6 +901,21 @@
           "stripe_webhook_secret": {
             "label": "Webhook 签名密钥",
             "hint": "以 whsec_ 开头"
+          },
+          "nowpayments_enabled": {
+            "label": "启用 NOWPayments"
+          },
+          "nowpayments_api_key": {
+            "label": "API Key",
+            "hint": "在 NOWPayments 商户后台 Store Settings → API keys 中获取"
+          },
+          "nowpayments_ipn_secret": {
+            "label": "IPN 签名密钥",
+            "hint": "在 NOWPayments 商户后台 Store Settings → Instant Payment Notifications 中获取"
+          },
+          "nowpayments_base_url": {
+            "label": "API 地址",
+            "hint": "可选：留空默认 https://api.nowpayments.io（测试环境填 https://api-sandbox.nowpayments.io）"
           }
         }
       }

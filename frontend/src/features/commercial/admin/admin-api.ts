@@ -123,6 +123,10 @@ export interface PaymentSettings {
   stripe_enabled: boolean;
   stripe_secret_key: string;
   stripe_webhook_secret: string;
+  nowpayments_enabled: boolean;
+  nowpayments_api_key: string;
+  nowpayments_ipn_secret: string;
+  nowpayments_base_url: string;
   sandbox_enabled: boolean;
 }
 
@@ -132,7 +136,7 @@ export interface AdminSettings extends Record<string, unknown> {
   locked_by_server?: string[];
 }
 
-export type PaymentProvider = 'easypay' | 'alipay' | 'wechat' | 'stripe';
+export type PaymentProvider = 'easypay' | 'alipay' | 'wechat' | 'stripe' | 'nowpayments';
 
 export interface ChannelTestResult {
   ok: boolean;

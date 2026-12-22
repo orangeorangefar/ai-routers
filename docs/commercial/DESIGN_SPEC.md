@@ -51,6 +51,7 @@ internal/commercial/
     ├── alipay.go                      # Alipay RSA2 page.pay / wap.pay, query, refund
     ├── wechat.go, wechat_certs.go     # WeChat Pay APIv3 Native / H5, AEAD_AES_256_GCM, platform certificates
     ├── stripe.go                      # Stripe Checkout and webhook signature verification
+    ├── nowpayments.go                 # NOWPayments hosted crypto invoices and HMAC-SHA512 IPN verification
     └── sandbox.go                     # local and CI test gateway (opt-in)
 ```
 

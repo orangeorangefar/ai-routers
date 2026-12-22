@@ -160,7 +160,7 @@ docker compose -f docker-compose.prod.yml ps
 - 生成：`openssl rand -hex 32`（64 位 hex），也接受 32 字节的 base64。其他字符串只做一次不加盐的 SHA-256，短于 32 个字符时启动告警；不要用口令。
 - 保管：离线备份（如密码管理器或离线介质），不要和数据库转储放在同一处，转储加上密钥就等于明文。所有副本必须用同一个值。
 - 加密范围：
-  - 运行时设置里的密钥字段：`payment.easypay_key`、`payment.alipay_private_key`、`payment.alipay_public_key`、`payment.wechat_apiv3_key`、`payment.wechat_private_key`、`payment.wechat_platform_pub`、`payment.wechat_public_key`、`payment.stripe_secret_key`、`payment.stripe_webhook_secret`、`alert_webhook_url`、`alert_webhook_secret`、`smtp_password`、`turnstile_secret_key`。在后台保存设置时加密，库里以 `enc:v1:` 开头；此外配置了 `commercial.secret_key` 后，网关启动时会通过 `backfillSettingsSecretsHook` 自动把存量明文密钥字段回填加密，无需等人工重新保存。
+  - 运行时设置里的密钥字段：`payment.easypay_key`、`payment.alipay_private_key`、`payment.alipay_public_key`、`payment.wechat_apiv3_key`、`payment.wechat_private_key`、`payment.wechat_platform_pub`、`payment.wechat_public_key`、`payment.stripe_secret_key`、`payment.stripe_webhook_secret`、`payment.nowpayments_api_key`、`payment.nowpayments_ipn_secret`、`alert_webhook_url`、`alert_webhook_secret`、`smtp_password`、`turnstile_secret_key`。在后台保存设置时加密，库里以 `enc:v1:` 开头；此外配置了 `commercial.secret_key` 后，网关启动时会通过 `backfillSettingsSecretsHook` 自动把存量明文密钥字段回填加密，无需等人工重新保存。
   - 用户 TOTP 两步验证密钥：`commercial_user_mfa.secret_enc`（同样以 `enc:v1:` 开头；恢复码只存单向哈希）。
   - 渠道凭证（API Key、OAuth 令牌、服务账号 JSON 等），由 `commercial.encrypt_channel_credentials` 控制，见下文。代理密码、覆盖请求头等渠道设置不在加密范围内。
 - 主密钥不对或丢失时：
@@ -306,11 +306,11 @@ curl -sS https://api.example.com/admin/commercial/manage/settings -H "Authorizat
 
 ### 12. 支付回调与渠道开通
 
-- 回调地址是 `https://<域名>/commercial/payments/webhook/<渠道>`，渠道为 `easypay`、`alipay`、`wechat`、`stripe`。下单时网关按 `public_web_base_url` → `server.public_url` → 当前请求的 `Host` 顺序拼出回调地址和付款后的返回页 `/billing?order=<订单号>`，所以它必须是公网可访问的 HTTPS 地址，并且 `server.trusted_proxies` 要正确。开始收款前一定要配置它：两者都为空时下单的人改个 Host 头，就能让自己订单的返回页指向别的网站。公开品牌信息（`/commercial/public/brand`）的 API 地址只取 `public_api_base_url` 或 `public_web_base_url`，都没配置时为空，页面改用浏览器当前的地址。
+- 回调地址是 `https://<域名>/commercial/payments/webhook/<渠道>`，渠道为 `easypay`、`alipay`、`wechat`、`stripe`、`nowpayments`。下单时网关按 `public_web_base_url` → `server.public_url` → 当前请求的 `Host` 顺序拼出回调地址和付款后的返回页 `/billing?order=<订单号>`，所以它必须是公网可访问的 HTTPS 地址，并且 `server.trusted_proxies` 要正确。开始收款前一定要配置它：两者都为空时下单的人改个 Host 头，就能让自己订单的返回页指向别的网站。公开品牌信息（`/commercial/public/brand`）的 API 地址只取 `public_api_base_url` 或 `public_web_base_url`，都没配置时为空，页面改用浏览器当前的地址。
 - 回调必须能从公网通过 HTTPS 访问到网关：不要被防火墙、WAF、CDN 的人机校验或额外的认证拦住。nginx 对这条路径只做每 IP 10 次/秒的限流（第 4 节）。
 - 订单在下单 30 分钟后过期。下单后 2 小时内，网关会按 1、2、5、10 分钟递增、之后每 30 分钟一次的间隔主动查单（已过期、已取消的订单也查），查到已付就入账并告警 `payment_callback_missed`。Owner 也可以用 `POST /admin/commercial/manage/orders/<订单号>/sync` 立即查单。
 - 保存渠道配置后，用 `POST /admin/commercial/manage/payment-channels/<渠道>/test` 检查凭证。它只能证明查单用到的凭证可用；支付宝公钥、微信 APIv3 密钥和平台公钥、Stripe 的 `whsec_` 只在回调验签时用到，要靠一笔真实的小额付款验证。
-- 每个渠道在后台有各自的开关（`payment.easypay_enabled`、`payment.alipay_enabled`、`payment.wechat_enabled`、`payment.stripe_enabled`）。人民币渠道（支付宝、微信支付、易支付）按 `cny_per_usd` 把订单金额换算成人民币收款；Stripe 按美元收款。
+- 每个渠道在后台有各自的开关（`payment.easypay_enabled`、`payment.alipay_enabled`、`payment.wechat_enabled`、`payment.stripe_enabled`、`payment.nowpayments_enabled`）。人民币渠道（支付宝、微信支付、易支付）按 `cny_per_usd` 把订单金额换算成人民币收款；Stripe 和 NOWPayments 按美元标价收款。
 
 支付宝：
 
@@ -335,6 +335,12 @@ Stripe：
 
 - `stripe_secret_key` 以 `sk_live_` 或 `rk_live_` 开头（测试用 `sk_test_`、`rk_test_`），`stripe_webhook_secret` 以 `whsec_` 开头。
 - 在 Stripe 后台为 `https://<域名>/commercial/payments/webhook/stripe` 添加 Webhook 端点，订阅以下 8 个事件：`checkout.session.completed`、`checkout.session.async_payment_succeeded`、`checkout.session.async_payment_failed`、`checkout.session.expired`、`charge.refunded`、`charge.dispute.created`、`charge.dispute.updated`、`charge.dispute.closed`。
+
+NOWPayments（加密货币）：
+
+- 在 NOWPayments 商户后台 **Store Settings** 生成 `API Key`（填到 `nowpayments_api_key`）和 `IPN Secret Key`（填到 `nowpayments_ipn_secret`），并在后台启用收款币种（如 `USDTTRC20`、`USDCSOL`、`BTC`、`ETH` 等）。
+- 回调地址为 `https://<域名>/commercial/payments/webhook/nowpayments`（下单时会自动通过 `ipn_callback_url` 下发，也可在 NOWPayments 后台填作默认 IPN URL）；验签使用规范化 JSON 排序后的 HMAC-SHA512（`x-nowpayments-sig`），仅在 `payment_status=finished` 且美元金额一致时入账，`partially_paid` / `waiting` / `confirming` 不会自动入账。
+- `nowpayments_base_url` 留空使用生产地址 `https://api.nowpayments.io`，联调沙箱时可填 `https://api-sandbox.nowpayments.io`（必须为 `https://`，本地测试回环地址除外）。渠道测试会调用 `GET /v1/merchant/coins` 验证 API Key。加密货币订单不支持自动退款，如需退款请在线下/钱包侧退回后再在后台以 `offline: true` 登记。
 
 ### 13. 告警
 
@@ -556,7 +562,7 @@ The master key is `commercial.secret_key`. Provide it only through the `AXONHUB_
 - Generate it with `openssl rand -hex 32` (64 hex characters); the base64 of 32 bytes works too. Any other string is hashed once with unsalted SHA-256, and one shorter than 32 characters logs a warning at startup; do not use a passphrase.
 - Keep it offline (for example in a password manager or on offline media) and away from the database dumps: a dump together with the key is as good as plaintext. Every replica must use the same value.
 - What it encrypts:
-  - The secret fields of the runtime settings: `payment.easypay_key`, `payment.alipay_private_key`, `payment.alipay_public_key`, `payment.wechat_apiv3_key`, `payment.wechat_private_key`, `payment.wechat_platform_pub`, `payment.wechat_public_key`, `payment.stripe_secret_key`, `payment.stripe_webhook_secret`, `alert_webhook_url`, `alert_webhook_secret`, `smtp_password` and `turnstile_secret_key`. They are encrypted when the settings are saved and stored with an `enc:v1:` prefix. In addition, once `commercial.secret_key` is set, the gateway automatically encrypts legacy plaintext secret fields on startup via `backfillSettingsSecretsHook` without waiting for a manual re-save.
+  - The secret fields of the runtime settings: `payment.easypay_key`, `payment.alipay_private_key`, `payment.alipay_public_key`, `payment.wechat_apiv3_key`, `payment.wechat_private_key`, `payment.wechat_platform_pub`, `payment.wechat_public_key`, `payment.stripe_secret_key`, `payment.stripe_webhook_secret`, `payment.nowpayments_api_key`, `payment.nowpayments_ipn_secret`, `alert_webhook_url`, `alert_webhook_secret`, `smtp_password` and `turnstile_secret_key`. They are encrypted when the settings are saved and stored with an `enc:v1:` prefix. In addition, once `commercial.secret_key` is set, the gateway automatically encrypts legacy plaintext secret fields on startup via `backfillSettingsSecretsHook` without waiting for a manual re-save.
   - User TOTP two-factor secrets: `commercial_user_mfa.secret_enc` (also stored with the `enc:v1:` prefix; recovery codes store one-way hashes only).
   - Channel credentials (API keys, OAuth tokens, service-account JSON and so on), controlled by `commercial.encrypt_channel_credentials` as described below. Proxy passwords, override headers and other channel settings are not encrypted.
 - With a wrong or lost master key:
@@ -702,11 +708,11 @@ Wallets are always kept in US dollars. Channel prices are entered in the system 
 
 ### 12. Payment callbacks and provider setup
 
-- The callback URL is `https://<domain>/commercial/payments/webhook/<provider>`, with `easypay`, `alipay`, `wechat` or `stripe` as the provider. When an order is created, the gateway builds the callback URL and the return page `/billing?order=<order no>` from `public_web_base_url`, falling back to `server.public_url`, and finally to the `Host` of the current request, so it must be the public HTTPS address, and `server.trusted_proxies` must be right. Set it before taking payments: while both are empty, whoever places an order can change the Host header to send the return page of their own order to another site. The API address in the public brand info (`/commercial/public/brand`) comes only from `public_api_base_url` or `public_web_base_url`, and is empty when neither is set, so pages use the address in the browser.
+- The callback URL is `https://<domain>/commercial/payments/webhook/<provider>`, with `easypay`, `alipay`, `wechat`, `stripe` or `nowpayments` as the provider. When an order is created, the gateway builds the callback URL and the return page `/billing?order=<order no>` from `public_web_base_url`, falling back to `server.public_url`, and finally to the `Host` of the current request, so it must be the public HTTPS address, and `server.trusted_proxies` must be right. Set it before taking payments: while both are empty, whoever places an order can change the Host header to send the return page of their own order to another site. The API address in the public brand info (`/commercial/public/brand`) comes only from `public_api_base_url` or `public_web_base_url`, and is empty when neither is set, so pages use the address in the browser.
 - Callbacks must reach the gateway from the internet over HTTPS: no firewall, WAF, CDN challenge or extra authentication in the way. nginx only rate-limits this path at 10 requests per second per IP (section 4).
 - Orders expire 30 minutes after they are placed. For 2 hours after placement the gateway queries the provider itself, waiting 1, 2, 5 and 10 minutes between queries and then 30 minutes (expired and cancelled orders included); a paid order is credited and raises `payment_callback_missed`. The Owner can also query at once with `POST /admin/commercial/manage/orders/<order no>/sync`.
 - After saving a provider's settings, check the credentials with `POST /admin/commercial/manage/payment-channels/<provider>/test`. It only proves the credentials used for order queries; the Alipay public key, the WeChat Pay APIv3 key and platform key, and Stripe's `whsec_` secret are only used to verify callbacks, so confirm them with a small real payment.
-- Each provider has its own switch in the console (`payment.easypay_enabled`, `payment.alipay_enabled`, `payment.wechat_enabled`, `payment.stripe_enabled`). The CNY providers (Alipay, WeChat Pay, EasyPay) charge the order amount converted with `cny_per_usd`; Stripe charges in US dollars.
+- Each provider has its own switch in the console (`payment.easypay_enabled`, `payment.alipay_enabled`, `payment.wechat_enabled`, `payment.stripe_enabled`, `payment.nowpayments_enabled`). The CNY providers (Alipay, WeChat Pay, EasyPay) charge the order amount converted with `cny_per_usd`; Stripe and NOWPayments price orders in US dollars.
 
 Alipay:
 
@@ -731,6 +737,12 @@ Stripe:
 
 - `stripe_secret_key` starts with `sk_live_` or `rk_live_` (`sk_test_` or `rk_test_` for testing), and `stripe_webhook_secret` with `whsec_`.
 - In the Stripe dashboard, add a webhook endpoint for `https://<domain>/commercial/payments/webhook/stripe` subscribed to these 8 events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `charge.refunded`, `charge.dispute.created`, `charge.dispute.updated` and `charge.dispute.closed`.
+
+NOWPayments (Crypto):
+
+- In the NOWPayments merchant dashboard under **Store Settings**, create an `API Key` (`nowpayments_api_key`) and `IPN Secret Key` (`nowpayments_ipn_secret`), and enable the coins you want to accept (such as `USDTTRC20`, `USDCSOL`, `BTC`, `ETH`).
+- The IPN callback URL is `https://<domain>/commercial/payments/webhook/nowpayments` (sent automatically in `ipn_callback_url` on invoice creation, and may also be set as the default IPN URL in the NOWPayments dashboard). Callbacks are verified with HMAC-SHA512 over recursively key-sorted JSON (`x-nowpayments-sig`); only `payment_status=finished` with matching USD price credits the wallet (`partially_paid`, `waiting`, and `confirming` never credit).
+- Leave `nowpayments_base_url` blank for production (`https://api.nowpayments.io`), or set `https://api-sandbox.nowpayments.io` for sandbox testing (`https://` required except loopback hosts). Channel testing calls `GET /v1/merchant/coins` to validate the API key. Crypto orders cannot be auto-refunded; send refunds manually and record them with `offline: true`.
 
 ### 13. Alerts
 
