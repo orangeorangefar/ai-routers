@@ -128,6 +128,17 @@ func TestRefundTakesBackCreditsAndRebateShare(t *testing.T) {
 	ledger, _, err := store.ListLedger(ctx, 1, LedgerTypeRebateReversal, 10, 0)
 	require.NoError(t, err)
 	require.Len(t, ledger, 2)
+	for _, entry := range ledger {
+		require.Empty(t, entry.RefID)
+		require.NotContains(t, entry.Note, ord.OrderNo)
+		require.NotContains(t, entry.Note, "user #")
+	}
+	rebateLedger, _, err := store.ListLedger(ctx, 1, LedgerTypeInviteRebate, 10, 0)
+	require.NoError(t, err)
+	require.Len(t, rebateLedger, 1)
+	require.Empty(t, rebateLedger[0].RefID)
+	require.NotContains(t, rebateLedger[0].Note, ord.OrderNo)
+	require.NotContains(t, rebateLedger[0].Note, "user #")
 	var events []PaymentEvent
 	for _, e := range listPaymentEvents(t, router, ord.OrderNo) {
 		if e.EventType == paymentEventRefund {

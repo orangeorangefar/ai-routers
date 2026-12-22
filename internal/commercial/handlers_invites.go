@@ -14,6 +14,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
+
+	"github.com/looplj/axonhub/internal/log"
 )
 
 func (h *Handlers) registerInviteRoutes(u, _ *gin.RouterGroup) {
@@ -28,12 +30,14 @@ func (h *Handlers) GetMyInvites(c *gin.Context) {
 	}
 	rs, err := h.svc.GetSettings(c.Request.Context())
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		log.Error(c.Request.Context(), "commercial get invites settings failed", log.Int("user_id", u.ID), log.Cause(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
 		return
 	}
 	wallet, err := h.svc.Store().EnsureWallet(c.Request.Context(), u.ID, 0, nil)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		log.Error(c.Request.Context(), "commercial get invites wallet failed", log.Int("user_id", u.ID), log.Cause(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
 		return
 	}
 	limit, offset := parsePage(c)
@@ -42,7 +46,8 @@ func (h *Handlers) GetMyInvites(c *gin.Context) {
 	}
 	invitedCount, totalRebateMicro, recordsTotal, records, err := h.svc.Store().GetInviteStatsPage(c.Request.Context(), u.ID, limit, offset)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		log.Error(c.Request.Context(), "commercial get invite stats failed", log.Int("user_id", u.ID), log.Cause(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
 		return
 	}
 	records = h.svc.EnrichRebates(c.Request.Context(), records)

@@ -494,7 +494,7 @@ func (s *Store) reverseRebateTx(ctx context.Context, tx *sql.Tx, inviterID int, 
 	}
 	return take, s.insertLedgerTx(ctx, tx, LedgerEntry{
 		UserID: inviterID, EntryType: LedgerTypeRebateReversal, DeltaMicro: -take, BalanceAfterMicro: w.BalanceMicro - take,
-		RefID: refundNo, Note: fmt.Sprintf("Referral rebate of user #%d order %s taken back: refund %s", ord.UserID, ord.OrderNo, refundNo),
+		RefID: "", Note: "Referral rebate reversed",
 		CreatedAt: now,
 	})
 }
@@ -690,7 +690,7 @@ func (s *Store) FailRefund(ctx context.Context, refundNo, reason string) (*Refun
 		}
 		if err := s.insertLedgerTx(ctx, tx, LedgerEntry{
 			UserID: inviterID, EntryType: LedgerTypeRebateReversal, DeltaMicro: r.RebateReversedMicro, BalanceAfterMicro: inviter.BalanceMicro,
-			RefID: r.RefundNo, Note: fmt.Sprintf("Refund %s of order %s failed: referral rebate restored", r.RefundNo, r.OrderNo),
+			RefID: "", Note: "Referral rebate restored",
 			CreatedAt: now,
 		}); err != nil {
 			return nil, false, err

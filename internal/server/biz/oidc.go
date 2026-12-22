@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"mime"
@@ -22,6 +23,7 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/eko/gocache/lib/v4/store"
 	"github.com/go-viper/mapstructure/v2"
+	redis "github.com/redis/go-redis/v9"
 	"go.uber.org/fx"
 	"go.uber.org/zap"
 	"golang.org/x/oauth2"
@@ -34,6 +36,7 @@ import (
 	"github.com/looplj/axonhub/internal/ent/user"
 	"github.com/looplj/axonhub/internal/log"
 	"github.com/looplj/axonhub/internal/pkg/xcache"
+	"github.com/looplj/axonhub/internal/pkg/xredis"
 )
 
 type ProviderInfo struct {
@@ -169,11 +172,22 @@ type OIDCService struct {
 	cfg OIDCConfig
 
 	cache         xcache.Cache[[]byte]
+	exchangeRedis redis.UniversalClient
 	mu            sync.Mutex
 	providers     map[string]*oidcProvider
 	lastCheck     map[string]int64
-	exchangeLocks [256]sync.Mutex // striped locks to serialize concurrent exchange code redemption without delete races
+	exchangeLocks [256]sync.Mutex // striped locks to serialize in-memory exchange code redemption when Redis is not configured
 }
+
+// oidcConsumeExchangeScript atomically fetches and deletes a one-time OIDC exchange code in Redis
+// so concurrent redemptions across multiple replicas can succeed at most once.
+var oidcConsumeExchangeScript = redis.NewScript(`
+local v = redis.call('GET', KEYS[1])
+if v then
+	redis.call('DEL', KEYS[1])
+end
+return v
+`)
 
 type oidcProvider struct {
 	config OIDCProvider
@@ -186,6 +200,7 @@ type oidcProvider struct {
 type OIDCServiceParams struct {
 	fx.In
 
+	Lifecycle   fx.Lifecycle `optional:"true"`
 	Config      OIDCConfig
 	CacheConfig xcache.Config
 	DB          *ent.Client
@@ -200,6 +215,16 @@ func NewOIDCService(params OIDCServiceParams) (*OIDCService, error) {
 		mu:              sync.Mutex{},
 		providers:       make(map[string]*oidcProvider),
 		lastCheck:       make(map[string]int64),
+	}
+	if cfg := params.CacheConfig; (cfg.Mode == xcache.ModeRedis || cfg.Mode == xcache.ModeTwoLevel) && (cfg.Redis.URL != "" || cfg.Redis.Addr != "" || len(cfg.Redis.Addrs) > 0) {
+		client, err := xredis.NewClient(cfg.Redis)
+		if err != nil {
+			return nil, fmt.Errorf("oidc exchange redis: %w", err)
+		}
+		svc.exchangeRedis = client
+		if params.Lifecycle != nil {
+			params.Lifecycle.Append(fx.StopHook(client.Close))
+		}
 	}
 
 	numProviders := len(params.Config.Providers)
@@ -762,12 +787,14 @@ func (s *OIDCService) Callback(ctx context.Context, providerIdentifier, code, st
 
 	// Generate short-lived exchange code
 	exchangeCodeBytes := make([]byte, 32)
-	_, _ = rand.Read(exchangeCodeBytes)
+	if _, err := rand.Read(exchangeCodeBytes); err != nil {
+		return "", "", fmt.Errorf("failed to generate exchange code: %w", err)
+	}
 	exchangeCode := hex.EncodeToString(exchangeCodeBytes)
 
 	// Cache user ID and provider ID for exchange (valid for 5 mins)
 	payload := fmt.Appendf(nil, "%d:%s", userEntity.ID, p.config.ID)
-	err = s.cache.Set(ctx, "oidc_exchange:"+exchangeCode, payload, store.WithExpiration(5*time.Minute))
+	err = s.setExchangeCode(ctx, exchangeCode, payload, 5*time.Minute)
 	if err != nil {
 		return "", "", fmt.Errorf("failed to cache exchange code: %w", err)
 	}
@@ -1254,10 +1281,24 @@ func (s *OIDCService) ExchangeCode(ctx context.Context, code string) (*ent.User,
 	return u, err
 }
 
-// ExchangeCodeWithProvider redeems a one-time OIDC exchange code and returns the active user and provider ID.
-func (s *OIDCService) ExchangeCodeWithProvider(ctx context.Context, code string) (*ent.User, string, error) {
-	// Elevate privileges for user query as this is an unauthenticated flow
-	ctx = contexts.WithUser(ctx, &ent.User{IsOwner: true})
+func (s *OIDCService) setExchangeCode(ctx context.Context, code string, payload []byte, ttl time.Duration) error {
+	if s.exchangeRedis != nil {
+		return s.exchangeRedis.Set(ctx, "axonhub:oidc_exchange:"+code, payload, ttl).Err()
+	}
+	return s.cache.Set(ctx, "oidc_exchange:"+code, payload, store.WithExpiration(ttl))
+}
+
+func (s *OIDCService) consumeExchangeCode(ctx context.Context, code string) ([]byte, error) {
+	if s.exchangeRedis != nil {
+		val, err := oidcConsumeExchangeScript.Run(ctx, s.exchangeRedis, []string{"axonhub:oidc_exchange:" + code}).Text()
+		if errors.Is(err, redis.Nil) {
+			return nil, fmt.Errorf("invalid or expired exchange code")
+		}
+		if err != nil {
+			return nil, fmt.Errorf("failed to consume exchange code: %w", err)
+		}
+		return []byte(val), nil
+	}
 
 	cacheKey := "oidc_exchange:" + code
 
@@ -1270,12 +1311,24 @@ func (s *OIDCService) ExchangeCodeWithProvider(ctx context.Context, code string)
 
 	rawBytes, err := s.cache.Get(ctx, cacheKey)
 	if err != nil {
-		return nil, "", fmt.Errorf("invalid or expired exchange code")
+		return nil, fmt.Errorf("invalid or expired exchange code")
 	}
 
 	// Delete the code immediately so it can only be used once; fail closed if deletion fails.
 	if err := s.cache.Delete(ctx, cacheKey); err != nil {
-		return nil, "", fmt.Errorf("failed to consume exchange code: %w", err)
+		return nil, fmt.Errorf("failed to consume exchange code: %w", err)
+	}
+	return rawBytes, nil
+}
+
+// ExchangeCodeWithProvider redeems a one-time OIDC exchange code and returns the active user and provider ID.
+func (s *OIDCService) ExchangeCodeWithProvider(ctx context.Context, code string) (*ent.User, string, error) {
+	// Elevate privileges for user query as this is an unauthenticated flow
+	ctx = contexts.WithUser(ctx, &ent.User{IsOwner: true})
+
+	rawBytes, err := s.consumeExchangeCode(ctx, code)
+	if err != nil {
+		return nil, "", err
 	}
 
 	idStr, providerID, _ := strings.Cut(string(rawBytes), ":")

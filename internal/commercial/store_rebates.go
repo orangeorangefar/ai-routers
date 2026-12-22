@@ -15,7 +15,6 @@ package commercial
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"time"
 
 	"github.com/samber/lo"
@@ -126,8 +125,8 @@ func (s *Store) payRebateTx(ctx context.Context, tx *sql.Tx, order *Order, rs *R
 		DeltaMicro:        rebate,
 		BalanceAfterMicro: inviter.BalanceMicro,
 		Currency:          "USD",
-		RefID:             order.OrderNo,
-		Note:              fmt.Sprintf("Referral rebate from user #%d order %s", order.UserID, order.OrderNo),
+		RefID:             "",
+		Note:              "Referral rebate",
 		CreatedAt:         now,
 	})
 }

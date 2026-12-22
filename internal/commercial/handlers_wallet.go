@@ -39,7 +39,8 @@ func (h *Handlers) GetWallet(c *gin.Context) {
 	}
 	dash, err := h.svc.GetUserWalletDashboard(c.Request.Context(), u.ID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		log.Error(c.Request.Context(), "commercial get wallet failed", log.Int("user_id", u.ID), log.Cause(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
 		return
 	}
 	c.JSON(http.StatusOK, dash)
@@ -55,7 +56,8 @@ func (h *Handlers) ListLedger(c *gin.Context) {
 	entryType := c.Query("entry_type")
 	items, total, err := h.svc.Store().ListLedger(c.Request.Context(), u.ID, entryType, limit, offset)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		log.Error(c.Request.Context(), "commercial list ledger failed", log.Int("user_id", u.ID), log.Cause(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
 		return
 	}
 	if items == nil {

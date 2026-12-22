@@ -94,8 +94,9 @@ func (h *OIDCHandlers) GetAuthorizeURL(c *gin.Context) {
 
 	authURL, state, err := h.oidc.GetAuthorizeURL(c.Request.Context(), provider, baseURL)
 	if err != nil {
+		log.Error(c.Request.Context(), "oidc authorize url failed", log.String("provider", provider), log.Cause(err))
 		_ = c.Error(err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Internal server error"})
 		return
 	}
 
@@ -132,8 +133,9 @@ func (h *OIDCHandlers) GetLinkAuthorizeURL(c *gin.Context) {
 
 	authURL, state, err := h.oidc.GetLinkAuthorizeURL(c.Request.Context(), provider, baseURL, userID)
 	if err != nil {
+		log.Error(c.Request.Context(), "oidc link authorize url failed", log.String("provider", provider), log.Cause(err))
 		_ = c.Error(err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Internal server error"})
 		return
 	}
 
@@ -179,13 +181,19 @@ func (h *OIDCHandlers) Callback(c *gin.Context) {
 
 	baseURL, err := h.getBaseURL(c.Request.Context())
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		log.Error(c.Request.Context(), "oidc callback base url invalid", log.Cause(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "OIDC public URL is not configured"})
 		return
 	}
 
 	exchangeCode, intent, err := h.oidc.Callback(c.Request.Context(), provider, code, state, baseURL)
 	if err != nil {
-		c.Redirect(http.StatusFound, fmt.Sprintf("%s/oauth/oidc/idp-callback?error=auth_failed&error_description=%s", baseURL, url.QueryEscape(err.Error())))
+		log.Warn(c.Request.Context(), "oidc callback failed", log.String("provider", provider), log.Cause(err))
+		desc := err.Error()
+		if strings.Contains(desc, "database error") || strings.Contains(desc, "failed to cache") || strings.Contains(desc, "failed to link") || strings.Contains(desc, "failed to create user") {
+			desc = "Authentication failed"
+		}
+		c.Redirect(http.StatusFound, fmt.Sprintf("%s/oauth/oidc/idp-callback?error=auth_failed&error_description=%s", baseURL, url.QueryEscape(desc)))
 
 		return
 	}
@@ -282,8 +290,9 @@ func (h *OIDCHandlers) Exchange(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
+		log.Error(ctx, "oidc code exchange failed", log.Cause(err))
 		_ = c.Error(err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Internal server error"})
 		return
 	}
 

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -81,9 +82,36 @@ func NewLoader() (Config, *Loader, error) {
 		log.Warn(context.Background(), "Config `cache.redis.addr` Deprecated: Use `cache.redis.addrs` instead.")
 	}
 
-	log.Debug(context.Background(), "Config loaded successfully", log.Any("config", cfg))
+	log.Debug(context.Background(), "Config loaded successfully", log.Any("config", redactConfigForLog(cfg)))
 
 	return cfg, &Loader{configFile: configFile}, nil
+}
+
+const redactedLogValue = "[REDACTED]"
+
+// redactConfigForLog returns a shallow-safe copy of cfg with secret fields masked for debug logging.
+func redactConfigForLog(cfg Config) Config {
+	mask := func(s *string) {
+		if *s != "" {
+			*s = redactedLogValue
+		}
+	}
+	mask(&cfg.DB.DSN)
+	mask(&cfg.DB.ReadReplica.DSN)
+	mask(&cfg.Cache.Redis.URL)
+	mask(&cfg.Cache.Redis.Password)
+	mask(&cfg.Cache.Redis.SentinelPassword)
+	mask(&cfg.Commercial.SecretKey)
+	mask(&cfg.APIServer.InitToken)
+	mask(&cfg.InitToken)
+	if len(cfg.OIDC.Providers) > 0 {
+		providers := slices.Clone(cfg.OIDC.Providers)
+		for i := range providers {
+			mask(&providers[i].ClientSecret)
+		}
+		cfg.OIDC.Providers = providers
+	}
+	return cfg
 }
 
 // ConfigFile returns the absolute path of the config file selected at startup.

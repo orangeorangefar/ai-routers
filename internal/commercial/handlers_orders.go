@@ -21,6 +21,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/looplj/axonhub/internal/commercial/payment"
+	"github.com/looplj/axonhub/internal/log"
 )
 
 func (h *Handlers) registerOrderRoutes(u, m *gin.RouterGroup) {
@@ -63,7 +64,8 @@ func (h *Handlers) PaymentWebhook(c *gin.Context) {
 func (h *Handlers) ListPaymentChannels(c *gin.Context) {
 	channels, err := h.svc.ListEnabledPaymentChannels(c.Request.Context())
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		log.Error(c.Request.Context(), "commercial list payment channels failed", log.Cause(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"items": channels})
@@ -138,7 +140,8 @@ func (h *Handlers) ListMyOrders(c *gin.Context) {
 	uid := u.ID
 	items, total, err := h.svc.Store().ListOrders(c.Request.Context(), &uid, c.Query("status"), limit, offset)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		log.Error(c.Request.Context(), "commercial list orders failed", log.Int("user_id", u.ID), log.Cause(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
 		return
 	}
 	if items == nil {
@@ -159,7 +162,8 @@ func (h *Handlers) GetOrder(c *gin.Context) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "order not found"})
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		log.Error(c.Request.Context(), "commercial get order failed", log.Int("user_id", u.ID), log.Cause(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
 		return
 	}
 	if !u.IsOwner && ord.UserID != u.ID {
