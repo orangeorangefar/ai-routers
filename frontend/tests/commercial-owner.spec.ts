@@ -80,5 +80,13 @@ test.describe('Commercial operations console', () => {
       await expect(rows.filter({ hasText: 'refund.create' }).filter({ hasText: `order:${orderNo}` })).toBeVisible()
       await expect(rows.filter({ hasText: 'plan.update' }).filter({ hasText: `plan:${plan.id}` })).toBeVisible()
     })
+
+    await test.step('payment settings render the NOWPayments crypto card', async () => {
+      await page.getByTestId('commercial-tab-settings').click()
+      await expect(page.getByRole('heading', { name: 'NOWPayments (Crypto)' })).toBeVisible()
+      await expect(page.locator('#setting-payment-nowpayments_api_key')).toBeVisible()
+      await expect(page.locator('#setting-payment-nowpayments_ipn_secret')).toBeVisible()
+      await expect(page.locator('#setting-payment-nowpayments_base_url')).toBeVisible()
+    })
   })
 })
