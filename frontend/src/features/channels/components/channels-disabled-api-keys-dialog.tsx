@@ -45,9 +45,14 @@ export function ChannelsDisabledAPIKeysDialog({ open, onOpenChange }: ChannelsDi
   useEffect(() => {
     if (!open) return;
 
-    setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
-    return () => window.clearInterval(timer);
+    // 打开时立即刷新一次时钟，之后每 30 秒刷新；首次刷新也放在定时器回调里，不在 effect 体内同步 setState。
+    const tick = () => setNow(Date.now());
+    const initial = window.setTimeout(tick, 0);
+    const timer = window.setInterval(tick, 30_000);
+    return () => {
+      window.clearTimeout(initial);
+      window.clearInterval(timer);
+    };
   }, [open]);
 
   const { data: disabledKeys = [], isLoading } = useChannelDisabledAPIKeys(currentRow?.id || '', {

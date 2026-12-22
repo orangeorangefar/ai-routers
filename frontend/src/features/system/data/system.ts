@@ -285,7 +285,8 @@ export interface CleanupOption {
 export interface UpdateBrandSettingsInput {
   brandName?: string;
   brandLogo?: string;
-  title?: string;
+  // Omitted (or null) leaves a field unchanged; '' clears it.
+  title?: string | null;
 }
 
 export interface UpdateStoragePolicyInput {

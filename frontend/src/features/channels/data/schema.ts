@@ -737,7 +737,7 @@ export const saveChannelModelPriceInputSchema = z.object({
 });
 export type SaveChannelModelPriceInput = z.infer<typeof saveChannelModelPriceInputSchema>;
 // Helper function to validate OAuth credentials
-function validateOAuthCredentials(type: string, apiKey: string | undefined, ctx: z.RefinementCtx) {
+function validateOAuthCredentials(type: string | undefined, apiKey: string | undefined, ctx: z.RefinementCtx) {
   if (!apiKey) return;
 
   const isCopilot = type === 'github_copilot';
@@ -1055,15 +1055,8 @@ export const updateChannelInputSchema = z
       effectiveType === 'github_copilot' ||
       effectiveType === 'xai_subscription';
 
-    // Derive type from parent context if not available
-    let derivedType = effectiveType;
-    if (!derivedType && hasApiKey) {
-      // Try to get type from parent context
-      const parent = ctx.parent;
-      if (parent && typeof parent === 'object' && 'type' in parent) {
-        derivedType = (parent as { type?: string }).type;
-      }
-    }
+    // zod 4 refinement contexts have no parent to derive a missing type from.
+    const derivedType = effectiveType;
 
     // If we have an OAuth key but no type, check if it looks like Copilot credentials
     const isCopilotKey = hasApiKey && data.credentials?.apiKey?.trim().startsWith('{');
@@ -1072,7 +1065,7 @@ export const updateChannelInputSchema = z
     if (!usesThirdPartyKeys && (isOAuthType || derivedType === 'github_copilot' || isCopilotKey)) {
       if (isCopilotKey && !derivedType) {
         try {
-          const parsed = JSON.parse(data.credentials.apiKey);
+          const parsed = JSON.parse(data.credentials?.apiKey ?? '');
           if (!parsed.access_token) {
             ctx.addIssue({
               code: 'custom',

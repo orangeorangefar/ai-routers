@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { gotoAndEnsureAuth, waitForGraphQLOperation } from './auth.utils'
+import { gotoAndEnsureAuth, openRowMenu, waitForGraphQLOperation } from './auth.utils'
 
 test.describe('Admin Roles Management', () => {
   test.beforeEach(async ({ page }) => {
@@ -165,8 +165,7 @@ test.describe('Admin Roles Management', () => {
     await expect(editDialog).not.toBeVisible({ timeout: 5000 })
 
     // Delete the test role
-    await actionsTrigger.click()
-    const deleteItem = page.getByRole('menuitem', { name: /删除|Delete/i })
+    const deleteItem = (await openRowMenu(page, actionsTrigger)).getByRole('menuitem', { name: /删除|Delete/i })
     await deleteItem.waitFor({ state: 'visible', timeout: 5000 })
     await deleteItem.click()
 

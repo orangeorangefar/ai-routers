@@ -1,0 +1,96 @@
+{
+  "account": {
+    "title": "Account & security",
+    "subtitle": "Manage two-factor authentication and sessions, export your data, or delete your account.",
+    "fields": {
+      "password": "Password",
+      "totpCode": "6-digit code from your authenticator",
+      "recoveryCode": "Recovery code"
+    },
+    "actions": {
+      "continue": "Continue",
+      "copy": "Copy",
+      "copyAll": "Copy all",
+      "downloadTxt": "Download .txt",
+      "done": "Done"
+    },
+    "errors": {
+      "wrongPassword": "The password is incorrect.",
+      "wrongCode": "The code is incorrect. Enter the code your authenticator shows now.",
+      "wrongRecovery": "The recovery code is invalid or already used.",
+      "codeFormat": "Enter the 6-digit code.",
+      "recoveryFormat": "That doesn't look like a recovery code (abcd-efgh-ijkl-mnop).",
+      "passwordRequired": "Enter your password."
+    },
+    "mfa": {
+      "title": "Two-factor authentication",
+      "description": "Signing in also asks for a code from an authenticator app such as Google Authenticator, Microsoft Authenticator or 1Password.",
+      "unavailable": "Two-factor authentication isn't offered on this site.",
+      "offDescription": "Two-factor authentication is off. Turn it on so a leaked password alone can't get anyone into your account.",
+      "enable": "Turn on two-factor",
+      "on": "On",
+      "enabledAt": "Turned on {{date}}",
+      "recoveryLeft": "{{n}} unused recovery codes left.",
+      "recoveryLow": "Only {{n}} unused recovery codes left. Consider generating new ones.",
+      "passwordStep": "Step 1: Enter your password",
+      "scanStep": "Step 2: Add to your authenticator",
+      "scanHint": "Scan the QR code with your authenticator app.",
+      "manualHint": "Can't scan? Enter this key in the app instead:",
+      "qrLabel": "Two-factor QR code",
+      "confirmEnable": "Verify and turn on",
+      "ssoOnly": "Your account signs in through a third-party provider and has no password, so two-factor can't be turned on here.",
+      "codesTitle": "Save your recovery codes",
+      "codesWarning": "These codes are shown only once. If you lose your phone or can't use your authenticator, each code signs you in once instead of a code. Keep them somewhere safe.",
+      "codesFileTitle": "{{brand}} two-factor recovery codes",
+      "codesLeaveTitle": "Leave without saving your recovery codes?",
+      "codesLeaveBody": "These codes are shown only this once. If you lose your authenticator app, a recovery code is the only way to sign in. While you can still sign in, you can generate new codes on this page.",
+      "codesSaved": "I've saved these recovery codes",
+      "regenerate": "Generate new recovery codes",
+      "regenerateTitle": "Generate new recovery codes",
+      "regenerateHint": "Your old recovery codes stop working once new ones are generated.",
+      "disable": "Turn off two-factor",
+      "disableTitle": "Turn off two-factor",
+      "disableHint": "Enter your password and a code from your authenticator or a recovery code.",
+      "useRecovery": "Use a recovery code instead",
+      "useTotp": "Use an authenticator code instead",
+      "disabled": "Two-factor authentication is off."
+    },
+    "sessions": {
+      "title": "Sessions",
+      "description": "If you think someone else signed in to your account, sign out on every device, this one included.",
+      "logoutAll": "Sign out everywhere",
+      "confirmTitle": "Sign out on every device?",
+      "confirmBody": "Every session ends and you'll need to sign in again. API keys keep working.",
+      "done": "Signed out on every device. Please sign in again."
+    },
+    "export": {
+      "title": "Export your data",
+      "description": "Download a JSON file with your profile, wallet and ledger, orders, plans, API key details (not the keys themselves) and monthly usage totals.",
+      "button": "Export data",
+      "working": "Exporting...",
+      "limit": "Up to 5 exports per hour.",
+      "done": "Your download has started."
+    },
+    "delete": {
+      "title": "Delete account",
+      "subtitle": "This can't be undone.",
+      "description": "Deleting disables your account and removes your personal details, revokes every API key and signs you out everywhere. Financial records are kept as required, no longer linked to your personal details.",
+      "balanceOnly": "Your wallet still holds {{amount}}. Deleting gives it up for good.",
+      "planOnly": "You still have an active plan. Deleting gives it up for good.",
+      "balanceAndPlan": "Your wallet still holds {{amount}} and you have an active plan. Deleting gives up both for good.",
+      "refundFirst": "To get a refund, contact support before deleting your account.",
+      "contact": "Contact support:",
+      "supportLink": "Help center",
+      "forfeitCheck": "I understand and give up my remaining balance and plan.",
+      "confirmForfeitFirst": "Your account still has a balance or a plan. Tick the box to confirm you give it up.",
+      "passwordNotSet": "Your account was created through a third-party sign-in and has no password. Set one with Forgot password on the sign-in page first.",
+      "ownerAccount": "The system owner account can't be deleted here.",
+      "submit": "Delete account",
+      "confirmTitle": "Delete your account?",
+      "confirmBody": "This can't be undone, and any remaining balance or plan won't be refunded.",
+      "confirmButton": "Delete account",
+      "done": "Your account has been deleted.",
+      "doneForfeited": "Your account has been deleted. {{amount}} of balance was given up."
+    }
+  }
+}

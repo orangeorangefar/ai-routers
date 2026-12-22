@@ -6,6 +6,7 @@ import { useDebounce } from '@/hooks/use-debounce';
 import { usePaginationSearch } from '@/hooks/use-pagination-search';
 import { usePermissions } from '@/hooks/usePermissions';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { queryLoadFailed } from '@/lib/query-load';
 import { Main } from '@/components/layout/main';
 import { PageHeader } from '@/components/layout/page-header';
 import { createColumns } from './components/apikeys-columns';
@@ -79,11 +80,9 @@ function ApiKeysContent() {
 
   const hasPaginationCursor = Boolean(startCursor || endCursor || cursorHistory.length > 0);
 
-  React.useEffect(() => {
-    if (sortingCursorResetPending && !hasPaginationCursor) {
-      setSortingCursorResetPending(false);
-    }
-  }, [hasPaginationCursor, sortingCursorResetPending]);
+  if (sortingCursorResetPending && !hasPaginationCursor) {
+    setSortingCursorResetPending(false);
+  }
 
   // Build where clause for API filtering
   const whereClause = (() => {
@@ -137,7 +136,7 @@ function ApiKeysContent() {
     }
   }, [sorting]);
 
-  const { data, isLoading } = useApiKeys({
+  const { data, isLoading, isFetching, failureCount, errorUpdateCount, refetch } = useApiKeys({
     ...(sortingCursorResetPending ? { first: pageSize } : paginationArgs),
     where: whereClause,
     orderBy: currentOrderBy,
@@ -230,6 +229,9 @@ function ApiKeysContent() {
         <ApiKeysTable
           data={tableData}
           loading={isLoading}
+          loadFailed={queryLoadFailed({ data, failureCount, errorUpdateCount })}
+          fetching={isFetching}
+          onRetry={refetch}
           columns={columns}
           pageInfo={data?.pageInfo}
           pageSize={pageSize}

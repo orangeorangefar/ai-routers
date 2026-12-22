@@ -12,7 +12,9 @@ import (
 	"entgo.io/ent/schema/field"
 	"entgo.io/ent/schema/index"
 
+	"github.com/looplj/axonhub/internal/ent/privacy"
 	"github.com/looplj/axonhub/internal/objects"
+	"github.com/looplj/axonhub/internal/scopes"
 )
 
 type RequestExecution struct {
@@ -23,6 +25,19 @@ func (RequestExecution) Mixin() []ent.Mixin {
 	return []ent.Mixin{
 		TimeMixin{},
 	}
+}
+
+// Policy limits reads to the callers who may read the parent request; node(id) and the
+// GraphQL edges load executions directly. Writes come from the request pipeline under the
+// caller's API key, so mutations stay unrestricted as before.
+func (RequestExecution) Policy() ent.Policy {
+	return privacy.Policy{Query: privacy.QueryPolicy{
+		scopes.APIKeyProjectScopeReadRule(scopes.ScopeWriteRequests),
+		scopes.UserProjectScopeReadRequestsRule(scopes.ScopeReadRequests),
+		scopes.OwnerRule(),
+		scopes.UserReadScopeRule(scopes.ScopeReadRequests),
+		privacy.AlwaysDenyRule(),
+	}}
 }
 
 func (RequestExecution) Indexes() []ent.Index {

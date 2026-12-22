@@ -73,7 +73,7 @@ type gqlResponse struct {
 	} `json:"errors"`
 }
 
-func setupE2E(t *testing.T) e2eEnv {
+func setupE2E(t *testing.T, opts ...func(*openapi.Dependencies)) e2eEnv {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 
@@ -163,9 +163,13 @@ func setupE2E(t *testing.T) e2eEnv {
 		SystemService: systemSvc, APIKeyService: apiKeySvc, Ent: client,
 	})
 
-	handler := openapi.NewGraphqlHandlers(openapi.Dependencies{
+	deps := openapi.Dependencies{
 		Ent: client, APIKeyService: apiKeySvc, APIKeyProfileTemplateService: tmplSvc, QuotaService: quotaSvc,
-	})
+	}
+	for _, opt := range opts {
+		opt(&deps)
+	}
+	handler := openapi.NewGraphqlHandlers(deps)
 
 	// Reproduce the production route stack from routes.go.
 	engine := gin.New()

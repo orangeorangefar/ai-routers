@@ -35,6 +35,8 @@ async function setup(t) {
     i18n: { language: 'en', t: (key) => key },
     getHiddenNavItems: () => [],
     pickFallbackNavUrl: (path) => path,
+    // The real helper probes whether commercial mode is on; tenant landing is covered by lib/tenant.test.mjs.
+    landingPathAfterSignIn: async (user) => (user.isOwner ? '/' : '/project/playground'),
   };
   t.after(() => {
     globalThis.window = previousWindow;
@@ -46,10 +48,13 @@ async function setup(t) {
 }
 
 const data = { token: 'test-token', user: { isOwner: false, preferLanguage: 'en' } };
+// The default destination is resolved asynchronously; let its promise settle before asserting.
+const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 test('password login rejects a cross-origin redirect and uses the default destination', async (t) => {
   const auth = await setup(t);
   auth.useSignIn('/\\evil.example').onSuccess(data);
+  await settle();
   assert.deepEqual(auth.pushed, []);
   assert.deepEqual(auth.navigated, [{ to: '/project/playground' }]);
 });
@@ -69,6 +74,7 @@ test('OIDC without a return path uses the default destination', async (t) => {
   const auth = await setup(t);
   auth.useOIDCAuthorize().onSuccess({ data: { url: 'https://idp.example/authorize' } });
   auth.useOIDCExchange().onSuccess({ data });
+  await settle();
   assert.deepEqual(auth.pushed, []);
   assert.deepEqual(auth.navigated, [{ to: '/project/playground' }]);
 });

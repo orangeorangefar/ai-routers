@@ -4,6 +4,7 @@ import * as React from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { XIcon } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 
 function Dialog({ ...props }: React.ComponentProps<typeof DialogPrimitive.Root>) {
@@ -41,14 +42,16 @@ const DialogContent = React.forwardRef<
     showCloseButton?: boolean;
   }
 >(({ className, children, showCloseButton = true, ...props }, ref) => {
+  const { t } = useTranslation();
   return (
     <DialogPortal data-slot='dialog-portal'>
       <DialogOverlay>
         <DialogPrimitive.Content
           ref={ref}
           data-slot='dialog-content'
+          // minmax(0,1fr): a wide table or long token scrolls inside its own box instead of widening the dialog past the screen.
           className={cn(
-            'bg-background data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out relative z-50 grid max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] gap-4 overflow-y-auto rounded-lg border p-6 shadow-lg duration-200 sm:max-w-lg',
+            'bg-background data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out relative z-50 grid max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] grid-cols-[minmax(0,1fr)] gap-4 overflow-y-auto rounded-lg border p-6 shadow-lg duration-200 sm:max-w-lg',
             className
           )}
           onInteractOutside={(e) => {
@@ -63,7 +66,7 @@ const DialogContent = React.forwardRef<
               className="ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground absolute top-4 right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
             >
               <XIcon />
-              <span className='sr-only'>Close</span>
+              <span className='sr-only'>{t('common.buttons.close')}</span>
             </DialogPrimitive.Close>
           )}
         </DialogPrimitive.Content>

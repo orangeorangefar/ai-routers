@@ -294,7 +294,7 @@ settings:
 
 ### Getting Help
 
-- Check the [GitHub Issues](https://github.com/looplj/axonhub/issues)
+- Check the [GitHub Issues](https://github.com/orangeorangefar/ai-routers/issues)
 - Review the [Architecture Documentation](../development/erd.md)
 - Join the community discussions
 

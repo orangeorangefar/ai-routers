@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { usePaginationSearch } from '@/hooks/use-pagination-search';
 import { usePermissions } from '@/hooks/usePermissions';
+import { queryLoadFailed } from '@/lib/query-load';
 import { Main } from '@/components/layout/main';
 import { PageHeader } from '@/components/layout/page-header';
 import { createColumns } from './components/users-columns';
@@ -28,6 +29,10 @@ function UsersContent() {
   const {
     data,
     isLoading,
+    isFetching,
+    failureCount,
+    errorUpdateCount,
+    refetch,
     error: _error,
   } = useUsers({
     ...paginationArgs,
@@ -58,6 +63,9 @@ function UsersContent() {
         data={projectUsers}
         columns={columns}
         loading={isLoading}
+        loadFailed={queryLoadFailed({ data, failureCount, errorUpdateCount })}
+        fetching={isFetching}
+        onRetry={refetch}
         pageInfo={pageInfo}
         pageSize={pageSize}
         onNextPage={handleNextPage}

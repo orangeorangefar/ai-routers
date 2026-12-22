@@ -1,3 +1,5 @@
+// Modified by AI Routers (2026-12-16) under LGPL-3.0-only: see NOTICE and docs/MODIFIED_UPSTREAM_FILES.md.
+
 package openai
 
 import (
@@ -5,9 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"mime"
 	"net/http"
 	"reflect"
-	"strings"
 
 	"github.com/looplj/axonhub/llm"
 	"github.com/looplj/axonhub/llm/httpclient"
@@ -43,14 +45,15 @@ func (t *InboundTransformer) TransformRequest(
 		contentType = httpReq.Headers.Get("Content-Type")
 	}
 
-	if !strings.Contains(strings.ToLower(contentType), "application/json") {
+	mediaType, _, err := mime.ParseMediaType(contentType)
+	if err != nil || mediaType != "application/json" {
 		return nil, fmt.Errorf("%w: unsupported content type: %s", transformer.ErrInvalidRequest, contentType)
 	}
 
 	// Parse into OpenAI-specific Request type
 	var oaiReq Request
 
-	err := json.Unmarshal(httpReq.Body, &oaiReq)
+	err = json.Unmarshal(httpReq.Body, &oaiReq)
 	if err != nil {
 		return nil, fmt.Errorf("%w: failed to decode openai request: %w", transformer.ErrInvalidRequest, err)
 	}

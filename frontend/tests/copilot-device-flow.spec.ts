@@ -4,6 +4,9 @@ import { gotoAndEnsureAuth } from './auth.utils'
 test.describe('GitHub Copilot Device Flow', () => {
   test.beforeEach(async ({ page }) => {
     test.setTimeout(60000)
+    // The hook polls as soon as the flow starts. Keep it pending unless a test routes the poll itself
+    // (routes registered later take precedence), so the fake session never reaches the backend.
+    await page.route('**/admin/copilot/oauth/poll', (route) => route.fulfill({ json: { status: 'pending' } }))
     await gotoAndEnsureAuth(page, '/channels')
     await page.waitForTimeout(2000)
     const channelsTable = page.locator('[data-testid="channels-table"]')
@@ -31,11 +34,12 @@ test.describe('GitHub Copilot Device Flow', () => {
 
   test('device flow shows loading state when starting', async ({ page }) => {
     // Intercept the OAuth start API call
-    await page.route('**/api/copilot/oauth/start', async (route) => {
+    await page.route('**/admin/copilot/oauth/start', async (route) => {
       // Delay response to test loading state
       await new Promise((resolve) => setTimeout(resolve, 1000))
       await route.fulfill({
         status: 200,
+        contentType: 'application/json',
         body: JSON.stringify({
           device_code: 'test-device-code',
           user_code: 'ABCD-EFGH',
@@ -69,9 +73,10 @@ test.describe('GitHub Copilot Device Flow', () => {
 
   test('device flow displays user code and verification URL', async ({ page }) => {
     // Mock OAuth start response
-    await page.route('**/api/copilot/oauth/start', async (route) => {
+    await page.route('**/admin/copilot/oauth/start', async (route) => {
       await route.fulfill({
         status: 200,
+        contentType: 'application/json',
         body: JSON.stringify({
           device_code: 'test-device-code',
           user_code: 'WXYZ-1234',
@@ -104,7 +109,7 @@ test.describe('GitHub Copilot Device Flow', () => {
     await expect(verificationUrl).toBeVisible()
 
     // Verify "Open GitHub" button exists
-    const openGitHubButton = createDialog.getByText(/Open GitHub/i)
+    const openGitHubButton = createDialog.getByRole('button', { name: /Open GitHub/i })
     await expect(openGitHubButton).toBeVisible()
 
     // Verify instructions are shown
@@ -114,9 +119,10 @@ test.describe('GitHub Copilot Device Flow', () => {
 
   test('device flow handles error state', async ({ page }) => {
     // Mock OAuth start to fail
-    await page.route('**/api/copilot/oauth/start', async (route) => {
+    await page.route('**/admin/copilot/oauth/start', async (route) => {
       await route.fulfill({
         status: 500,
+        contentType: 'application/json',
         body: JSON.stringify({ error: 'Failed to start device flow' }),
       })
     })
@@ -134,20 +140,21 @@ test.describe('GitHub Copilot Device Flow', () => {
     await startButton.click()
 
     // Verify error state is shown
-    const errorMessage = createDialog.getByText(/Failed to start device flow|Error/i)
+    const errorMessage = createDialog.getByText('Failed to start device flow')
     await expect(errorMessage).toBeVisible({ timeout: 5000 })
 
     // Verify retry button is available
-    const retryButton = createDialog.getByText(/Retry/i)
+    const retryButton = createDialog.getByRole('button', { name: /^Retry$/i })
     await expect(retryButton).toBeVisible()
     await expect(retryButton).toBeEnabled()
   })
 
   test('device flow can be reset', async ({ page }) => {
     // Mock OAuth start response
-    await page.route('**/api/copilot/oauth/start', async (route) => {
+    await page.route('**/admin/copilot/oauth/start', async (route) => {
       await route.fulfill({
         status: 200,
+        contentType: 'application/json',
         body: JSON.stringify({
           device_code: 'test-device-code',
           user_code: 'RESET-TEST',
@@ -175,14 +182,15 @@ test.describe('GitHub Copilot Device Flow', () => {
     await expect(createDialog.getByText('RESET-TEST')).toBeVisible({ timeout: 5000 })
 
     // Click retry/reset button
-    const retryButton = createDialog.getByText(/Retry/i)
+    const retryButton = createDialog.getByRole('button', { name: /^Retry$/i })
     await retryButton.click()
 
     // Verify we're back to initial state (start button visible)
     await expect(createDialog.getByText(/Connect to GitHub Copilot/i)).toBeVisible()
   })
 
-  test('device flow shows already connected state with existing credentials', async ({ page }) => {
+  // The create form no longer renders an API key input for GitHub Copilot: credentials only come from the device flow.
+  test.skip('device flow shows already connected state with existing credentials', async ({ page }) => {
     // Open create channel dialog
     const createButton = page.getByTestId('add-channel-button')
     await createButton.click()
@@ -210,7 +218,8 @@ test.describe('GitHub Copilot Device Flow', () => {
     await expect(reauthButton).toBeEnabled()
   })
 
-  test('device flow requires project selection', async ({ page }) => {
+  // The OAuth helpers moved to the system-level /admin/copilot/oauth/* routes, which need no project.
+  test.skip('device flow requires project selection', async ({ page }) => {
     // Navigate to channels without project context
     await page.goto('/channels?project=none')
     await page.waitForTimeout(2000)
@@ -238,9 +247,10 @@ test.describe('GitHub Copilot Device Flow', () => {
     let pollCount = 0
 
     // Mock OAuth start
-    await page.route('**/api/copilot/oauth/start', async (route) => {
+    await page.route('**/admin/copilot/oauth/start', async (route) => {
       await route.fulfill({
         status: 200,
+        contentType: 'application/json',
         body: JSON.stringify({
           device_code: 'test-device-code',
           user_code: 'POLL-TEST',
@@ -253,11 +263,12 @@ test.describe('GitHub Copilot Device Flow', () => {
     })
 
     // Mock OAuth polling - return success on second poll
-    await page.route('**/api/copilot/oauth/poll', async (route) => {
+    await page.route('**/admin/copilot/oauth/poll', async (route) => {
       pollCount++
       if (pollCount >= 2) {
         await route.fulfill({
           status: 200,
+          contentType: 'application/json',
           body: JSON.stringify({
             access_token: 'test-access-token',
             token_type: 'Bearer',
@@ -269,6 +280,7 @@ test.describe('GitHub Copilot Device Flow', () => {
       } else {
         await route.fulfill({
           status: 200,
+          contentType: 'application/json',
           body: JSON.stringify({ status: 'pending' }),
         })
       }
@@ -290,7 +302,7 @@ test.describe('GitHub Copilot Device Flow', () => {
     await expect(createDialog.getByText('POLL-TEST')).toBeVisible({ timeout: 5000 })
 
     // Wait for success state (credentials imported)
-    await expect(createDialog.getByText(/Connected successfully|credentials imported/i)).toBeVisible({
+    await expect(createDialog.getByText(/Connected successfully/i)).toBeVisible({
       timeout: 10000,
     })
 
@@ -301,9 +313,10 @@ test.describe('GitHub Copilot Device Flow', () => {
     let pollCount = 0
 
     // Mock OAuth start
-    await page.route('**/api/copilot/oauth/start', async (route) => {
+    await page.route('**/admin/copilot/oauth/start', async (route) => {
       await route.fulfill({
         status: 200,
+        contentType: 'application/json',
         body: JSON.stringify({
           device_code: 'test-device-code',
           user_code: 'SLOW-TEST',
@@ -316,16 +329,18 @@ test.describe('GitHub Copilot Device Flow', () => {
     })
 
     // Mock OAuth polling - return slow_down then pending
-    await page.route('**/api/copilot/oauth/poll', async (route) => {
+    await page.route('**/admin/copilot/oauth/poll', async (route) => {
       pollCount++
       if (pollCount === 1) {
         await route.fulfill({
           status: 200,
+          contentType: 'application/json',
           body: JSON.stringify({ status: 'slow_down' }),
         })
       } else {
         await route.fulfill({
           status: 200,
+          contentType: 'application/json',
           body: JSON.stringify({ status: 'pending' }),
         })
       }
@@ -355,9 +370,10 @@ test.describe('GitHub Copilot Device Flow', () => {
 
   test('device flow handles expired session', async ({ page }) => {
     // Mock OAuth start
-    await page.route('**/api/copilot/oauth/start', async (route) => {
+    await page.route('**/admin/copilot/oauth/start', async (route) => {
       await route.fulfill({
         status: 200,
+        contentType: 'application/json',
         body: JSON.stringify({
           device_code: 'test-device-code',
           user_code: 'EXP-TEST',
@@ -369,10 +385,15 @@ test.describe('GitHub Copilot Device Flow', () => {
       })
     })
 
-    // Mock OAuth polling - return expired
-    await page.route('**/api/copilot/oauth/poll', async (route) => {
+    // Mock OAuth polling - return expired. The hook polls right away, so hold the answer until the
+    // user code has been seen; otherwise the expired state can replace it before the check runs.
+    let releasePoll!: () => void
+    const pollReleased = new Promise<void>((resolve) => (releasePoll = resolve))
+    await page.route('**/admin/copilot/oauth/poll', async (route) => {
+      await pollReleased
       await route.fulfill({
         status: 400,
+        contentType: 'application/json',
         body: JSON.stringify({
           error: 'expired_token',
           error_description: 'The device code has expired',
@@ -394,6 +415,7 @@ test.describe('GitHub Copilot Device Flow', () => {
 
     // Wait for user code
     await expect(createDialog.getByText('EXP-TEST')).toBeVisible({ timeout: 5000 })
+    releasePoll()
 
     // Wait for error state
     await expect(createDialog.getByText(/expired|Device flow expired/i)).toBeVisible({
@@ -401,7 +423,7 @@ test.describe('GitHub Copilot Device Flow', () => {
     })
 
     // Verify retry button is available
-    const retryButton = createDialog.getByText(/Retry/i)
+    const retryButton = createDialog.getByRole('button', { name: /^Retry$/i })
     await expect(retryButton).toBeVisible()
   })
 })

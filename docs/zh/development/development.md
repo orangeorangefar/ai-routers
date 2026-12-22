@@ -31,7 +31,7 @@ AxonHub 实现了一个双向数据转换管道，确保客户端与 AI 提供�
 
 ### 后端技术栈
 
-- **Go 1.27.4**
+- **Go 1.27.5**
 - **Gin**
 - **Ent ORM**
 - **gqlgen**
@@ -49,15 +49,15 @@ AxonHub 实现了一个双向数据转换管道，确保客户端与 AI 提供�
 
 ### 前置要求
 
-- Go 1.27.4 或更高版本
+- Go 1.27.5 或更高版本
 - Node.js 18+ 与 pnpm
 - Git
 
 ### 克隆项目
 
 ```bash
-git clone https://github.com/looplj/axonhub.git
-cd axonhub
+git clone https://github.com/orangeorangefar/ai-routers.git
+cd ai-routers
 ```
 
 ### 启动后端
@@ -202,5 +202,5 @@ func (s *SomeService) doWork(ctx context.Context) error {
 
 5. **添加国际化**
    - 在两个 locale 文件中补充翻译：
-     - [frontend/src/locales/en.json](../../../frontend/src/locales/en.json)
-     - [frontend/src/locales/zh.json](../../../frontend/src/locales/zh.json)
+     - `frontend/src/locales/en/*.json`
+     - `frontend/src/locales/zh-CN/*.json`

@@ -20,10 +20,14 @@ type APIKeyProfileTemplateServiceParams struct {
 	fx.In
 
 	Ent *ent.Client
+	// HideUpstreamCost is provided by the commercial module only when it is enabled.
+	HideUpstreamCost func(context.Context) bool `name:"hide_upstream_cost" optional:"true"`
 }
 
 type APIKeyProfileTemplateService struct {
 	*AbstractService
+
+	hideUpstreamCost func(context.Context) bool
 }
 
 func NewAPIKeyProfileTemplateService(params APIKeyProfileTemplateServiceParams) *APIKeyProfileTemplateService {
@@ -31,6 +35,7 @@ func NewAPIKeyProfileTemplateService(params APIKeyProfileTemplateServiceParams) 
 		AbstractService: &AbstractService{
 			db: params.Ent,
 		},
+		hideUpstreamCost: params.HideUpstreamCost,
 	}
 }
 
@@ -42,6 +47,9 @@ func (s *APIKeyProfileTemplateService) CreateTemplate(ctx context.Context, input
 		profile.TemplateName = ""
 		profile.Name = input.Name
 		if err := normalizeAndValidateProfileRoutingPolicy(profile); err != nil {
+			return nil, err
+		}
+		if err := rejectHiddenCostQuota(ctx, s.hideUpstreamCost, *profile); err != nil {
 			return nil, err
 		}
 	}
@@ -142,6 +150,11 @@ func (s *APIKeyProfileTemplateService) UpdateTemplate(ctx context.Context, id in
 			if err := normalizeAndValidateProfileRoutingPolicy(publishedProfile); err != nil {
 				return err
 			}
+			if profile != nil {
+				if err := rejectHiddenCostQuota(ctx, s.hideUpstreamCost, *profile); err != nil {
+					return err
+				}
+			}
 
 			if input.Name != nil {
 				publishedProfile.Name = *input.Name
@@ -241,6 +254,9 @@ func (s *APIKeyProfileTemplateService) LoadTemplate(ctx context.Context, templat
 			return fmt.Errorf("template has no profile")
 		}
 		if err := normalizeAndValidateProfileRoutingPolicy(templateProfile); err != nil {
+			return err
+		}
+		if err := rejectHiddenCostQuota(ctx, s.hideUpstreamCost, *templateProfile); err != nil {
 			return err
 		}
 

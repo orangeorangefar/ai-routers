@@ -3,8 +3,9 @@ import { signInAsAdmin, waitForGraphQLOperation } from './auth.utils'
 
 const CREATE_OPERATION = 'mutation CreateChannelOverrideTemplate('
 
+// Parallel workers start these tests in the same millisecond, so a timestamp alone collides.
 function uniqueName(label: string) {
-  return `pw-${label}-${Date.now().toString().slice(-6)}`
+  return `pw-${label}-${Date.now().toString().slice(-6)}${Math.random().toString(36).slice(2, 6)}`
 }
 
 function managerDialog(page: Page) {
@@ -210,7 +211,7 @@ test.describe('Channel override template manager layout', () => {
     await createDialog.getByTestId('provider-openai').click()
     await createDialog.getByTestId('channel-base-url-input').fill(`https://api.${channelName}.example.com`)
     await createDialog.getByTestId('channel-api-key-input').fill('sk-test-key')
-    await createDialog.getByTestId('quick-model-gpt-4o').click()
+    await createDialog.getByTestId('quick-model-gpt-5.6-sol').click()
     await createDialog.getByTestId('add-selected-models-button').click()
     await createDialog.getByTestId('default-test-model-select').click()
     await page.getByRole('option').first().click()
@@ -222,8 +223,15 @@ test.describe('Channel override template manager layout', () => {
     await row.getByTestId('row-actions').click()
     await page.getByRole('menu').getByRole('menuitem', { name: /Overrides|覆盖设置/i }).click()
     const overrideDialog = page.getByRole('dialog').filter({ has: page.getByTestId('override-dialog-title') })
-    await overrideDialog.getByRole('combobox').first().click()
-    await page.getByTestId(/^template-edit-/).first().click()
+    const picker = overrideDialog.getByRole('combobox').first()
+    const editTemplate = page.getByTestId(/^template-edit-/).first()
+    // Under load a click that lands while the dialog is still opening can leave the picker closed, so open it
+    // until the list shows.
+    await expect(async () => {
+      if ((await picker.getAttribute('aria-expanded')) !== 'true') await picker.click()
+      await expect(editTemplate).toBeVisible({ timeout: 2000 })
+    }).toPass({ timeout: 15000 })
+    await editTemplate.click()
 
     // Stacked name, description and tabs must not squeeze the operations area to nothing: Add Operation
     // stays reachable and the new row stays inside the dialog.

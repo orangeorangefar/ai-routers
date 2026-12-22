@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Calendar } from '@/components/ui/calendar';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible';
 import { AutoCompleteSelect } from '@/components/auto-complete-select';
 import { GMTTimeZoneOptions } from '@/features/system/data/timezones';
 import { Clock } from 'lucide-react';
@@ -88,6 +88,8 @@ type ScheduleFormValues = {
   }>;
 };
 
+type ScheduleOverride = NonNullable<ScheduleFormValues['prices'][number]['price']['schedule']>['overrides'][number];
+
 function asFieldPath(path: string) {
   return path as unknown as FieldPath<ScheduleFormValues>;
 }
@@ -98,11 +100,12 @@ function asFieldArrayPath(path: string) {
 
 function useScheduleWatch<TValue>(control: Control<ScheduleFormValues>, name: string) {
   // compute + deepEqual guard: value-unchanged broadcasts (e.g. deleting a card elsewhere)
-  // must not force this subscriber to re-render.
+  // must not force this subscriber to re-render. setValue on a nested path (adding a condition)
+  // mutates the watched object in place, so the guard has to compare against a copy.
   return useWatch({
     control,
     name: asFieldPath(name),
-    compute: (value) => value,
+    compute: (value) => structuredClone(value),
   }) as unknown as TValue;
 }
 
@@ -301,10 +304,7 @@ const OverrideCard = memo(function OverrideCard({
   const { setValue } = useFormContext<ScheduleFormValues>();
 
   const base = `prices.${priceIndex}.price.schedule.overrides.${overrideIndex}`;
-  const when = useScheduleWatch<ScheduleFormValues['prices'][number]['price']['schedule']['overrides'][number]['when']>(
-    control,
-    `${base}.when`
-  );
+  const when = useScheduleWatch<ScheduleOverride['when']>(control, `${base}.when`);
 
   // Build condition list from when object
   const conditions: ConditionType[] = [];
@@ -781,34 +781,37 @@ const DateRangeSinglePicker = memo(function DateRangeSinglePicker({
     <FormField
       control={control}
       name={asFieldPath(path)}
-      render={({ field }) => (
-        <FormItem className='flex flex-col'>
-          <Popover>
-            <PopoverTrigger asChild>
-              <FormControl>
-                <Button
-                  variant='outline'
-                  className={`!bg-transparent h-8 w-full justify-start pl-2 text-left text-xs font-normal ${
-                    !field.value && 'text-muted-foreground'
-                  }`}
-                >
-                  {field.value || placeholder}
-                  <IconCalendar className='ml-auto h-3.5 w-3.5 opacity-50' />
-                </Button>
-              </FormControl>
-            </PopoverTrigger>
-            <PopoverContent className='w-auto p-0' align='start'>
-              <Calendar
-                mode='single'
-                selected={field.value ? new Date(field.value) : undefined}
-                onSelect={(date) => field.onChange(date ? format(date, 'yyyy-MM-dd') : '')}
-                initialFocus
-              />
-            </PopoverContent>
-          </Popover>
-          <FormMessage className='text-[10px]' />
-        </FormItem>
-      )}
+      render={({ field }) => {
+        // path always names a dateRange start or end, which holds a yyyy-MM-dd string.
+        const value = field.value as string | undefined;
+        return (
+          <FormItem className='flex flex-col'>
+            <Popover>
+              <PopoverTrigger asChild>
+                <FormControl>
+                  <Button
+                    variant='outline'
+                    className={`!bg-transparent h-8 w-full justify-start pl-2 text-left text-xs font-normal ${
+                      !value && 'text-muted-foreground'
+                    }`}
+                  >
+                    {value || placeholder}
+                    <IconCalendar className='ml-auto h-3.5 w-3.5 opacity-50' />
+                  </Button>
+                </FormControl>
+              </PopoverTrigger>
+              <PopoverContent className='w-auto p-0' align='start'>
+                <Calendar
+                  mode='single'
+                  selected={value ? new Date(value) : undefined}
+                  onSelect={(date) => field.onChange(date ? format(date, 'yyyy-MM-dd') : '')}
+                />
+              </PopoverContent>
+            </Popover>
+            <FormMessage className='text-[10px]' />
+          </FormItem>
+        );
+      }}
     />
   );
 });
@@ -833,7 +836,7 @@ const OverrideItemsEditor = memo(function OverrideItemsEditor({
     control,
     name: asFieldPath(`prices.${priceIndex}.price.schedule.overrides.${overrideIndex}.items`) as FieldPath<ScheduleFormValues>,
     compute: (value) => value,
-  }) as unknown as ScheduleFormValues['prices'][number]['price']['schedule']['overrides'][number]['items'] | undefined;
+  }) as unknown as ScheduleOverride['items'] | undefined;
 
   const handleAddItem = useCallback(() => {
     const currentItems = items || [];
@@ -870,7 +873,7 @@ const OverrideItemsEditor = memo(function OverrideItemsEditor({
         </Button>
       </div>
 
-      {(items || []).map((item, itemIndex) => (
+      {(items || []).map((_item, itemIndex) => (
         <OverrideItemRow
           key={itemIndex}
           control={control}

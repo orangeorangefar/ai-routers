@@ -24,7 +24,7 @@ const transpiled = ts
   .replaceAll("import i18n from '@/lib/i18n';", 'const i18n = { t: (key) => key };');
 
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(transpiled).toString('base64')}`;
-const { graphqlRequest, isUnauthorizedGraphQLError } = await import(moduleUrl);
+const { extractOperationName, graphqlRequest, isUnauthorizedGraphQLError } = await import(moduleUrl);
 
 test('sends GraphQL requests to the current deployment', async (t) => {
   const previousDocument = globalThis.document;
@@ -88,4 +88,16 @@ test('a 401 without a session does not leave the OIDC callback', async (t) => {
     }
   );
   assert.deepEqual(redirects, []);
+});
+
+test('names the operation even when fragments come first', () => {
+  assert.equal(extractOperationName('  mutation CreateChannel($input: CreateChannelInput!) { createChannel(input: $input) { id } }'), 'CreateChannel');
+  assert.equal(
+    extractOperationName(`
+      fragment ChannelMutationFields on Channel { id settings { query mutation } }
+      mutation UpdateChannel($id: ID!) { updateChannel(id: $id) { ...ChannelMutationFields } }
+    `),
+    'UpdateChannel'
+  );
+  assert.equal(extractOperationName('{ systemStatus { isInitialized } }'), undefined);
 });

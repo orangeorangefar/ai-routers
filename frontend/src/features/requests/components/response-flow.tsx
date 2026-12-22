@@ -97,8 +97,8 @@ export function ResponseFlow({ chunks, body, isLive, reasoningDurationMs }: Resp
                               : JSON.stringify(parseJson(tc.function?.arguments || '{}'), null, 2);
                             try {
                               await copyTextToClipboard(text);
-                            } catch (error) {
-                              console.error('Failed to copy tool parameters:', error);
+                            } catch {
+                              // Copying is best-effort; nothing else depends on it.
                             }
                           }}
                         >

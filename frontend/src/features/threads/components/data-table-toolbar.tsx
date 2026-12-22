@@ -6,7 +6,6 @@ import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import type { DateTimeRangeValue } from '@/utils/date-range';
 import type { AutoRefreshInterval } from '@/hooks/use-auto-refresh-interval';
-import { useHorizontalScroll } from '@/hooks/use-horizontal-scroll';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Command, CommandEmpty, CommandGroup, CommandItem, CommandList, CommandSeparator } from '@/components/ui/command';
@@ -44,7 +43,6 @@ export function ThreadsTableToolbar<TData>({
   onAutoRefreshIntervalChange,
 }: DataTableToolbarProps<TData>) {
   const { t } = useTranslation();
-  const scrollRef = useHorizontalScroll<HTMLDivElement>();
   const hasDateRange = !!dateRange?.from || !!dateRange?.to;
   const isFiltered = table.getState().columnFilters.length > 0 || hasDateRange || !!threadIdFilter.trim() || statusFilter.length > 0;
 
@@ -58,13 +56,13 @@ export function ThreadsTableToolbar<TData>({
   );
 
   return (
-    <div ref={scrollRef} className='flex items-center justify-between gap-2 overflow-x-auto'>
-      <div className='flex flex-1 shrink-0 items-center space-x-2'>
+    <div className='flex flex-wrap items-center gap-2'>
+      <div className='flex w-full flex-wrap items-center gap-2 sm:w-auto sm:flex-1'>
         <Input
           placeholder={t('threads.filters.filterThreadId')}
           value={threadIdFilter}
           onChange={(event) => onThreadIdFilterChange(event.target.value)}
-          className='h-8 w-[150px] lg:w-[250px]'
+          className='h-8 w-full sm:w-[150px] lg:w-[250px]'
         />
         <DateRangePicker value={dateRange} onChange={onDateRangeChange} />
         {onStatusFilterChange && (
@@ -162,7 +160,7 @@ export function ThreadsTableToolbar<TData>({
           </Button>
         )}
       </div>
-      <div className='flex shrink-0 items-center space-x-2'>
+      <div className='ml-auto flex flex-wrap items-center justify-end gap-2'>
         {showRefresh && onRefresh && onAutoRefreshIntervalChange && (
           <AutoRefreshControl interval={autoRefreshInterval} onIntervalChange={onAutoRefreshIntervalChange} onRefresh={onRefresh} />
         )}

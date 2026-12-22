@@ -1,3 +1,5 @@
+// Modified by AI Routers (2026-12-13) under LGPL-3.0-only: see NOTICE and docs/MODIFIED_UPSTREAM_FILES.md.
+
 package responses
 
 import (
@@ -78,6 +80,11 @@ func NewWebSocketExecutor(inner pipeline.Executor) *WebSocketExecutor {
 		transport.Proxy = hc.ProxyFunc()
 		if native := hc.GetNativeClient(); native != nil {
 			if source, ok := native.Transport.(*http.Transport); ok {
+				// The source's dialer and proxy hook carry the outbound guard (httpclient.WithOutboundGuard).
+				if source.Proxy != nil {
+					transport.Proxy = source.Proxy
+				}
+				transport.DialContext = source.DialContext
 				transport.ProxyConnectHeader = source.ProxyConnectHeader.Clone()
 				transport.GetProxyConnectHeader = source.GetProxyConnectHeader
 				if source.TLSClientConfig != nil {

@@ -6,11 +6,24 @@ import (
 	"entgo.io/ent/schema/field"
 	"entgo.io/ent/schema/index"
 
+	"github.com/looplj/axonhub/internal/ent/privacy"
 	"github.com/looplj/axonhub/internal/ent/schema/schematype"
+	"github.com/looplj/axonhub/internal/scopes"
 )
 
 type ProviderQuotaStatus struct {
 	ent.Schema
+}
+
+// Policy matches the channel read rules: quota rows hold the upstream account's balance and plan.
+// The quota checker writes under system contexts, so mutations stay unrestricted.
+func (ProviderQuotaStatus) Policy() ent.Policy {
+	return privacy.Policy{Query: privacy.QueryPolicy{
+		scopes.APIKeyScopeQueryRule(scopes.ScopeReadChannels),
+		scopes.OwnerRule(),
+		scopes.UserReadScopeRule(scopes.ScopeReadChannels),
+		privacy.AlwaysDenyRule(),
+	}}
 }
 
 func (ProviderQuotaStatus) Mixin() []ent.Mixin {

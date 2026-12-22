@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"net"
 	"os"
@@ -90,6 +91,13 @@ func openDesktop(shell *shell, dir, configPath string) error {
 	}
 	if err := pingDB(context.Background(), cfg); err != nil {
 		return fmt.Errorf("connect to the %s database: %w", dbKinds[dbKindIndex(cfg.Dialect)].Label, err)
+	}
+
+	// POST /admin/system/initialize needs the server's init token. A fresh one per launch, handed to
+	// the server through the environment it reads at startup, keeps LAN peers from initializing first.
+	desktopInitToken = rand.Text()
+	if err := os.Setenv("AXONHUB_SERVER_INIT_TOKEN", desktopInitToken); err != nil {
+		return err
 	}
 
 	started, stop, err := startServer()
@@ -217,9 +225,6 @@ func startServer() (desktopServer, *serverStop, error) {
 						}
 						if err := srv.Shutdown(ctx); err != nil {
 							log.Error(context.Background(), "server shutdown error", log.Cause(err))
-						}
-						if err := client.Close(); err != nil {
-							log.Error(context.Background(), "ent close error", log.Cause(err))
 						}
 						return nil
 					},

@@ -19,12 +19,12 @@ import { useAnimatedList } from '@/hooks/useAnimatedList';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { TableSkeleton } from '@/components/ui/table-skeleton';
 import { ServerSidePagination } from '@/components/server-side-pagination';
+import { TableLoadError } from '@/components/table-load-error';
 import { Trace, TraceConnection } from '../data/schema';
 import { DataTableToolbar } from './data-table-toolbar';
 import { DEFAULT_TRACES_COLUMN_VISIBILITY, parseTracesColumnVisibility, useTracesColumns } from './traces-columns';
 
 const MotionTableRow = motion.create(TableRow);
-const MotionExpandedRow = motion.create(TableRow);
 
 const COLUMN_VISIBILITY_STORAGE_KEY = 'traces-table-column-visibility';
 
@@ -48,6 +48,9 @@ declare module '@tanstack/react-table' {
 interface TracesTableProps {
   data: Trace[];
   loading?: boolean;
+  // Nothing to show and a request failed: the error replaces the table, with a retry that calls onRefresh.
+  loadFailed: boolean;
+  fetching: boolean;
   pageInfo?: TraceConnection['pageInfo'];
   pageSize: number;
   totalCount?: number;
@@ -75,6 +78,8 @@ interface TracesTableProps {
 export function TracesTable({
   data,
   loading,
+  loadFailed,
+  fetching,
   pageInfo,
   totalCount,
   pageSize,
@@ -160,68 +165,73 @@ export function TracesTable({
         autoRefreshInterval={autoRefreshInterval}
         onAutoRefreshIntervalChange={onAutoRefreshIntervalChange}
       />
-      <div className='shadow-soft relative mt-4 flex-1 overflow-auto rounded-2xl border border-[var(--table-border)]'>
-        <Table data-testid='traces-table' className='border-separate border-spacing-0 rounded-2xl bg-[var(--table-background)]'>
-          <TableHeader className='sticky top-0 z-20 bg-[var(--table-header)] shadow-sm'>
-            {table.getHeaderGroups().map((headerGroup) => (
-              <TableRow key={headerGroup.id} className='group/row border-0'>
-                {headerGroup.headers.map((header) => {
-                  return (
-                    <TableHead
-                      key={header.id}
-                      colSpan={header.colSpan}
-                      className={`${header.column.columnDef.meta?.className ?? ''} text-muted-foreground border-0 text-xs font-semibold tracking-wider uppercase`}
-                    >
-                      {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
-                    </TableHead>
-                  );
-                })}
-              </TableRow>
-            ))}
-          </TableHeader>
-          <TableBody className='space-y-1 !bg-[var(--table-background)] p-2'>
-            {loading ? (
-              <TableSkeleton rows={pageSize} columns={tracesColumns.length} />
-            ) : table.getRowModel().rows?.length ? (
-              <AnimatePresence initial={false} mode='popLayout'>
-                {table.getRowModel().rows.map((row) => (
-                  <MotionTableRow
-                    key={row.id}
-                    data-state={row.getIsSelected() && 'selected'}
-                    initial={{ opacity: 0, y: -20, height: 0 }}
-                    animate={{ opacity: 1, y: 0, height: 'auto' }}
-                    exit={{ opacity: 0, height: 0 }}
-                    transition={{
-                      type: 'spring',
-                      stiffness: 500,
-                      damping: 30,
-                      mass: 1,
-                      opacity: { duration: 0.2 },
-                    }}
-                    layout
-                    className='group/row hover:bg-muted/50 data-[state=selected]:bg-muted'
-                  >
-                    {row.getVisibleCells().map((cell) => (
-                      <TableCell
-                        key={cell.id}
-                        className={`${cell.column.columnDef.meta?.className ?? ''} border-b border-[var(--table-border)] py-3 group-last/row:border-0`}
+      {loadFailed ? (
+        <TableLoadError onRetry={onRefresh} retrying={fetching} className='mt-4' />
+      ) : (
+        <div className='shadow-soft @container relative mt-4 flex-1 overflow-auto rounded-2xl border border-[var(--table-border)]'>
+          <Table data-testid='traces-table' className='border-separate border-spacing-0 rounded-2xl bg-[var(--table-background)]'>
+            <TableHeader className='sticky top-0 z-20 bg-[var(--table-header)] shadow-sm'>
+              {table.getHeaderGroups().map((headerGroup) => (
+                <TableRow key={headerGroup.id} className='group/row border-0'>
+                  {headerGroup.headers.map((header) => {
+                    return (
+                      <TableHead
+                        key={header.id}
+                        colSpan={header.colSpan}
+                        className={`${header.column.columnDef.meta?.className ?? ''} text-muted-foreground border-0 text-xs font-semibold tracking-wider uppercase`}
                       >
-                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                      </TableCell>
-                    ))}
-                  </MotionTableRow>
-                ))}
-              </AnimatePresence>
-            ) : (
-              <TableRow className='!bg-[var(--table-background)]'>
-                <TableCell colSpan={tracesColumns.length} className='h-24 !bg-[var(--table-background)] text-center'>
-                  {t('common.noData')}
-                </TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
-      </div>
+                        {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
+                      </TableHead>
+                    );
+                  })}
+                </TableRow>
+              ))}
+            </TableHeader>
+            <TableBody className='space-y-1 !bg-[var(--table-background)] p-2'>
+              {loading ? (
+                <TableSkeleton rows={pageSize} columns={tracesColumns.length} />
+              ) : table.getRowModel().rows?.length ? (
+                <AnimatePresence initial={false} mode='popLayout'>
+                  {table.getRowModel().rows.map((row) => (
+                    <MotionTableRow
+                      key={row.id}
+                      data-state={row.getIsSelected() && 'selected'}
+                      initial={{ opacity: 0, y: -20, height: 0 }}
+                      animate={{ opacity: 1, y: 0, height: 'auto' }}
+                      exit={{ opacity: 0, height: 0 }}
+                      transition={{
+                        type: 'spring',
+                        stiffness: 500,
+                        damping: 30,
+                        mass: 1,
+                        opacity: { duration: 0.2 },
+                      }}
+                      layout
+                      className='group/row hover:bg-muted/50 data-[state=selected]:bg-muted'
+                    >
+                      {row.getVisibleCells().map((cell) => (
+                        <TableCell
+                          key={cell.id}
+                          className={`${cell.column.columnDef.meta?.className ?? ''} border-b border-[var(--table-border)] py-3 group-last/row:border-0`}
+                        >
+                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        </TableCell>
+                      ))}
+                    </MotionTableRow>
+                  ))}
+                </AnimatePresence>
+              ) : (
+                <TableRow className='!bg-[var(--table-background)]'>
+                  <TableCell colSpan={tracesColumns.length} className='!bg-[var(--table-background)] p-0'>
+                    {/* Centred in the visible part of the scroller, not the full table width, so it stays on screen on a phone. */}
+                    <div className='sticky left-0 flex h-24 w-[100cqw] items-center justify-center'>{t('common.noData')}</div>
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </div>
+      )}
       <div className='mt-4 flex-shrink-0'>
         <ServerSidePagination
           pageInfo={pageInfo}

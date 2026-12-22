@@ -121,6 +121,12 @@ func (srv *Server) Shutdown(ctx context.Context) error {
 }
 
 func Run(opts ...fx.Option) {
+	fx.New(AppOptions(opts...)...).Run()
+}
+
+// AppOptions assembles the server's fx application with opts appended, as Run starts it. Tests pass it to
+// fx.ValidateApp to check the whole graph.
+func AppOptions(opts ...fx.Option) []fx.Option {
 	constructors := []any{
 		openapi.NewGraphqlHandlers,
 		gql.NewGraphqlHandlers,
@@ -129,8 +135,8 @@ func Run(opts ...fx.Option) {
 		NewIPAccessControlRuntime,
 	}
 
-	app := fx.New(
-		append([]fx.Option{
+	return append(
+		[]fx.Option{
 			fx.NopLogger,
 			fx.Provide(constructors...),
 			dependencies.Module,
@@ -143,6 +149,9 @@ func Run(opts ...fx.Option) {
 			video_storage.Module,
 			api.Module,
 			commercial.Module,
+			// Seals channel credentials at rest once commercial.secret_key is set; as a root decorator it
+			// runs before any constructor reads channels.
+			fx.Decorate(commercial.DecorateEntClient),
 			fx.Provide(fx.Annotate(func(cfg Config) string { return cfg.PublicURL }, fx.ResultTags(`name:"public_url"`))),
 			fx.Provide(func(cfg Config) safeguards.Config { return cfg.Safeguards }),
 			fx.Provide(func(cfg Config) realtime.Config { return cfg.Realtime }),
@@ -159,9 +168,7 @@ func Run(opts ...fx.Option) {
 			}),
 			fx.Invoke(func(usageLogSvc *biz.UsageLogService, commercialSvc *commercial.Service) {
 				usageLogSvc.OnUsageLogCreated = gql.InvalidateAllTimeTokenStatsCache
-				if commercialSvc != nil {
-					usageLogSvc.OnUsageLogRecorded = commercialSvc.HandleUsageLogRecorded
-				}
+				usageLogSvc.OnUsageLogRecorded = commercialSvc.HandleUsageLogRecorded
 			}),
 			fx.Invoke(func(cfg Config) {
 				if cfg.Dashboard.AllTimeTokenStatsSoftTTL > 0 && cfg.Dashboard.AllTimeTokenStatsHardTTL > 0 {
@@ -177,7 +184,5 @@ func Run(opts ...fx.Option) {
 			}),
 			fx.Invoke(SetupRoutes),
 			fx.Invoke(registerPprof),
-		}, opts...)...,
-	)
-	app.Run()
+		}, opts...)
 }

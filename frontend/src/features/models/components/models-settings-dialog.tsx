@@ -61,28 +61,37 @@ export function ModelSettingsDialog() {
   const [catalogUpstreamURL, setCatalogUpstreamURL] = React.useState('');
 
   // Reset the form from the server state whenever the dialog opens.
-  React.useEffect(() => {
+  // 渲染期比较上一次的 isOpen / 设置对象；关闭期间不回填，重新打开或设置刷新后再回填。
+  const [prevIsOpen, setPrevIsOpen] = React.useState(isOpen);
+  if (isOpen !== prevIsOpen) {
+    setPrevIsOpen(isOpen);
     if (isOpen) {
       setActiveSection('routing');
     }
-  }, [isOpen]);
+  }
 
-  React.useEffect(() => {
-    if (settings && isOpen) {
-      setFallbackEnabled(settings.fallbackToChannelsOnModelNotFound);
-      setQueryAllChannelModels(settings.queryAllChannelModels);
-      setDefaultModelAPIIncludeAll(settings.defaultModelAPIIncludeAll);
-      setAutoReasoningEffort(settings.autoReasoningEffort);
-      setModelBlacklistRegex(settings.modelBlacklistRegex ?? '');
-      setHideUnroutableModelsInList(settings.hideUnroutableModelsInList);
+  const settingsToSync = isOpen ? settings : undefined;
+  const [syncedSettings, setSyncedSettings] = React.useState<typeof settings>(undefined);
+  if (settingsToSync !== syncedSettings) {
+    setSyncedSettings(settingsToSync);
+    if (settingsToSync) {
+      setFallbackEnabled(settingsToSync.fallbackToChannelsOnModelNotFound);
+      setQueryAllChannelModels(settingsToSync.queryAllChannelModels);
+      setDefaultModelAPIIncludeAll(settingsToSync.defaultModelAPIIncludeAll);
+      setAutoReasoningEffort(settingsToSync.autoReasoningEffort);
+      setModelBlacklistRegex(settingsToSync.modelBlacklistRegex ?? '');
+      setHideUnroutableModelsInList(settingsToSync.hideUnroutableModelsInList);
     }
-  }, [settings, isOpen]);
+  }
 
-  React.useEffect(() => {
-    if (catalogSettings && isOpen) {
-      setCatalogUpstreamURL(catalogSettings.upstreamURL);
+  const catalogSettingsToSync = isOpen ? catalogSettings : undefined;
+  const [syncedCatalogSettings, setSyncedCatalogSettings] = React.useState<typeof catalogSettings>(undefined);
+  if (catalogSettingsToSync !== syncedCatalogSettings) {
+    setSyncedCatalogSettings(catalogSettingsToSync);
+    if (catalogSettingsToSync) {
+      setCatalogUpstreamURL(catalogSettingsToSync.upstreamURL);
     }
-  }, [catalogSettings, isOpen]);
+  }
 
   const modelSettingsChanged =
     !!settings &&

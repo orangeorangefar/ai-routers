@@ -44,20 +44,9 @@ i18n
     debug: false,
     supportedLngs: ['en', 'zh', 'zh-CN'],
 
+    // {{val, currency}} goes through i18next's built-in formatter: init replaces interpolation.format with it.
     interpolation: {
       escapeValue: false, // React 已经默认转义了
-      format: (value, format, lng, options) => {
-        if (format === 'currency') {
-          return new Intl.NumberFormat(options?.locale || lng, {
-            style: 'currency',
-            currency: options?.currency || 'USD',
-            currencyDisplay: 'narrowSymbol',
-            minimumFractionDigits: options?.minimumFractionDigits,
-            maximumFractionDigits: options?.maximumFractionDigits,
-          }).format(value);
-        }
-        return value;
-      },
     },
 
     detection: {

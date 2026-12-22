@@ -38,7 +38,9 @@ class ApiError extends Error {
   constructor(
     message: string,
     public status: number,
-    public response?: unknown
+    public response?: unknown,
+    /** Seconds from a Retry-After header, for rate-limit copy. */
+    public retryAfter?: number
   ) {
     super(message);
     this.name = 'ApiError';
@@ -92,7 +94,8 @@ export async function apiRequest<T>(endpoint: string, options: ApiRequestOptions
         // If response is not JSON, use status text
       }
 
-      throw new ApiError(errorMessage, response.status, errorData);
+      const retryAfter = Number(response.headers.get('Retry-After'));
+      throw new ApiError(errorMessage, response.status, errorData, retryAfter > 0 ? retryAfter : undefined);
     }
 
     // Handle empty responses
@@ -116,16 +119,20 @@ export async function apiRequest<T>(endpoint: string, options: ApiRequestOptions
 export const systemApi = {
   getStatus: (): Promise<{ isInitialized: boolean }> => apiRequest('/admin/system/status'),
 
-  initialize: (data: {
-    ownerEmail: string;
-    ownerPassword: string;
-    ownerFirstName: string;
-    ownerLastName: string;
-    brandName: string;
-    preferLanguage?: string;
-  }): Promise<{ success: boolean; message: string }> =>
+  initialize: (
+    data: {
+      ownerEmail: string;
+      ownerPassword: string;
+      ownerFirstName: string;
+      ownerLastName: string;
+      brandName: string;
+      preferLanguage?: string;
+    },
+    initToken: string
+  ): Promise<{ success: boolean; message: string }> =>
     apiRequest('/admin/system/initialize', {
       method: 'POST',
+      headers: { 'X-Init-Token': initToken },
       body: data,
     }),
 };
@@ -135,6 +142,9 @@ export const authApi = {
   signIn: (data: {
     email: string;
     password: string;
+    totp_code?: string;
+    recovery_code?: string;
+    turnstile_token?: string;
   }): Promise<{
     user: AuthUser;
     token: string;
@@ -182,14 +192,16 @@ export const authApi = {
   getOIDCLinkAuthorizeURL: (provider: string): Promise<{ data: { url: string; state: string } }> =>
     apiRequest(`/admin/oidc/link/${provider}`, { requireAuth: true }),
 
-  exchangeOIDCCode: (code: string): Promise<{
+  exchangeOIDCCode: (
+    input: string | { code?: string; mfa_token?: string; totp_code?: string; recovery_code?: string }
+  ): Promise<{
     data: {
       user: AuthUser;
       token: string;
-    }
+    };
   }> =>
     apiRequest('/oauth/oidc/exchange', {
       method: 'POST',
-      body: { code },
+      body: typeof input === 'string' ? { code: input } : input,
     }),
 };

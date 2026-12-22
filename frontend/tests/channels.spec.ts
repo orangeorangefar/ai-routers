@@ -1,6 +1,9 @@
 import { test, expect, type Locator, type Page, type Request } from '@playwright/test'
 import { gotoAndEnsureAuth, waitForGraphQLOperation } from './auth.utils'
 
+// First OpenAI quick-add model in src/features/channels/data/config_channels.ts.
+const OPENAI_QUICK_MODEL = 'gpt-5.6-sol'
+
 test.describe('Admin Channels Management', () => {
   test.beforeEach(async ({ page }) => {
     // Increase timeout for authentication
@@ -47,8 +50,8 @@ test.describe('Admin Channels Management', () => {
     await expect(createDialog.getByTestId('channel-name-input')).toBeFocused()
 
     // Add at least one supported model (required to enable Create button)
-    // Wait for Quick Add Models section to appear and click on gpt-4o badge
-    const modelBadge = createDialog.getByTestId('quick-model-gpt-4o')
+    // Wait for Quick Add Models section to appear and click on the first OpenAI quick model
+    const modelBadge = createDialog.getByTestId(`quick-model-${OPENAI_QUICK_MODEL}`)
     await expect(modelBadge).toBeVisible({ timeout: 5000 })
     await modelBadge.click()
     // Wait for selection state to update
@@ -64,7 +67,7 @@ test.describe('Admin Channels Management', () => {
     const defaultTestModelSelect = createDialog.getByTestId('default-test-model-select')
     if ((await defaultTestModelSelect.count()) > 0) {
       await defaultTestModelSelect.click()
-      // Select the first available option (gpt-4o)
+      // Select the first available option (the quick model added above)
       const firstOption = page.getByRole('option').first()
       await firstOption.click()
       await page.waitForTimeout(300)
@@ -254,7 +257,7 @@ test.describe('Admin Channels Management', () => {
     await createDialog.getByTestId('channel-base-url-input').fill(baseURL)
     await createDialog.getByTestId('channel-api-key-input').fill('sk-test-key-' + uniqueSuffix)
 
-    const modelBadge = createDialog.getByTestId('quick-model-gpt-4o')
+    const modelBadge = createDialog.getByTestId(`quick-model-${OPENAI_QUICK_MODEL}`)
     await expect(modelBadge).toBeVisible({ timeout: 5000 })
     await modelBadge.click()
     await createDialog.getByTestId('add-selected-models-button').click()
@@ -395,7 +398,7 @@ test.describe('Admin Channels Management', () => {
 
     // Add at least one supported model (required to enable Create button)
     // Wait for model badge to appear and click it
-    const modelBadge = createDialog.getByTestId('quick-model-gpt-4o')
+    const modelBadge = createDialog.getByTestId(`quick-model-${OPENAI_QUICK_MODEL}`)
     await expect(modelBadge).toBeVisible({ timeout: 5000 })
     await modelBadge.click()
     await page.waitForTimeout(300)
@@ -779,8 +782,13 @@ test.describe('Admin Channels Management', () => {
 
     await expect(firstRow).toBeVisible()
 
+    // Other workers add channels while this test runs, so pin the row by name instead of position.
+    const channelName = (await firstRow.getByTestId('channel-name').textContent())!.trim()
+    const exactName = new RegExp(`^${channelName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`)
+    const channelRow = channelsTable.locator('tbody tr').filter({ has: page.getByTestId('channel-name').filter({ hasText: exactName }) })
+
     // Click actions menu
-    const actionsTrigger = firstRow.locator('[data-testid="row-actions"]')
+    const actionsTrigger = channelRow.locator('[data-testid="row-actions"]')
 
     // Check if actions button exists (user may not have permission)
     const actionsCount = await actionsTrigger.count()
@@ -847,8 +855,8 @@ test.describe('Admin Channels Management', () => {
     // Wait for the mapping to be added
     await page.waitForTimeout(1000)
 
-    // Verify mapping appears in the list - look for the text in a border container
-    const mappingContainer = settingsDialog.locator('.rounded-lg.border').filter({ hasText: aliasName })
+    // Verify mapping appears in the list: its row reads "alias→target" (the alias preview and the card also contain the alias)
+    const mappingContainer = settingsDialog.locator('.rounded-lg.border').filter({ hasText: new RegExp(`^${aliasName}→`) })
     await expect(mappingContainer).toBeVisible()
 
     // Save the settings
@@ -898,7 +906,7 @@ test.describe('Admin Channels Management', () => {
     await createDialog.getByTestId('channel-api-key-input').fill('sk-test-' + uniqueSuffix)
 
     // Add model - wait for badge to be visible then click
-    const modelBadge = createDialog.getByTestId('quick-model-gpt-4o')
+    const modelBadge = createDialog.getByTestId(`quick-model-${OPENAI_QUICK_MODEL}`)
     await expect(modelBadge).toBeVisible({ timeout: 5000 })
     await modelBadge.click()
     await page.waitForTimeout(300)
@@ -988,6 +996,11 @@ test.describe('Admin Channels Management', () => {
         const skipTour = page.getByTestId(testId)
         await page.addLocatorHandler(skipTour, () => skipTour.click())
       }
+      // These tests expect CNY conversion; a fresh E2E database uses USD.
+      await page.route('**/admin/graphql', async route => {
+        if (!isGraphQLOperation(route.request(), 'SystemGeneralSettings')) return route.fallback()
+        await route.fulfill({ json: { data: { systemGeneralSettings: { currencyCode: 'CNY', timezone: 'UTC' } } } })
+      })
     })
     test.afterEach(async ({ page }) => {
       const ids = createdChannelIds.splice(0)
@@ -1059,6 +1072,66 @@ test.describe('Admin Channels Management', () => {
       await expect(dialog.getByTestId('price-set-default-exchange-rate')).toBeDisabled()
       await fill.click()
       await expect(promptPrice).toHaveValue('0.0000')
+    })
+
+    test('keeps unsaved input when a newer channel snapshot arrives while the dialog is open', async ({ page }) => {
+      const name = await createPriceChannel(page)
+      const row = await showChannel(page, name)
+      const dialog = await openModelPriceDialog(page, row)
+      const rate = dialog.getByTestId('price-exchange-rate')
+      await expect(rate).toHaveValue('7.14')
+      await page.keyboard.press('Escape')
+      await expect(dialog).toBeHidden()
+
+      // Reopening shows the cached snapshot and refetches it. Hold the refetch and return a newer snapshot.
+      let releaseDetails!: () => void
+      const details = new Promise<void>(resolve => {
+        releaseDetails = resolve
+      })
+      await page.route('**/admin/graphql', async route => {
+        const request = route.request()
+        if (!isGraphQLOperation(request, 'QueryChannels') || !request.postDataJSON()?.variables?.input?.where?.id) return route.fallback()
+        const response = await route.fetch()
+        const body = await response.json()
+        body.data.queryChannels.edges[0].node.name = `${name}-fresh`
+        await details
+        await route.fulfill({ response, json: body })
+      })
+
+      await openModelPriceDialog(page, row)
+      await rate.fill('6.5')
+      releaseDetails()
+      await expect(dialog.getByText(`${name}-fresh`)).toBeVisible()
+      await expect(rate).toHaveValue('6.5')
+    })
+
+    test('does not switch a card to a catalog model while the exchange rate is unknown', async ({ page }) => {
+      const channel = await createPriceChannel(page)
+      await page.route('**/admin/graphql', async route => {
+        // Left pending: the system currency stays unknown, as it does without read_settings.
+        if (isGraphQLOperation(route.request(), 'SystemGeneralSettings')) return
+        if (!isGraphQLOperation(route.request(), 'ProvidersCatalog')) return route.fallback()
+        const providers = { openai: { name: 'Test catalog', models: [{ id: modelId, cost: { input: 2, output: 3 } }] } }
+        await route.fulfill({ json: { data: { providersCatalog: { data: { providers }, source: 'test', filtered: false } } } })
+      })
+
+      const dialog = await openModelPriceDialog(page, await showChannel(page, channel))
+      await expect(dialog.getByTestId('price-provider').getByRole('combobox')).toHaveValue('Test catalog')
+      const rate = dialog.getByTestId('price-exchange-rate')
+      await expect(rate).toHaveValue('')
+
+      await dialog.getByTestId('price-add-button').click()
+      const modelSelect = dialog.getByTestId('price-list').getByRole('combobox').first()
+      await modelSelect.click()
+      await page.getByRole('option', { name: modelId }).click()
+      await expect(page.getByText(/Enter an exchange rate first|请先填写汇率/)).toBeVisible()
+      await expect(modelSelect).not.toContainText(modelId)
+
+      await rate.fill('7')
+      await modelSelect.click()
+      await page.getByRole('option', { name: modelId }).click()
+      await expect(modelSelect).toContainText(modelId)
+      await expect(dialog.getByTestId('price-per-unit-prompt_tokens')).toHaveValue('14.0000')
     })
 
     test('falls back when the default is invalid or browser storage is unavailable', async ({ page }) => {
@@ -1413,10 +1486,10 @@ test.describe('Admin Channels Management', () => {
       await expect(dialog.getByTestId('codex-responses-websocket-checkbox')).toHaveCount(0)
       await dialog.getByTestId('channel-name-input').fill(name)
       await dialog.getByTestId('channel-api-key-input').fill(`sk-synthetic-${suffix}`)
-      await dialog.getByTestId('quick-model-gpt-4o').click()
+      await dialog.getByTestId(`quick-model-${OPENAI_QUICK_MODEL}`).click()
       await dialog.getByTestId('add-selected-models-button').click()
       await dialog.getByTestId('default-test-model-select').click()
-      await page.getByRole('option', { name: 'gpt-4o', exact: true }).click()
+      await page.getByRole('option', { name: OPENAI_QUICK_MODEL, exact: true }).click()
 
       const created = await captureGraphQL(page, 'CreateChannel', () => dialog.getByTestId('channel-submit-button').click())
       expect(created.variables.input.type).toBe('openai_responses')

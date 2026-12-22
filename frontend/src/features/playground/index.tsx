@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { IconTrash, IconRefresh } from '@tabler/icons-react';
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport, type ChatStatus, type FileUIPart } from 'ai';
@@ -112,39 +112,6 @@ export default function Playground() {
   const [maxTokens, setMaxTokens] = useState(4096);
   const [systemPrompt, setSystemPrompt] = useState(t('playground.settings.defaultSystemPrompt'));
 
-  // useRef hooks for direct access to current values
-  const modelRef = useRef(model);
-  const temperatureRef = useRef<number | undefined>(temperature);
-  const maxTokensRef = useRef(maxTokens);
-  const systemPromptRef = useRef(systemPrompt);
-  const selectedChannelRef = useRef(selectedChannel);
-  const modelSourceRef = useRef(modelSource);
-
-  // Keep refs synchronized with state
-  useEffect(() => {
-    modelRef.current = model;
-  }, [model]);
-
-  useEffect(() => {
-    temperatureRef.current = sendTemperature ? temperature : undefined;
-  }, [temperature, sendTemperature]);
-
-  useEffect(() => {
-    maxTokensRef.current = maxTokens;
-  }, [maxTokens]);
-
-  useEffect(() => {
-    systemPromptRef.current = systemPrompt;
-  }, [systemPrompt]);
-
-  useEffect(() => {
-    selectedChannelRef.current = selectedChannel;
-  }, [selectedChannel]);
-
-  useEffect(() => {
-    modelSourceRef.current = modelSource;
-  }, [modelSource]);
-
   const { accessToken } = useAuthStore((state) => state.auth);
   const { user, hasSystemScope } = usePermissions();
   const canUseModelGateway = hasSystemScope('read_channels');
@@ -167,6 +134,8 @@ export default function Playground() {
   const [input, setInput] = useState('');
 
   const { messages, sendMessage, status, setMessages, regenerate, stop } = useChat({
+    // useChat sends through the transport passed on the latest render, so these
+    // header and body callbacks always read the current settings.
     transport: new DefaultChatTransport({
       api: appPath('/admin/playground/chat'),
       credentials: 'include',
@@ -175,17 +144,17 @@ export default function Playground() {
           Authorization: 'Bearer ' + accessToken,
           'X-Project-ID': selectedProjectId || '',
         };
-        if (modelSourceRef.current === 'channel' && selectedChannelRef.current) {
-          headers['X-Channel-ID'] = selectedChannelRef.current;
+        if (modelSource === 'channel' && selectedChannel) {
+          headers['X-Channel-ID'] = selectedChannel;
         }
         return headers;
       },
       body: () => {
         return {
-          model: modelRef.current,
-          ...(temperatureRef.current !== undefined ? { temperature: temperatureRef.current } : {}),
-          max_tokens: maxTokensRef.current,
-          system: systemPromptRef.current,
+          model,
+          ...(sendTemperature ? { temperature } : {}),
+          max_tokens: maxTokens,
+          system: systemPrompt,
         };
       },
       fetch: async (url, init) => {
@@ -333,28 +302,36 @@ export default function Playground() {
     });
   }, [modelsData]);
 
-  useEffect(() => {
-    if (!user || !channelsData || (modelSource === 'model_gateway' && canUseModelGateway && !modelsData)) return;
-    const channels = channelOptions.map((option) => ({
-      value: option.value,
-      models:
-        channelsData.edges.find((edge) => edge.node.id === option.value)?.node.allModelEntries.map((entry) => entry.requestModel) ?? [],
-    }));
-    const gatewayModels = modelPageModelOptions.map((option) => option.value);
-    setSelectionState((current) => {
-      if (current.projectId !== selectedProjectId) return current;
-      const resolved = resolveSelection(current, channels, gatewayModels, canUseModelGateway);
-      if (
-        current.ready &&
-        current.modelSource === resolved.modelSource &&
-        current.selectedChannel === resolved.selectedChannel &&
-        current.model === resolved.model
-      ) {
-        return current;
-      }
-      return { ...current, ...resolved, ready: true };
-    });
-  }, [canUseModelGateway, channelOptions, channelsData, modelPageModelOptions, modelSource, modelsData, selectedProjectId, user]);
+  const selectionChannels = useMemo(
+    () =>
+      channelOptions.map((option) => ({
+        value: option.value,
+        models:
+          channelsData?.edges?.find((edge) => edge.node.id === option.value)?.node.allModelEntries.map((entry) => entry.requestModel) ?? [],
+      })),
+    [channelOptions, channelsData]
+  );
+  const gatewayModels = useMemo(() => modelPageModelOptions.map((option) => option.value), [modelPageModelOptions]);
+
+  // Once the options have loaded, snap the stored selection onto them during render. Picks made in
+  // the UI always come from these lists, so this only acts on load, on source or project switches,
+  // and when the lists change underneath the selection.
+  if (
+    user &&
+    channelsData &&
+    !(modelSource === 'model_gateway' && canUseModelGateway && !modelsData) &&
+    selectionState.projectId === selectedProjectId
+  ) {
+    const resolved = resolveSelection(selectionState, selectionChannels, gatewayModels, canUseModelGateway);
+    if (
+      !selectionState.ready ||
+      selectionState.modelSource !== resolved.modelSource ||
+      selectionState.selectedChannel !== resolved.selectedChannel ||
+      selectionState.model !== resolved.model
+    ) {
+      setSelectionState({ ...selectionState, ...resolved, ready: true });
+    }
+  }
 
   useEffect(() => {
     if (selection.ready && selection.projectId === selectedProjectId) {
@@ -460,7 +437,7 @@ export default function Playground() {
                     items={channelOptions}
                     isLoading={channelsLoading}
                     emptyMessage={t('playground.errors.noChannelsAvailable')}
-                    placeholder={channelsLoading ? t('loading') : t('playground.settings.selectChannel')}
+                    placeholder={channelsLoading ? t('common.loading') : t('playground.settings.selectChannel')}
                   />
                 </div>
               )}
@@ -475,9 +452,9 @@ export default function Playground() {
                   items={modelOptions}
                   isLoading={selectedModelSourceLoading}
                   emptyMessage={t('playground.errors.noModelsAvailable')}
-                  placeholder={selectedModelSourceLoading ? t('loading') : t('playground.settings.selectModel')}
+                  placeholder={selectedModelSourceLoading ? t('common.loading') : t('playground.settings.selectModel')}
                 />
-                {selectedModelSourceLoading && <p className='text-muted-foreground text-[10px]'>{t('loading')}...</p>}
+                {selectedModelSourceLoading && <p className='text-muted-foreground text-[10px]'>{t('common.loading')}</p>}
                 {!selectedModelSourceLoading && modelOptions.length > 0 && (
                   <p className='text-muted-foreground text-[10px]'>
                     {isModelGatewaySource
@@ -649,7 +626,7 @@ export default function Playground() {
                                       toast.error(t('common.errors.copyFailed'));
                                     }
                                   }}
-                                  label={t('copy')}
+                                  label={t('common.buttons.copy')}
                                 >
                                   <Copy className='size-3' />
                                 </Action>
@@ -671,7 +648,7 @@ export default function Playground() {
               accept='image/*'
               multiple
               className='relative mt-4 w-full'
-              onError={({ code, message }) => toast.error(message)}
+              onError={({ message }) => toast.error(message)}
             >
               <PlaygroundAttachments />
               <PromptInputTextarea

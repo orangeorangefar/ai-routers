@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { Download, Upload, Loader2, AlertCircle, CheckCircle2, Clock, Play } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
@@ -93,7 +93,10 @@ export function BackupSettings() {
      );
    }, [autoBackupForm, autoBackupSettings.data]);
 
-  useEffect(() => {
+  // Re-seed the form whenever a new settings object arrives.
+  const [prevAutoBackupSettings, setPrevAutoBackupSettings] = useState<typeof autoBackupSettings.data>();
+  if (autoBackupSettings.data !== prevAutoBackupSettings) {
+    setPrevAutoBackupSettings(autoBackupSettings.data);
     if (autoBackupSettings.data) {
       setAutoBackupForm({
         enabled: autoBackupSettings.data.enabled,
@@ -109,7 +112,7 @@ export function BackupSettings() {
         retentionDays: autoBackupSettings.data.retentionDays,
       });
     }
-  }, [autoBackupSettings.data]);
+  }
 
   const handleBackup = () => {
     backup.mutate(backupOptions);

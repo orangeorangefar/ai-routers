@@ -14,7 +14,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { formatDuration } from '../../../utils/format-duration';
 import type { Segment, Span } from '../data/schema';
 import { normalizeSpanType, getSpanTypeTranslationKey, getSpanDisplayLabels } from '../utils/span-display';
-import { getSpanIcon } from './constant';
+import { SpanTypeIcon } from './constant';
 
 type SpanKind = 'request' | 'response';
 
@@ -158,7 +158,7 @@ interface SegmentRowProps {
   timeRange: { start: number; end: number };
   selectedSpanId?: string;
   onSelectSpan: (trace: Segment, span: Span, kind: SpanKind) => void;
-  expandedNodes: Set<string>;
+  expandedNodes: ReadonlySet<string>;
   onToggleNode: (nodeId: string) => void;
 }
 
@@ -348,7 +348,6 @@ function SpanRow({ span, kind, segment, totalDuration, timeRange, selectedSpanId
   const color = getSpanTimelineColor(String(segment.id), kind);
   const spanDisplay = getSpanDisplayLabels(span, t);
   const normalizedSpanType = normalizeSpanType(span.type);
-  const SpanIcon = getSpanIcon(normalizedSpanType);
   const spanKindLabel = t(`traces.common.badges.${kind}`);
   const toolType = span.value?.toolUse?.type;
   const isResponsesCustomTool = toolType === 'responses_custom_tool';
@@ -372,7 +371,7 @@ function SpanRow({ span, kind, segment, totalDuration, timeRange, selectedSpanId
         <div className='flex h-4 w-4' />
 
         <div className='text-muted-foreground flex-shrink-0'>
-          <SpanIcon className='text-muted-foreground h-4 w-4' />
+          <SpanTypeIcon spanType={normalizedSpanType} className='text-muted-foreground h-4 w-4' />
         </div>
 
         <div className='flex min-w-0 flex-1 items-center gap-3'>
@@ -450,12 +449,14 @@ function filterTreeBySpanTypes(node: TreeNode, selectedTypes: Set<string>): Tree
   return null;
 }
 
+// Initial expansion until the stored or default one is applied; never mutated.
+const NOT_INITIALIZED: ReadonlySet<string> = new Set();
+
 export function TraceTreeTimeline(props: TraceTreeTimelineProps) {
   const { trace, onSelectSpan, selectedSpanId } = props;
   const { t } = useTranslation();
 
-  const [expandedNodes, setExpandedNodes] = useState<Set<string>>(new Set());
-  const [allExpanded, setAllExpanded] = useState(true);
+  const [expandedNodes, setExpandedNodes] = useState<ReadonlySet<string>>(NOT_INITIALIZED);
   const [selectedSpanTypes, setSelectedSpanTypes] = useState<Set<string>>(new Set());
   const initializedTraceIdRef = useRef<string | null>(null);
 
@@ -525,7 +526,6 @@ export function TraceTreeTimeline(props: TraceTreeTimelineProps) {
     }
 
     setExpandedNodes(nextExpanded);
-    setAllExpanded(nextExpanded.size === expandableNodes.length && expandableNodes.length > 0);
   }, [treeData, trace.id]);
 
   // Persist expanded state
@@ -540,11 +540,11 @@ export function TraceTreeTimeline(props: TraceTreeTimelineProps) {
     }
   }, [expandedNodes, trace.id]);
 
-  // Update allExpanded when expandedNodes changes
-  useEffect(() => {
-    const allNodes = collectAllNodes(treeData);
-    const expandableNodes = allNodes.filter((n) => n.spans.length > 0 || n.children.length > 0);
-    setAllExpanded(expandableNodes.length > 0 && expandableNodes.every((n) => expandedNodes.has(n.id)));
+  // Derived from the expanded set; reads as expanded until the initial expansion is applied.
+  const allExpanded = useMemo(() => {
+    if (expandedNodes === NOT_INITIALIZED) return true;
+    const expandableNodes = collectAllNodes(treeData).filter((n) => n.spans.length > 0 || n.children.length > 0);
+    return expandableNodes.length > 0 && expandableNodes.every((n) => expandedNodes.has(n.id));
   }, [expandedNodes, treeData]);
 
   const handleToggleNode = (nodeId: string) => {
@@ -661,7 +661,6 @@ export function TraceTreeTimeline(props: TraceTreeTimelineProps) {
                   {allSpanTypes.length > 0 ? (
                     <div className='space-y-1'>
                       {allSpanTypes.map((spanType) => {
-                        const SpanIcon = getSpanIcon(spanType);
                         const isChecked = selectedSpanTypes.has(spanType);
                         return (
                           <label
@@ -669,7 +668,7 @@ export function TraceTreeTimeline(props: TraceTreeTimelineProps) {
                             className='hover:bg-accent flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 transition-colors'
                           >
                             <Checkbox checked={isChecked} onCheckedChange={() => handleToggleSpanType(spanType)} />
-                            <SpanIcon className='text-muted-foreground h-4 w-4 flex-shrink-0' />
+                            <SpanTypeIcon spanType={spanType} className='text-muted-foreground h-4 w-4 flex-shrink-0' />
                             <span className='flex-1 text-sm'>{t(`traces.timeline.spanTypes.${getSpanTypeTranslationKey(spanType)}`, spanType)}</span>
                             <span className='text-muted-foreground text-xs tabular-nums'>{spanTypeCounts.get(spanType) ?? 0}</span>
                           </label>

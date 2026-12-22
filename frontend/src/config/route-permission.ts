@@ -8,6 +8,7 @@ export interface RouteConfig {
   mode?: 'hidden' | 'disabled'; // 当没有权限时的处理方式
   children?: RouteConfig[];
   requireProjectOwner?: boolean; // 是否需要 project owner (或 system owner)
+  requireSystemOwner?: boolean; // 仅系统 Owner 可见，与后端 requireOwner 一致，不看 scopes
 }
 
 export interface RouteGroup {
@@ -69,7 +70,7 @@ export const routeConfigs: RouteGroup[] = [
       },
       {
         path: '/commercial',
-        requiredScopes: ['read_settings'],
+        requireSystemOwner: true,
         mode: 'hidden',
       },
       {

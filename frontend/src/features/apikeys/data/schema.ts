@@ -233,7 +233,8 @@ export type ApiKeyProfileTemplate = z.infer<typeof apiKeyProfileTemplateSchema>;
 export const createApiKeyProfileTemplateInputSchema = z.object({
   name: z.string().min(1, 'Name is required'),
   description: z.string().optional(),
-  projectID: z.string(),
+  // Callers pass the selected project, which may be unset; the mutation falls back to it and sends null otherwise.
+  projectID: z.string().nullable(),
   profile: apiKeyProfileSchema,
 });
 export type CreateApiKeyProfileTemplateInput = z.infer<typeof createApiKeyProfileTemplateInputSchema>;
@@ -265,7 +266,9 @@ export const updateApiKeyProfilesInputSchemaFactory = (t: (key: string) => strin
             ),
             channelIDs: z.array(z.number()).optional().nullable(),
             channelTags: z.array(z.string()).optional().nullable(),
-            channelTagsMatchMode: channelTagsMatchModeFieldSchema,
+            // catch, unlike preprocess, keeps the schema input equal to the form values the resolver is typed with;
+            // legacy null or empty values still become 'any'.
+            channelTagsMatchMode: channelTagsMatchModeSchema.catch('any'),
             modelIDs: z.array(z.string()).optional().nullable(),
             loadBalanceStrategy: z.string().optional().nullable(),
             traceStickyMode: z.string().optional().nullable(),
@@ -358,6 +361,8 @@ export const updateApiKeyProfilesInputSchema = z.object({
   profiles: z.array(
     z.object({
       name: z.string().min(1, 'Profile name is required'),
+      templateID: z.number().optional().nullable(),
+      templateName: z.string().optional().nullable(),
       modelMappings: z.array(
         z.object({
           from: z.string().min(1, 'Source model is required'),

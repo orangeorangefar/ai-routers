@@ -23,7 +23,8 @@ export function ApiKeysStatusDialog() {
       });
       closeDialog('status');
       resetRowSelection(); // 清空选中的行
-    } catch (error) {
+    } catch {
+      // The mutation hook already reports the failure.
     }
   };
 

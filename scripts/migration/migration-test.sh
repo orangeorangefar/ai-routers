@@ -46,9 +46,11 @@ INIT_OWNER_PASSWORD="${AXONHUB_INIT_OWNER_PASSWORD:-InitPassword123!}"
 INIT_OWNER_FIRST_NAME="${AXONHUB_INIT_OWNER_FIRST_NAME:-System}"
 INIT_OWNER_LAST_NAME="${AXONHUB_INIT_OWNER_LAST_NAME:-Owner}"
 INIT_BRAND_NAME="${AXONHUB_INIT_BRAND_NAME:-AxonHub Migration Test}"
+# Init token for binaries that require one on /admin/system/initialize; older binaries ignore it.
+INIT_TOKEN="${AXONHUB_SERVER_INIT_TOKEN:-$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')}"
 
 # GitHub repository
-REPO="looplj/axonhub"
+REPO="${AXONHUB_MIGRATION_REPO:-orangeorangefar/ai-routers}"
 GITHUB_API="https://api.github.com/repos/${REPO}"
 
 print_info() {
@@ -233,7 +235,7 @@ cleanup_database() {
 get_db_dsn() {
     case "$DB_TYPE" in
         sqlite)
-            echo "file:${DB_FILE}?cache=shared&_fk=1"
+            echo "file:${DB_FILE}?_fk=1"
             ;;
         mysql)
             echo "${MYSQL_USER}:${MYSQL_PASSWORD}@tcp(localhost:${MYSQL_PORT})/${MYSQL_DATABASE}?charset=utf8mb4&parseTime=True&loc=Local"
@@ -468,6 +470,7 @@ initialize_database() {
     
     # Start server to initialize database
     print_info "Starting server for initialization (PID will be captured)..." >&2
+    AXONHUB_SERVER_INIT_TOKEN="$INIT_TOKEN" \
     AXONHUB_SERVER_PORT=$E2E_PORT \
     AXONHUB_DB_DIALECT="$db_dialect" \
     AXONHUB_DB_DSN="$db_dsn" \
@@ -623,6 +626,7 @@ EOF
 
         status=$(curl -sS -o "$tmp_file" -w "%{http_code}" \
             -H "Content-Type: application/json" \
+            -H "X-Init-Token: ${INIT_TOKEN}" \
             -X POST \
             -d "$payload" \
             "$url" || echo "000")

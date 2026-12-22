@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, useEffect } from 'react';
+import { useMemo, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { format } from 'date-fns';
 import {
@@ -22,7 +22,7 @@ import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { JsonViewer } from '@/components/json-tree-view';
 import { useRequests, useRequest } from '@/features/requests/data';
 import { CurlPreviewDialog } from '@/features/requests/components/curl-preview-dialog';
@@ -62,16 +62,14 @@ export function ChannelsTestHistoryDrawer({ open, onOpenChange, channel }: Props
 
   const requests = useMemo(() => data?.edges?.map((edge) => edge.node) || [], [data]);
 
-  useEffect(() => {
-    if (!open) {
+  // 关闭时清空选中项；打开后默认选中第一条记录（渲染期调整，条件满足后即收敛）。
+  if (!open) {
+    if (selectedRequestId !== null) {
       setSelectedRequestId(null);
-      return;
     }
-
-    if (!selectedRequestId && requests.length > 0) {
-      setSelectedRequestId(requests[0].id);
-    }
-  }, [open, selectedRequestId, requests]);
+  } else if (!selectedRequestId && requests.length > 0) {
+    setSelectedRequestId(requests[0].id);
+  }
 
   const { data: request, isLoading: isRequestLoading } = useRequest(selectedRequestId ?? '', {
     projectId: null,

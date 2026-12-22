@@ -15,6 +15,7 @@ import { useLocation, useNavigate, useRouter } from '@tanstack/react-router';
 import { IconArrowRightDashed, IconChevronRight, IconDeviceLaptop, IconLanguage, IconMoon, IconSun, IconWallet, IconWorld } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 import { isAuthExchangePath } from '@/lib/auth-redirect';
+import { useLanguage } from '@/hooks/useLanguage';
 import { useSearch } from '@/context/search-context';
 import { useTheme } from '@/context/theme-context';
 import {
@@ -41,6 +42,8 @@ function CommandMenuContent({
   const { setTheme } = useTheme();
   const sidebarData = useSidebarData();
   const { t, i18n } = useTranslation();
+  const { changeLanguage } = useLanguage();
+  const isZh = (i18n.resolvedLanguage || i18n.language || '').startsWith('zh');
 
   // Search every module, not only the one shown in the sidebar.
   const navGroups = React.useMemo(
@@ -64,7 +67,7 @@ function CommandMenuContent({
   );
 
   return (
-    <CommandDialog modal open={open} onOpenChange={setOpen}>
+    <CommandDialog modal open={open} onOpenChange={setOpen} title={t('command.title')} description={t('command.description')}>
       <CommandInput placeholder={t('command.placeholder')} />
       <CommandList>
         <ScrollArea type='hover' className='h-72 pr-1'>
@@ -121,16 +124,10 @@ function CommandMenuContent({
               <IconWorld className='size-4' />
               <span>{t('commercial.nav.portal')}</span>
             </CommandItem>
-            <CommandItem
-              onSelect={() =>
-                runCommand(() => {
-                  const next = (i18n.resolvedLanguage || i18n.language || '').startsWith('zh') ? 'en' : 'zh-CN';
-                  void i18n.changeLanguage(next);
-                })
-              }
-            >
+            {/* Same codes as LanguageSwitch ('en' | 'zh'), so the choice is saved to the profile too. */}
+            <CommandItem onSelect={() => runCommand(() => void changeLanguage(isZh ? 'en' : 'zh'))}>
               <IconLanguage className='size-4' />
-              <span>{(i18n.resolvedLanguage || i18n.language || '').startsWith('zh') ? 'Switch to English' : '切换为简体中文'}</span>
+              <span>{t('command.switchLanguage')}</span>
             </CommandItem>
           </CommandGroup>
           <CommandSeparator />

@@ -1373,6 +1373,15 @@ func TestSystemService_InjectUsageCostEnabled(t *testing.T) {
 	got, err = service.InjectUsageCostEnabled(ctx)
 	require.NoError(t, err)
 	require.False(t, got)
+
+	// Commercial billing locks it off, whatever was stored before.
+	require.NoError(t, service.SetInjectUsageCostEnabled(ctx, true))
+	service.UsageCostInjectionLocked = true
+	got, err = service.InjectUsageCostEnabled(ctx)
+	require.NoError(t, err)
+	require.False(t, got)
+	require.ErrorIs(t, service.SetInjectUsageCostEnabled(ctx, true), ErrUsageCostInjectionLocked)
+	require.NoError(t, service.SetInjectUsageCostEnabled(ctx, false))
 }
 
 func TestNormalizeRetryPolicy_LoadBalancerStrategy(t *testing.T) {

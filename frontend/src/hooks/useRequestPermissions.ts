@@ -21,31 +21,35 @@ export function useRequestPermissions(): RequestPermissions {
   const user = meData || authUser;
   const systemScopes = user?.scopes || [];
   const isOwner = user?.isOwner || false;
+  const projects = user?.projects;
 
   // Get project-level scopes for the selected project
   const projectScopes = useMemo(() => {
-    if (!selectedProjectId || !user?.projects) {
+    if (!selectedProjectId || !projects) {
       return [];
     }
-    const project = user.projects.find((p) => p.projectID === selectedProjectId);
+    const project = projects.find((p) => p.projectID === selectedProjectId);
     return project?.effectiveScopes || project?.scopes || [];
-  }, [selectedProjectId, user?.projects]);
+  }, [selectedProjectId, projects]);
 
   const isProjectOwner = useMemo(() => {
     if (isOwner) return true;
-    return user?.projects?.some((project) => project.projectID === selectedProjectId && project.isOwner) ?? false;
-  }, [isOwner, selectedProjectId, user?.projects]);
+    return projects?.some((project) => project.projectID === selectedProjectId && project.isOwner) ?? false;
+  }, [isOwner, selectedProjectId, projects]);
 
   const permissions = useMemo(() => {
     // 合并系统级和项目级权限
     const userScopes = [...systemScopes, ...projectScopes];
+    // Channels are system-level: the backend returns them only to the owner and read_channels holders, never to a
+    // project owner as such (e.g. a commercial tenant in its personal project).
+    const canViewChannels = isOwner || systemScopes.includes('*') || systemScopes.includes('read_channels');
 
     // Owner用户拥有所有权限
     if (isProjectOwner || userScopes.includes('*')) {
       return {
         canViewUsers: true,
         canViewApiKeys: true,
-        canViewChannels: true,
+        canViewChannels,
         canViewRoles: true,
         canViewCallerUser: isProjectOwner,
       };
@@ -54,11 +58,11 @@ export function useRequestPermissions(): RequestPermissions {
     return {
       canViewUsers: userScopes.includes('read_users'),
       canViewApiKeys: userScopes.includes('read_api_keys'),
-      canViewChannels: userScopes.includes('read_channels'),
+      canViewChannels,
       canViewRoles: userScopes.includes('read_roles'),
       canViewCallerUser: false,
     };
-  }, [systemScopes, projectScopes, isProjectOwner]);
+  }, [systemScopes, projectScopes, isOwner, isProjectOwner]);
 
   return permissions;
 }

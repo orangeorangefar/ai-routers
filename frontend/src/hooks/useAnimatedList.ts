@@ -25,6 +25,11 @@ export function useAnimatedList<T extends { id: string; createdAt: Date | string
   const prevDataIdsRef = useRef(data.map((item) => item.id));
   const pendingResetDataSignatureRef = useRef<string | null>(null);
 
+  // Without animation the list mirrors `data`; follow it while rendering instead of one commit later.
+  if (!animateUpdates && displayedData !== data) {
+    setDisplayedData(data);
+  }
+
   useEffect(() => {
     const resetKeyChanged = resetKey !== prevResetKeyRef.current;
     if (resetKeyChanged) {
@@ -45,7 +50,7 @@ export function useAnimatedList<T extends { id: string; createdAt: Date | string
     }
 
     if (!animateUpdates) {
-      setDisplayedData(data);
+      // displayedData already follows `data`; keep the baselines current for when animation turns on.
       queueRef.current = [];
       prevDataSignatureRef.current = dataSignature;
       prevDataIdsRef.current = data.map((item) => item.id);

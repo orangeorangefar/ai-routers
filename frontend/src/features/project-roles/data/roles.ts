@@ -93,7 +93,7 @@ export function useRoles(
           {
             projectId: selectedProjectId,
             ...queryVariables,
-            where: { and: [{ projectID: selectedProjectId }, ...(variables.where ? [variables.where] : [])] },
+            where: { and: [{ projectID: selectedProjectId }, ...(queryVariables.where ? [queryVariables.where] : [])] },
           },
           { 'X-Project-ID': selectedProjectId }
         );

@@ -4,30 +4,18 @@ import { gotoAndEnsureAuth, waitForGraphQLOperation } from './auth.utils'
 test.describe('Admin Models Management', () => {
   test.beforeEach(async ({ page }) => {
     test.setTimeout(60000)
+    // On a fresh database the model settings tour (driver.js, allowClose: false) opens over the table
+    // whenever the onboarding info arrives, which under load can be well after the table renders.
+    // These tests are about the table, so report the tour as done.
+    await page.route('**/admin/graphql', async (route) => {
+      if (route.request().postDataJSON()?.operationName !== 'OnboardingInfo') return route.fallback()
+      const onboardingInfo = { onboarded: true, systemModelSetting: { onboarded: true }, autoDisableChannel: { onboarded: true } }
+      return route.fulfill({ json: { data: { onboardingInfo } } })
+    })
     await gotoAndEnsureAuth(page, '/models')
 
     const modelsTable = page.getByTestId('models-table')
     await modelsTable.waitFor({ state: 'visible', timeout: 20000 })
-
-    // Handle driver.js onboarding overlay (it has allowClose: false, so Escape won't work)
-    const driverOverlay = page.locator('#driver-popover-content')
-    if (await driverOverlay.isVisible().catch(() => false)) {
-      // Click the highlighted settings button to dismiss the onboarding
-      const settingsButton = page.locator('[data-settings-button]')
-      if (await settingsButton.isVisible().catch(() => false)) {
-        await settingsButton.click()
-        await page.waitForTimeout(500)
-      }
-      // Wait for driver overlay to disappear
-      await expect(driverOverlay).not.toBeVisible({ timeout: 5000 }).catch(() => {})
-    }
-
-    // Close any dialog that may have opened (e.g., settings dialog from clicking the button)
-    const settingsDialog = page.getByRole('dialog').filter({ hasText: /Model Settings|模型设置/i })
-    if (await settingsDialog.isVisible().catch(() => false)) {
-      await page.keyboard.press('Escape')
-      await expect(settingsDialog).not.toBeVisible({ timeout: 5000 })
-    }
   })
 
   test('can create, edit, filter, toggle status, and delete a model', async ({ page }) => {
@@ -37,8 +25,7 @@ test.describe('Admin Models Management', () => {
 
     // Open create dialog
     const createButton = page
-      .getByRole('button', { name: /Add Model|创建模型|新增模型|创建|Add/i })
-      .first()
+      .getByRole('button', { name: /^(Add Model|添加模型)$/ })
     await expect(createButton).toBeVisible()
     await createButton.click()
 
@@ -46,19 +33,18 @@ test.describe('Admin Models Management', () => {
     await expect(dialog).toBeVisible()
 
     // Select developer
+    // The dialog focuses the developer field on open, which already shows the list, and a click toggles it
+    // closed again. Typing keeps it open and filters it.
     const developerCombo = dialog.locator('[role="combobox"]').first()
-    await developerCombo.click()
-    const developerOption = page
-      .getByRole('option', { name: /Moonshot AI|Moonshot/i })
-      .or(page.getByRole('option', { name: /OpenAI/i }))
-      .first()
-    await developerOption.click()
+    await developerCombo.pressSequentially('Moonshot')
+    await page.getByRole('option', { name: /Moonshot/i }).first().click()
 
     // Select a modelId from provider list
     const modelIdInput = dialog.getByPlaceholder(/model id/i).first()
     await modelIdInput.click()
     await modelIdInput.fill('kimi')
-    const modelOption = page.getByRole('option', { name: /kimi-k2-thinking/i }).first()
+    // Any Kimi model will do: the provider catalog ships new IDs as old ones retire.
+    const modelOption = page.getByRole('option', { name: /^kimi-/i }).first()
     await expect(modelOption).toBeVisible()
     await modelOption.click()
 

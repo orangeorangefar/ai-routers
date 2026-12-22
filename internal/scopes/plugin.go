@@ -14,7 +14,7 @@ func EffectiveSystemScope(ctx context.Context, user *ent.User, scope ScopeSlug) 
 }
 
 func EffectiveProjectScope(ctx context.Context, user *ent.User, projectID int, scope ScopeSlug) bool {
-	return user != nil && pluginScopeAllowed(ctx, user, scope) && !IsSystemOnlyScope(string(scope)) && userHasProjectScope(user, projectID, scope)
+	return user != nil && pluginScopeAllowed(ctx, user, scope) && userHasProjectScope(user, projectID, scope)
 }
 
 func pluginScopeAllowed(ctx context.Context, user *ent.User, scope ScopeSlug) bool {

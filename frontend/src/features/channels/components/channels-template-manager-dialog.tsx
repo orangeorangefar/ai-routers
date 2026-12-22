@@ -59,14 +59,22 @@ export function ChannelsTemplateManagerDialog({ open, onOpenChange }: Props) {
     [templates, selectedTemplateId, selectedSnapshot]
   );
 
-  useEffect(() => {
+  // 关闭时清空编辑状态（渲染期比较上一次的 open）；作废进行中的创建仍放在 effect 里改 ref。
+  const [prevOpen, setPrevOpen] = useState(open);
+  if (open !== prevOpen) {
+    setPrevOpen(open);
     if (!open) {
-      editorVersion.current += 1;
       setSearchValue('');
       setSelectedTemplateId(null);
       setSelectedSnapshot(null);
       setIsCreating(false);
       setPendingDelete(null);
+    }
+  }
+
+  useEffect(() => {
+    if (!open) {
+      editorVersion.current += 1;
     }
   }, [open]);
 

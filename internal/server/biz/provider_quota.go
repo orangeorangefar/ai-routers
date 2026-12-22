@@ -409,7 +409,7 @@ func NewProviderQuotaService(params ProviderQuotaServiceParams) *ProviderQuotaSe
 
 	svc.registerProviderQuotaSupport()
 
-	svc.loadQuotaCache(context.Background())
+	svc.loadQuotaCache(authz.WithSystemBypass(context.Background(), "provider_quota_load"))
 
 	return svc
 }

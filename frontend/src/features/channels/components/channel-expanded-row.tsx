@@ -13,7 +13,7 @@ interface ChannelExpandedRowProps {
   getApiFormatLabel: (apiFormat?: string) => string;
 }
 
-export const ChannelExpandedRow = memo(({ channel: listChannel, columnsLength, getApiFormatLabel }: ChannelExpandedRowProps) => {
+export const ChannelExpandedRow = memo(({ channel: listChannel, getApiFormatLabel }: ChannelExpandedRowProps) => {
   const { t } = useTranslation();
   const { data: detailedChannel } = useChannelDetails(listChannel.id);
   const channel = detailedChannel ?? listChannel;

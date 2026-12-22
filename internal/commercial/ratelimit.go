@@ -1,7 +1,7 @@
-// 职责: 实现支持 Redis Lua 与线程安全内存回退的滑动窗口限流器，用于防止公开自助注册与赠送额度接口被恶意刷取。
+// 职责: 实现内存滑动窗口与 Redis Lua 固定窗口限流器，用于防止公开自助注册、验证码发送与 API 请求被恶意刷取。
 // 关联文件:
-//   internal/commercial/handlers.go
-//   internal/commercial/service.go
+//   internal/commercial/handlers_register.go
+//   internal/commercial/service_register.go
 //   internal/commercial/fx_module.go
 // 注意事项:
 //   多副本生产部署配置 Redis 时自动切换为跨实例共享的 Redis 限流，单机 SQLite 模式回退至内存滑动窗口。
@@ -10,6 +10,7 @@ package commercial
 
 import (
 	"context"
+	"maps"
 	"sync"
 	"time"
 
@@ -21,15 +22,27 @@ type RateLimiter interface {
 	Allow(ctx context.Context, key string, limit int, window time.Duration) (allowed bool, retryAfter time.Duration, err error)
 }
 
+type memRateBucket struct {
+	ts        []time.Time
+	expiresAt time.Time
+}
+
+const (
+	memRateSweepThreshold = 1024
+	memRateSweepInterval  = 10 * time.Second
+	maxMemoryRateBuckets  = 50_000
+)
+
 // MemoryRateLimiter is an in-process sliding-window rate limiter safe for concurrent use.
 type MemoryRateLimiter struct {
-	mu      sync.Mutex
-	buckets map[string][]time.Time
+	mu        sync.Mutex
+	buckets   map[string]memRateBucket
+	nextSweep time.Time
 }
 
 func NewMemoryRateLimiter() *MemoryRateLimiter {
 	return &MemoryRateLimiter{
-		buckets: make(map[string][]time.Time),
+		buckets: make(map[string]memRateBucket),
 	}
 }
 
@@ -43,34 +56,34 @@ func (m *MemoryRateLimiter) Allow(_ context.Context, key string, limit int, wind
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	// Periodically prune stale keys if bucket map grows large.
-	if len(m.buckets) > 1024 {
-		for k, ts := range m.buckets {
-			if len(ts) == 0 || !ts[len(ts)-1].After(cutoff) {
-				delete(m.buckets, k)
-			}
-		}
+	// Periodically prune expired keys using each bucket's own expiration so short windows
+	// (e.g. 1m RPM) cannot prematurely evict longer buckets (e.g. 1h registration).
+	if (len(m.buckets) > memRateSweepThreshold && now.After(m.nextSweep)) || len(m.buckets) >= maxMemoryRateBuckets {
+		maps.DeleteFunc(m.buckets, func(_ string, b memRateBucket) bool {
+			return len(b.ts) == 0 || !now.Before(b.expiresAt)
+		})
+		m.nextSweep = now.Add(memRateSweepInterval)
 	}
 
-	entries := m.buckets[key]
-	pruned := entries[:0]
-	for _, t := range entries {
+	b, exists := m.buckets[key]
+	if !exists && len(m.buckets) >= maxMemoryRateBuckets {
+		return false, 0, ErrRateLimiterUnavailable
+	}
+	pruned := b.ts[:0]
+	for _, t := range b.ts {
 		if t.After(cutoff) {
 			pruned = append(pruned, t)
 		}
 	}
 
 	if len(pruned) >= limit {
-		m.buckets[key] = pruned
-		retry := pruned[0].Add(window).Sub(now)
-		if retry < time.Second {
-			retry = time.Second
-		}
+		m.buckets[key] = memRateBucket{ts: pruned, expiresAt: pruned[len(pruned)-1].Add(window)}
+		retry := max(pruned[0].Add(window).Sub(now), time.Second)
 		return false, retry, nil
 	}
 
 	pruned = append(pruned, now)
-	m.buckets[key] = pruned
+	m.buckets[key] = memRateBucket{ts: pruned, expiresAt: now.Add(window)}
 	return true, 0, nil
 }
 

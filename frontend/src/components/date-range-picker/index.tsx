@@ -34,17 +34,24 @@ export function DateRangePicker(props: DateRangePickerProps) {
   const [internalValue, setInternalValue] = React.useState<DateTimeRangeValue | undefined>(normalizedValue);
   const [pendingValue, setPendingValue] = React.useState<DateTimeRangeValue | undefined>(normalizedValue);
 
-  React.useEffect(() => {
-    if (!isControlled) return;
-    setInternalValue(normalizedValue);
-  }, [isControlled, normalizedValue]);
+  // Follow the controlled value: re-sync whenever the value or the controlled mode changes.
+  const [syncedFrom, setSyncedFrom] = React.useState({ isControlled, normalizedValue });
+  if (syncedFrom.isControlled !== isControlled || syncedFrom.normalizedValue !== normalizedValue) {
+    setSyncedFrom({ isControlled, normalizedValue });
+    if (isControlled) setInternalValue(normalizedValue);
+  }
 
-  React.useEffect(() => {
-    if (open) {
-      const currentValue = isControlled ? normalizedValue : internalValue;
-      setPendingValue(currentValue);
-    }
-  }, [open, isControlled, normalizedValue, internalValue]);
+  // While open, the draft restarts from the committed value on opening and whenever that value changes.
+  const [pendingSyncedFrom, setPendingSyncedFrom] = React.useState({ open, isControlled, normalizedValue, internalValue });
+  if (
+    pendingSyncedFrom.open !== open ||
+    pendingSyncedFrom.isControlled !== isControlled ||
+    pendingSyncedFrom.normalizedValue !== normalizedValue ||
+    pendingSyncedFrom.internalValue !== internalValue
+  ) {
+    setPendingSyncedFrom({ open, isControlled, normalizedValue, internalValue });
+    if (open) setPendingValue(isControlled ? normalizedValue : internalValue);
+  }
 
   const handlePendingChange = React.useCallback((next: DateTimeRangeValue | undefined) => {
     const nextValue = next ? normalizeDateTimeRangeValue(next) : undefined;

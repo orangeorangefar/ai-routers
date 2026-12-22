@@ -3,7 +3,15 @@ import { graphqlRequest } from '@/gql/graphql';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { useErrorHandler } from '@/hooks/use-error-handler';
-import { ModelConnection, CreateModelInput, UpdateModelInput, modelConnectionSchema, referencePriceFields, type ReferencePriceField } from './schema';
+import {
+  ModelConnection,
+  CreateModelInput,
+  type CreateModelRawInput,
+  UpdateModelInput,
+  modelConnectionSchema,
+  referencePriceFields,
+  type ReferencePriceField,
+} from './schema';
 
 const MODELS_QUERY = `
   query GetModels(
@@ -261,7 +269,7 @@ export function useBulkCreateModels() {
   const { handleError } = useErrorHandler();
 
   return useMutation({
-    mutationFn: async (inputs: CreateModelInput[]) => {
+    mutationFn: async (inputs: CreateModelRawInput[]) => {
       await graphqlRequest(BULK_CREATE_MODELS_MUTATION, { inputs });
     },
     onSuccess: (_data, variables) => {

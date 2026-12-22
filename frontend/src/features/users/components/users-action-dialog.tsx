@@ -131,7 +131,7 @@ export function UsersActionDialog({ currentRow, open, onOpenChange }: Props) {
       const allRoles = rolesResponse.roles.edges.map((edge) => edge.node);
 
       setRoles(filterGrantableRoles(currentUser, allRoles));
-    } catch (error) {
+    } catch {
       toast.error(t('common.errors.userLoadFailed'));
     } finally {
       setLoading(false);

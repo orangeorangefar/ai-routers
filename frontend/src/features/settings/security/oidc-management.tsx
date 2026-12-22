@@ -24,7 +24,7 @@ export default function OidcManagement({ providers }: OidcManagementProps) {
     try {
       const res = await authApi.getOIDCLinkAuthorizeURL(providerId);
       if (res.data && res.data.url) {
-        window.location.href = res.data.url;
+        window.location.assign(res.data.url);
       }
     } catch (error: any) {
       toast.error(t('security.oidc.linkError', { error: error.message }));

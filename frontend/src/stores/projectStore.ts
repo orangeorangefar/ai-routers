@@ -12,7 +12,7 @@ interface ProjectState {
 export const getProjectIdFromStorage = (): string | null => {
   try {
     return localStorage.getItem(PROJECT_STORAGE_KEY);
-  } catch (error) {
+  } catch {
         return null;
       }
 };
@@ -20,14 +20,16 @@ export const getProjectIdFromStorage = (): string | null => {
 const setProjectIdToStorage = (projectId: string): void => {
   try {
     localStorage.setItem(PROJECT_STORAGE_KEY, projectId);
-  } catch (error) {
+  } catch {
+    // Storage can be unavailable (for example blocked by the browser); the in-memory state still applies.
   }
 };
 
 const removeProjectIdFromStorage = (): void => {
   try {
     localStorage.removeItem(PROJECT_STORAGE_KEY);
-  } catch (error) {
+  } catch {
+    // Storage can be unavailable (for example blocked by the browser); the in-memory state still applies.
   }
 };
 

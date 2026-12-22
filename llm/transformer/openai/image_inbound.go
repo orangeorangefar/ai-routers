@@ -1,3 +1,5 @@
+// Modified by AI Routers (2026-12-16) under LGPL-3.0-only: see NOTICE and docs/MODIFIED_UPSTREAM_FILES.md.
+
 package openai
 
 import (
@@ -219,8 +221,8 @@ func (t *ImageInboundTransformer) AggregateStreamChunks(ctx context.Context, chu
 }
 
 func (t *ImageInboundTransformer) transformGenerationRequest(httpReq *httpclient.Request) (*llm.Request, error) {
-	contentType := strings.ToLower(httpReq.Headers.Get("Content-Type"))
-	if !strings.Contains(contentType, "application/json") {
+	mediaType, _, err := mime.ParseMediaType(httpReq.Headers.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
 		return nil, fmt.Errorf("%w: generations requires application/json", transformer.ErrInvalidRequest)
 	}
 

@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState } from 'react';
+import { COLOR_SCHEMES, type ColorScheme } from '@/config/color-schemes';
 
 type Theme = 'dark' | 'light' | 'system';
-type ColorScheme = 'vercel' | 'blue' | 'green' | 'purple' | 'orange' | 'red' | 'black' | 'cream' | 'claude' | 'starry';
 
 type ThemeProviderProps = {
   children: React.ReactNode;
@@ -46,7 +46,7 @@ export function ThemeProvider({
 
     const applyTheme = (theme: Theme, colorScheme: ColorScheme) => {
       // Remove existing theme and color scheme classes
-      root.classList.remove('light', 'dark', 'vercel', 'blue', 'green', 'purple', 'orange', 'red', 'black', 'cream', 'claude', 'starry');
+      root.classList.remove('light', 'dark', ...COLOR_SCHEMES);
 
       const systemTheme = mediaQuery.matches ? 'dark' : 'light';
       const effectiveTheme = theme === 'system' ? systemTheme : theme;

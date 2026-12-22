@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { IconCopy, IconDownload, IconLoader2, IconUpload } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -28,6 +28,7 @@ import {
 } from '../data/apikeys';
 import { apiKeyProfileSchema, type ApiKeyProfile, type ApiKeyProfileTemplate } from '../data/schema';
 
+// Format id inside exported files; kept as is so files exported earlier still import.
 const TEMPLATE_EXPORT_TYPE = 'axonhub-api-key-profile-template';
 
 const templateExportSchema = z.object({
@@ -66,7 +67,7 @@ export function exportApiKeyProfileTemplate(template: ApiKeyProfileTemplate) {
   const anchor = document.createElement('a');
   const safeName = template.name.trim().replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/^-+|-+$/g, '') || 'template';
   anchor.href = url;
-  anchor.download = `${safeName}.axonhub-template.json`;
+  anchor.download = `${safeName}.ai-routers-template.json`;
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
@@ -99,23 +100,36 @@ export function ApiKeyTemplateTransferDialog({ open, onOpenChange, mode, templat
     [mode, projects, selectedProjectId]
   );
 
-  useEffect(() => {
-    if (!open) return;
-
-    const initialPayload = mode === 'copy' && template ? buildTemplateExport(template) : null;
-    setPayload(initialPayload);
-    setName(initialPayload?.template.name ?? '');
-    setDescription(initialPayload?.template.description ?? '');
-    setTargetProjectID(mode === 'import' ? selectedProjectId ?? '' : '');
-    setImportError('');
-    setConfirmOverwrite(false);
-    setFileInputKey((key) => key + 1);
-  }, [mode, open, selectedProjectId, template]);
-
-  useEffect(() => {
-    if (!open || targetProjectID || availableProjects.length === 0) return;
+  // Reset the form whenever the dialog opens or its source changes.
+  const [prevResetSource, setPrevResetSource] = useState<{
+    mode: TransferMode;
+    open: boolean;
+    selectedProjectId: typeof selectedProjectId;
+    template: typeof template;
+  } | null>(null);
+  if (
+    !prevResetSource ||
+    prevResetSource.mode !== mode ||
+    prevResetSource.open !== open ||
+    prevResetSource.selectedProjectId !== selectedProjectId ||
+    prevResetSource.template !== template
+  ) {
+    setPrevResetSource({ mode, open, selectedProjectId, template });
+    if (open) {
+      const initialPayload = mode === 'copy' && template ? buildTemplateExport(template) : null;
+      setPayload(initialPayload);
+      setName(initialPayload?.template.name ?? '');
+      setDescription(initialPayload?.template.description ?? '');
+      setTargetProjectID(mode === 'import' ? selectedProjectId ?? '' : '');
+      setImportError('');
+      setConfirmOverwrite(false);
+      setFileInputKey((key) => key + 1);
+    }
+  } else if (open && !targetProjectID && availableProjects.length > 0) {
+    // Only once the reset has landed: in its own pass targetProjectID still holds the value from before it,
+    // and filling then would replace the selected project an import starts from.
     setTargetProjectID(availableProjects[0].id);
-  }, [availableProjects, open, targetProjectID]);
+  }
 
   const { data: targetTemplates, isLoading: isLoadingTargetTemplates } = useApiKeyProfileTemplates(
     open && payload && targetProjectID ? targetProjectID : null

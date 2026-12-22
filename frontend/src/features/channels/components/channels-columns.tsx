@@ -179,10 +179,17 @@ const ActionCell = memo(({ row }: { row: Row<Channel> }) => {
 
   return (
     <div className='flex items-center justify-center gap-1'>
-      <Button size='sm' variant='outline' className='h-8 w-8 p-0' onClick={handleEdit}>
+      <Button size='sm' variant='outline' className='h-8 w-8 p-0' onClick={handleEdit} aria-label={t('common.buttons.edit')}>
         <IconEdit className='h-3 w-3' />
       </Button>
-      <Button size='sm' variant='outline' className='h-8 px-3' onClick={handleDefaultTest} disabled={testChannel.isPending}>
+      <Button
+        size='sm'
+        variant='outline'
+        className='h-8 px-3'
+        onClick={handleDefaultTest}
+        disabled={testChannel.isPending}
+        aria-label={t('channels.actions.quickTest')}
+      >
         <IconPlayerPlay className='mr-1 h-3 w-3' />
       </Button>
       <DropdownMenu>
@@ -414,11 +421,14 @@ const NameCell = memo(({ row, globalDefaultMode }: { row: Row<Channel>; globalDe
       rel='noopener noreferrer'
       className={cn('truncate font-medium hover:underline', hasError ? 'text-destructive' : '')}
       onClick={(e) => e.stopPropagation()}
+      data-testid='channel-name'
     >
       {row.getValue('name')}
     </a>
   ) : (
-    <div className={cn('truncate font-medium', hasError && 'text-destructive')}>{row.getValue('name')}</div>
+    <div className={cn('truncate font-medium', hasError && 'text-destructive')} data-testid='channel-name'>
+      {row.getValue('name')}
+    </div>
   );
 
   const content = (
@@ -831,12 +841,13 @@ const OrderingWeightCell = memo(({ row }: { row: Row<Channel> }) => {
     }
   }, [isEditing]);
 
-  const handleDoubleClick = useCallback(() => {
+  // 只传给 DOM 事件，不需要手动记忆化（React Compiler 无法保留这里的 useCallback）。
+  const handleDoubleClick = () => {
     setIsEditing(true);
     setWeight(initialWeight?.toString() || '1');
-  }, [initialWeight]);
+  };
 
-  const handleSave = useCallback(async () => {
+  const handleSave = async () => {
     const weightValue = clampWeight(Number(weight));
     if (weightValue === initialWeight) {
       setIsEditing(false);
@@ -852,19 +863,16 @@ const OrderingWeightCell = memo(({ row }: { row: Row<Channel> }) => {
     } catch (_error) {
       // Error handled by mutation hook
     }
-  }, [channel.id, weight, initialWeight, updateChannel]);
+  };
 
-  const handleKeyDown = useCallback(
-    (e: React.KeyboardEvent) => {
-      if (e.key === 'Enter') {
-        handleSave();
-      } else if (e.key === 'Escape') {
-        setIsEditing(false);
-        setWeight(initialWeight?.toString() || '1');
-      }
-    },
-    [handleSave, initialWeight]
-  );
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter') {
+      handleSave();
+    } else if (e.key === 'Escape') {
+      setIsEditing(false);
+      setWeight(initialWeight?.toString() || '1');
+    }
+  };
 
   if (!channelPermissions.canWrite) {
     return <span className={cn('font-mono text-sm', initialWeight == null && 'text-muted-foreground')}>{initialWeight ?? '-'}</span>;

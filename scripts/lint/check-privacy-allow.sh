@@ -8,6 +8,11 @@ set -euo pipefail
 
 echo "Checking privacy bypass governance rules..."
 
+if ! command -v rg >/dev/null 2>&1 && ! command -v python3 >/dev/null 2>&1; then
+  echo "ERROR: rg (ripgrep) or python3 is required to run privacy bypass scan" >&2
+  exit 1
+fi
+
 # 允许部分文件中的 authz bypass API 调用。
 BYPASS_ALLOWLIST=(
   "internal/server/orchestrator/orchestrator.go"
@@ -63,7 +68,29 @@ collect_violations() {
   local raw
   local file
 
-  raw=$(rg -n --no-heading --glob '*.go' "$pattern" . || true)
+  if command -v rg >/dev/null 2>&1; then
+    raw=$(rg -n --no-heading --glob '*.go' "$pattern" . || true)
+  else
+    raw=$(python3 - "$pattern" <<'PY'
+import os, re, sys
+pat = re.compile(sys.argv[1])
+skip = {'.git', '.claude', 'node_modules', 'vendor'}
+for root, dirs, files in os.walk('.'):
+    dirs[:] = sorted(d for d in dirs if d not in skip)
+    for name in sorted(files):
+        if not name.endswith('.go'):
+            continue
+        path = os.path.join(root, name)
+        try:
+            with open(path, 'r', encoding='utf-8', errors='replace') as f:
+                for i, line in enumerate(f, 1):
+                    if pat.search(line):
+                        print(f"{path}:{i}:{line.rstrip()}")
+        except OSError:
+            pass
+PY
+)
+  fi
   if [[ -z "$raw" ]]; then
     return 0
   fi

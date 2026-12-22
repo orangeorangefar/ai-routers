@@ -7,6 +7,8 @@ set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+# Absolute path for restart and clean: the script cds into SCRIPT_DIR, so a relative $0 stops resolving.
+SELF="$SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")"
 E2E_DB="${SCRIPT_DIR}/axonhub-e2e.db"
 E2E_PORT=8099
 BINARY_NAME="axonhub-e2e"
@@ -115,7 +117,7 @@ cleanup_database() {
       ;;
     sqlite)
       if [ "${AXONHUB_E2E_KEEP_DB:-false}" != "true" ]; then
-        rm -f "$E2E_DB"
+        rm -f "$E2E_DB" "$E2E_DB-wal" "$E2E_DB-shm"
       fi
       ;;
   esac
@@ -153,10 +155,10 @@ case "${1:-}" in
       sqlite)
         if [ -f "$E2E_DB" ]; then
           echo "Removing old E2E database: $E2E_DB"
-          rm -f "$E2E_DB"
+          rm -f "$E2E_DB" "$E2E_DB-wal" "$E2E_DB-shm"
         fi
         DB_DIALECT="sqlite3"
-        DB_DSN="file:${E2E_DB}?cache=shared&_fk=1"
+        DB_DSN="file:${E2E_DB}?_fk=1"
         ;;
       mysql)
         if [ "$USE_EXISTING_DB" = "true" ]; then
@@ -216,10 +218,25 @@ case "${1:-}" in
       cd "$SCRIPT_DIR"
     fi
     
+    # POST /admin/system/initialize needs this token; tests/setup.spec.ts reads the same variable.
+    if [ -z "${AXONHUB_SERVER_INIT_TOKEN:-}" ]; then
+      AXONHUB_SERVER_INIT_TOKEN="$(openssl rand -hex 24)"
+      echo "AXONHUB_SERVER_INIT_TOKEN is not set; generated one. Before running Playwright by hand:"
+      echo "  export AXONHUB_SERVER_INIT_TOKEN=$AXONHUB_SERVER_INIT_TOKEN"
+    fi
+    # The commercial module is on, as in production (see "Commercial module" in E2E_QUICK_START.md).
+    COMMERCIAL_ENABLED="${AXONHUB_COMMERCIAL_ENABLED:-true}"
+    # Every spec signs up from 127.0.0.1; the production limit of 5 per hour would fail repeated runs.
+    REGISTER_RATE_LIMIT="${AXONHUB_COMMERCIAL_REGISTER_RATE_LIMIT_PER_HOUR:-100}"
+
     echo "Using $DB_DSN database for E2E..."
     # Start backend server with E2E configuration
-    echo "Starting backend on port $E2E_PORT using $DB_TYPE database..."
+    echo "Starting backend on port $E2E_PORT using $DB_TYPE database (commercial module: $COMMERCIAL_ENABLED)..."
     AXONHUB_SERVER_PORT=$E2E_PORT \
+    AXONHUB_SERVER_INIT_TOKEN="$AXONHUB_SERVER_INIT_TOKEN" \
+    AXONHUB_COMMERCIAL_ENABLED="$COMMERCIAL_ENABLED" \
+    AXONHUB_COMMERCIAL_ENABLE_SANDBOX_PAYMENT=true \
+    AXONHUB_COMMERCIAL_REGISTER_RATE_LIMIT_PER_HOUR="$REGISTER_RATE_LIMIT" \
     AXONHUB_DB_DIALECT="$DB_DIALECT" \
     AXONHUB_DB_DSN="$DB_DSN" \
     AXONHUB_LOG_OUTPUT="stdio" \
@@ -295,9 +312,9 @@ case "${1:-}" in
     ;;
     
   restart)
-    "$0" stop
+    "$SELF" stop
     sleep 2
-    "$0" start
+    "$SELF" start
     ;;
     
   status)
@@ -318,10 +335,10 @@ case "${1:-}" in
     
   clean)
     echo "Cleaning E2E artifacts..."
-    "$0" stop
+    "$SELF" stop
     load_db_type
     cleanup_database "$DB_TYPE"
-    rm -f "$E2E_DB" "$LOG_FILE" "$BINARY_PATH" "$DB_TYPE_FILE"
+    rm -f "$E2E_DB" "$E2E_DB-wal" "$E2E_DB-shm" "$LOG_FILE" "$BINARY_PATH" "$DB_TYPE_FILE"
     echo "E2E artifacts cleaned"
     ;;
     

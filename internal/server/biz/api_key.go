@@ -50,6 +50,8 @@ type APIKeyServiceParams struct {
 	Ent            *ent.Client
 	ProjectService *ProjectService
 	KeyPrefix      string `name:"api_key_prefix"`
+	// HideUpstreamCost is provided by the commercial module only when it is enabled.
+	HideUpstreamCost func(context.Context) bool `name:"hide_upstream_cost" optional:"true"`
 }
 
 type APIKeyService struct {
@@ -59,6 +61,8 @@ type APIKeyService struct {
 	APIKeyCache    *live.IndexedCache[string, *ent.APIKey]
 	apiKeyNotifier watcher.Notifier[live.CacheEvent[string]]
 	keyPrefix      string
+
+	hideUpstreamCost func(context.Context) bool
 }
 
 func NewAPIKeyService(params APIKeyServiceParams) *APIKeyService {
@@ -66,8 +70,9 @@ func NewAPIKeyService(params APIKeyServiceParams) *APIKeyService {
 		AbstractService: &AbstractService{
 			db: params.Ent,
 		},
-		ProjectService: params.ProjectService,
-		keyPrefix:      params.KeyPrefix,
+		ProjectService:   params.ProjectService,
+		keyPrefix:        params.KeyPrefix,
+		hideUpstreamCost: params.HideUpstreamCost,
 	}
 
 	cacheMode := params.CacheConfig.Mode
@@ -750,6 +755,9 @@ func (s *APIKeyService) UpdateAPIKeyProfiles(ctx context.Context, id int, profil
 	if err := validateProfileQuota(profiles.Profiles); err != nil {
 		return nil, err
 	}
+	if err := rejectHiddenCostQuota(ctx, s.hideUpstreamCost, profiles.Profiles...); err != nil {
+		return nil, err
+	}
 
 	// A profile remains linked only while a direct API key edit leaves its
 	// template-managed contents untouched. This lets callers change the active
@@ -923,6 +931,20 @@ func normalizeAndValidateProfileRoutingPolicy(profile *objects.APIKeyProfile) er
 		return fmt.Errorf("profile '%s' traceStickyMode is invalid", profile.Name)
 	}
 
+	return nil
+}
+
+// rejectHiddenCostQuota refuses cost quotas to callers who may not see upstream cost: a cost
+// quota trips on accumulated upstream cost, so whether requests still pass would reveal it.
+func rejectHiddenCostQuota(ctx context.Context, hideUpstreamCost func(context.Context) bool, profiles ...objects.APIKeyProfile) error {
+	if hideUpstreamCost == nil || !hideUpstreamCost(ctx) {
+		return nil
+	}
+	for _, profile := range profiles {
+		if profile.Quota != nil && profile.Quota.Cost != nil {
+			return xerrors.ForbiddenError("cost quotas are not available to this account")
+		}
+	}
 	return nil
 }
 

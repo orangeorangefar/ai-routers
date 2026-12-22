@@ -24,6 +24,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { TableSkeleton } from '@/components/ui/table-skeleton';
+import { TableLoadError } from '@/components/table-load-error';
 import { PermissionGuard } from '@/components/permission-guard';
 import { useModelSettings } from '@/features/system/data/system';
 import { useModels } from '../context/models-context';
@@ -47,6 +48,9 @@ interface ModelsTableProps {
   columns: ColumnDef<Model>[];
   data: Model[];
   loading?: boolean;
+  loadFailed?: boolean;
+  fetching?: boolean;
+  onRetry?: () => void;
   totalCount?: number;
   nameFilter: string;
   sorting: SortingState;
@@ -59,6 +63,9 @@ export function ModelsTable({
   columns,
   data,
   loading,
+  loadFailed,
+  fetching,
+  onRetry,
   totalCount,
   nameFilter,
   sorting,
@@ -249,7 +256,13 @@ export function ModelsTable({
             ))}
           </TableHeader>
           <TableBody className='space-y-1 !bg-[var(--table-background)] p-2'>
-            {loading ? (
+            {loadFailed && onRetry ? (
+              <TableRow className='!bg-[var(--table-background)]'>
+                <TableCell colSpan={columns.length} className='border-0 !bg-[var(--table-background)] p-0'>
+                  <TableLoadError onRetry={onRetry} retrying={Boolean(fetching)} className='rounded-none border-0 shadow-none' />
+                </TableCell>
+              </TableRow>
+            ) : loading ? (
               <TableSkeleton rows={15} columns={columns.length} />
             ) : groupedRows.size > 0 ? (
               Array.from(groupedRows.entries()).map(([developer, rows]) => {

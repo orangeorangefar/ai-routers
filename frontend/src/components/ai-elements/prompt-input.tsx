@@ -617,7 +617,7 @@ export const PromptInput = ({
             controller.textInput.clear();
           }
         }
-      } catch (error) {
+      } catch {
         // Don't clear on error - user may want to retry
       }
     });
@@ -878,13 +878,15 @@ export type PromptInputSpeechButtonProps = ComponentProps<typeof PromptInputButt
   onTranscriptionChange?: (text: string) => void;
 };
 
+const isSpeechRecognitionSupported = () =>
+  typeof window !== 'undefined' && ('SpeechRecognition' in window || 'webkitSpeechRecognition' in window);
+
 export const PromptInputSpeechButton = ({ className, textareaRef, onTranscriptionChange, ...props }: PromptInputSpeechButtonProps) => {
   const [isListening, setIsListening] = useState(false);
-  const [recognition, setRecognition] = useState<SpeechRecognition | null>(null);
   const recognitionRef = useRef<SpeechRecognition | null>(null);
 
   useEffect(() => {
-    if (typeof window !== 'undefined' && ('SpeechRecognition' in window || 'webkitSpeechRecognition' in window)) {
+    if (isSpeechRecognitionSupported()) {
       const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
       const speechRecognition = new SpeechRecognition();
 
@@ -922,12 +924,11 @@ export const PromptInputSpeechButton = ({ className, textareaRef, onTranscriptio
         }
       };
 
-      speechRecognition.onerror = (event) => {
+      speechRecognition.onerror = () => {
         setIsListening(false);
       };
 
       recognitionRef.current = speechRecognition;
-      setRecognition(speechRecognition);
     }
 
     return () => {
@@ -938,6 +939,7 @@ export const PromptInputSpeechButton = ({ className, textareaRef, onTranscriptio
   }, [textareaRef, onTranscriptionChange]);
 
   const toggleListening = useCallback(() => {
+    const recognition = recognitionRef.current;
     if (!recognition) {
       return;
     }
@@ -947,12 +949,12 @@ export const PromptInputSpeechButton = ({ className, textareaRef, onTranscriptio
     } else {
       recognition.start();
     }
-  }, [recognition, isListening]);
+  }, [isListening]);
 
   return (
     <PromptInputButton
       className={cn('relative transition-all duration-200', isListening && 'bg-accent text-accent-foreground animate-pulse', className)}
-      disabled={!recognition}
+      disabled={!isSpeechRecognitionSupported()}
       onClick={toggleListening}
       {...props}
     >

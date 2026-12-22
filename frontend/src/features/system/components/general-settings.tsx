@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { Loader2, Save } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
@@ -36,12 +36,14 @@ export function GeneralSettings() {
   const timezoneItems = React.useMemo(() => GMTTimeZoneOptions, []);
 
   // Update local state when settings are loaded
-  useEffect(() => {
+  const [prevSettings, setPrevSettings] = useState<typeof settings>();
+  if (settings !== prevSettings) {
+    setPrevSettings(settings);
     if (settings) {
       setCurrencyCode(settings.currencyCode || 'USD');
       setTimezone(settings.timezone || 'UTC');
     }
-  }, [settings]);
+  }
 
   const handleSave = async () => {
     setIsLoading(true);

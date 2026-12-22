@@ -133,3 +133,21 @@ func TestHandlerRendersSPABasePath(t *testing.T) {
 		require.Contains(t, page, `href="`+prefix+`/favicon"`)
 	}
 }
+
+func TestHandler_ServesTheFontLicence(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	useTestStaticFS(t)
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(dir+"/index.html", []byte("<html></html>"), 0o644))
+	require.NoError(t, os.Mkdir(dir+"/fonts", 0o755))
+	require.NoError(t, os.WriteFile(dir+"/fonts/OFL.txt", []byte("SIL OPEN FONT LICENSE"), 0o644))
+	staticFS = ginstatic.LocalFile(dir, false)
+
+	router := gin.New()
+	router.NoRoute(Handler(""))
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/fonts/OFL.txt", nil))
+
+	require.Equal(t, http.StatusOK, recorder.Code)
+	require.Equal(t, "SIL OPEN FONT LICENSE", recorder.Body.String(), "the licence itself, not the SPA page")
+}

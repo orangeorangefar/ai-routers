@@ -43,6 +43,7 @@ const createFormSchema = (t: ReturnType<typeof useTranslation>['t']) =>
       }
     });
 
+type FormInput = z.input<ReturnType<typeof createFormSchema>>;
 type FormData = z.infer<ReturnType<typeof createFormSchema>>;
 
 const scopeOptions = ['system', 'developer', 'user', 'assistant', 'tool'] as const;
@@ -59,7 +60,7 @@ export function RulesActionDialog() {
   const isOpen = open === 'create' || open === 'edit';
   const formSchema = useMemo(() => createFormSchema(t), [t]);
 
-  const form = useForm<FormData>({
+  const form = useForm<FormInput, unknown, FormData>({
     resolver: zodResolver(formSchema),
     defaultValues,
   });
@@ -263,8 +264,8 @@ export function RulesActionDialog() {
                                 checked={field.value?.includes(scope)}
                                 onCheckedChange={(checked) => {
                                   const next = checked
-                                    ? [...field.value, scope]
-                                    : field.value.filter((value) => value !== scope);
+                                    ? [...(field.value ?? []), scope]
+                                    : (field.value ?? []).filter((value) => value !== scope);
                                   field.onChange(next);
                                 }}
                               />

@@ -77,7 +77,6 @@ export function useRoles(
   } = {}
 ) {
   const { handleError } = useErrorHandler();
-  const { t } = useTranslation();
 
   // Always filter for system-level roles only (not project-specific)
   const queryVariables = {
@@ -105,7 +104,6 @@ export function useRoles(
 
 export function useRole(id: string) {
   const { handleError } = useErrorHandler();
-  const { t } = useTranslation();
 
   return useQuery({
     queryKey: ['role', id],

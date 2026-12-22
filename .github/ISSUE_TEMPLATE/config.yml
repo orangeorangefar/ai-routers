@@ -1,0 +1,4 @@
+contact_links:
+  - name: Security vulnerability / 安全漏洞
+    url: https://github.com/orangeorangefar/ai-routers/security/advisories/new
+    about: Report vulnerabilities privately, never in a public issue. See SECURITY.md. / 请私下报告漏洞，不要发公开 issue，见 SECURITY.md。

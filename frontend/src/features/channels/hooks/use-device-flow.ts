@@ -90,6 +90,56 @@ export function useDeviceFlow(
     onSuccessRef.current = onSuccess;
   }, [onSuccess]);
 
+  // 用具名函数表达式递归调用自身，避免在 poll 的初始化表达式里引用尚未声明完的 poll。
+  const poll = useCallback(
+    async function pollDeviceFlow(sessionId: string, expiry: number) {
+      if (Date.now() >= expiry) {
+        setIsPolling(false);
+        setError(t('channels.dialogs.oauth.errors.deviceFlowExpired'));
+        return;
+      }
+
+      try {
+        const result: DeviceFlowPollResult = await copilotOAuthPoll(
+          { session_id: sessionId }
+        );
+
+        if (result.access_token) {
+          setIsPolling(false);
+          setIsComplete(true);
+
+          if (onSuccessRef.current) {
+            onSuccessRef.current(result.access_token);
+          }
+
+          toast.success(t('channels.dialogs.oauth.messages.credentialsImported'));
+        } else if (result.status) {
+          if (result.status === 'pending') {
+            pollingTimeoutRef.current = window.setTimeout(() => {
+              pollDeviceFlow(sessionId, expiry);
+            }, currentIntervalRef.current * 1000);
+          } else if (result.status === 'slow_down') {
+            const newInterval = currentIntervalRef.current * 2;
+            currentIntervalRef.current = newInterval;
+            setInterval(newInterval);
+
+            pollingTimeoutRef.current = window.setTimeout(() => {
+              pollDeviceFlow(sessionId, expiry);
+            }, newInterval * 1000);
+          } else {
+            setIsPolling(false);
+            setError(result.message || result.status);
+          }
+        }
+      } catch (err) {
+        const errorMessage = err instanceof Error ? err.message : String(err);
+        setIsPolling(false);
+        setError(errorMessage);
+      }
+    },
+    [t, onSuccessRef]
+  );
+
   const start = useCallback(async () => {
     if (pollingTimeoutRef.current) {
       clearTimeout(pollingTimeoutRef.current);
@@ -115,56 +165,7 @@ export function useDeviceFlow(
       setError(errorMessage);
       setIsPolling(false);
     }
-  }, [t]);
-
-  const poll = useCallback(
-    async (sessionId: string, expiry: number) => {
-      if (Date.now() >= expiry) {
-        setIsPolling(false);
-        setError(t('channels.dialogs.oauth.errors.deviceFlowExpired'));
-        return;
-      }
-
-      try {
-        const result: DeviceFlowPollResult = await copilotOAuthPoll(
-          { session_id: sessionId }
-        );
-
-        if (result.access_token) {
-          setIsPolling(false);
-          setIsComplete(true);
-
-          if (onSuccessRef.current) {
-            onSuccessRef.current(result.access_token);
-          }
-
-          toast.success(t('channels.dialogs.oauth.messages.credentialsImported'));
-        } else if (result.status) {
-          if (result.status === 'pending') {
-            pollingTimeoutRef.current = window.setTimeout(() => {
-              poll(sessionId, expiry);
-            }, currentIntervalRef.current * 1000);
-          } else if (result.status === 'slow_down') {
-            const newInterval = currentIntervalRef.current * 2;
-            currentIntervalRef.current = newInterval;
-            setInterval(newInterval);
-
-            pollingTimeoutRef.current = window.setTimeout(() => {
-              poll(sessionId, expiry);
-            }, newInterval * 1000);
-          } else {
-            setIsPolling(false);
-            setError(result.message || result.status);
-          }
-        }
-      } catch (err) {
-        const errorMessage = err instanceof Error ? err.message : String(err);
-        setIsPolling(false);
-        setError(errorMessage);
-      }
-    },
-    [t, onSuccessRef]
-  );
+  }, [poll]);
 
   const reset = useCallback(() => {
     if (pollingTimeoutRef.current) {

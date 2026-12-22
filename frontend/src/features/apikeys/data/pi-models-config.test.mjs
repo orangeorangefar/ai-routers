@@ -106,7 +106,7 @@ test('export reads the stored model card and never the catalog', () => {
   // mimo-v2.6-flash only gets a level list from the model form, never from the
   // catalog, so an untouched model exports without a thinking level map.
   const untouched = buildConfig([buildModel({ modelID: 'mimo-v2.6-flash', developer: 'xiaomi', card: reasoningCard })]);
-  assert.equal(untouched.providers.axonhub.models[0].thinkingLevelMap, undefined);
+  assert.equal(untouched.providers['ai-routers'].models[0].thinkingLevelMap, undefined);
 
   const edited = buildConfig([
     buildModel({
@@ -116,7 +116,7 @@ test('export reads the stored model card and never the catalog', () => {
       reasoningEfforts: ['none', 'low', 'high'],
     }),
   ]);
-  assert.deepEqual(edited.providers.axonhub.models[0].thinkingLevelMap, {
+  assert.deepEqual(edited.providers['ai-routers'].models[0].thinkingLevelMap, {
     off: 'none',
     minimal: null,
     low: 'low',
@@ -145,7 +145,7 @@ test('provider config carries the key, the /v1 endpoint and only chat models', (
     { ...buildModel({ modelID: 'embedding-model', developer: 'xai' }), type: 'embedding' },
   ];
 
-  const provider = buildConfig(models).providers.axonhub;
+  const provider = buildConfig(models).providers['ai-routers'];
 
   assert.equal(provider.api, 'openai-completions');
   assert.equal(provider.apiKey, 'ah-test');
@@ -197,8 +197,8 @@ test('serialized config sorts keys and ends with a newline', () => {
   const text = serializePiModelsConfig(buildConfig(models));
 
   assert.ok(text.endsWith('}\n'), 'serialized config should end with a newline');
-  assert.deepEqual(Object.keys(JSON.parse(text).providers.axonhub), ['api', 'apiKey', 'baseUrl', 'models']);
-  assert.deepEqual(Object.keys(JSON.parse(text).providers.axonhub.models[0]), [
+  assert.deepEqual(Object.keys(JSON.parse(text).providers['ai-routers']), ['api', 'apiKey', 'baseUrl', 'models']);
+  assert.deepEqual(Object.keys(JSON.parse(text).providers['ai-routers'].models[0]), [
     'contextWindow',
     'cost',
     'id',
@@ -208,7 +208,7 @@ test('serialized config sorts keys and ends with a newline', () => {
     'reasoning',
     'thinkingLevelMap',
   ]);
-  assert.deepEqual(Object.keys(JSON.parse(text).providers.axonhub.models[0].thinkingLevelMap), [
+  assert.deepEqual(Object.keys(JSON.parse(text).providers['ai-routers'].models[0].thinkingLevelMap), [
     'high',
     'low',
     'max',
@@ -217,11 +217,11 @@ test('serialized config sorts keys and ends with a newline', () => {
     'off',
     'xhigh',
   ]);
-  assert.equal(JSON.parse(text).providers.axonhub.models[0].id, 'qwen3.8-flash');
+  assert.equal(JSON.parse(text).providers['ai-routers'].models[0].id, 'qwen3.8-flash');
 });
 
 test('Pi omits the cost block when an imported reference price is missing', () => {
   const model = buildModel({ modelID: 'partial', card: { cost: { input: 1, output: 3, cacheRead: 0, cacheWrite: 0 } } });
   model.missingReferencePrices = ['cacheWrite'];
-  assert.equal(buildConfig([model]).providers.axonhub.models[0].cost, undefined);
+  assert.equal(buildConfig([model]).providers['ai-routers'].models[0].cost, undefined);
 });

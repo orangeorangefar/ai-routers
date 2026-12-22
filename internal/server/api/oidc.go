@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/fx"
@@ -18,9 +20,11 @@ import (
 )
 
 type OIDCHandlers struct {
-	oidc      *biz.OIDCService
-	auth      *biz.AuthService
-	publicURL string
+	oidc          *biz.OIDCService
+	auth          *biz.AuthService
+	signInLimiter *biz.SignInLimiter
+	secondFactor  biz.SignInSecondFactor
+	publicURL     string
 }
 
 var errOIDCPublicURLRequired = errors.New("server.public_url must be configured when OIDC is enabled")
@@ -28,9 +32,11 @@ var errOIDCPublicURLRequired = errors.New("server.public_url must be configured 
 type OIDCHandlerParams struct {
 	fx.In
 
-	OIDCService *biz.OIDCService
-	AuthService *biz.AuthService
-	PublicURL   string `name:"public_url"`
+	OIDCService   *biz.OIDCService
+	AuthService   *biz.AuthService
+	SignInLimiter *biz.SignInLimiter     `optional:"true"`
+	SecondFactor  biz.SignInSecondFactor `name:"signin_second_factor" optional:"true"`
+	PublicURL     string                 `name:"public_url"`
 }
 
 func NewOIDCHandlers(params OIDCHandlerParams) *OIDCHandlers {
@@ -39,9 +45,11 @@ func NewOIDCHandlers(params OIDCHandlerParams) *OIDCHandlers {
 	}
 
 	return &OIDCHandlers{
-		oidc:      params.OIDCService,
-		auth:      params.AuthService,
-		publicURL: params.PublicURL,
+		oidc:          params.OIDCService,
+		auth:          params.AuthService,
+		signInLimiter: params.SignInLimiter,
+		secondFactor:  params.SecondFactor,
+		publicURL:     params.PublicURL,
 	}
 }
 
@@ -65,6 +73,7 @@ func (h *OIDCHandlers) GetProviders(c *gin.Context) {
 		}
 	}
 
+	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, gin.H{
 		"data": h.oidc.GetProviders(ctx),
 	})
@@ -85,11 +94,13 @@ func (h *OIDCHandlers) GetAuthorizeURL(c *gin.Context) {
 
 	authURL, state, err := h.oidc.GetAuthorizeURL(c.Request.Context(), provider, baseURL)
 	if err != nil {
+		log.Error(c.Request.Context(), "oidc authorize url failed", log.String("provider", provider), log.Cause(err))
 		_ = c.Error(err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Internal server error"})
 		return
 	}
 
+	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, gin.H{
 		"data": gin.H{
 			"url":   authURL,
@@ -122,11 +133,13 @@ func (h *OIDCHandlers) GetLinkAuthorizeURL(c *gin.Context) {
 
 	authURL, state, err := h.oidc.GetLinkAuthorizeURL(c.Request.Context(), provider, baseURL, userID)
 	if err != nil {
+		log.Error(c.Request.Context(), "oidc link authorize url failed", log.String("provider", provider), log.Cause(err))
 		_ = c.Error(err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Internal server error"})
 		return
 	}
 
+	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, gin.H{
 		"data": gin.H{
 			"url":   authURL,
@@ -168,13 +181,19 @@ func (h *OIDCHandlers) Callback(c *gin.Context) {
 
 	baseURL, err := h.getBaseURL(c.Request.Context())
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		log.Error(c.Request.Context(), "oidc callback base url invalid", log.Cause(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "OIDC public URL is not configured"})
 		return
 	}
 
 	exchangeCode, intent, err := h.oidc.Callback(c.Request.Context(), provider, code, state, baseURL)
 	if err != nil {
-		c.Redirect(http.StatusFound, fmt.Sprintf("%s/oauth/oidc/idp-callback?error=auth_failed&error_description=%s", baseURL, url.QueryEscape(err.Error())))
+		log.Warn(c.Request.Context(), "oidc callback failed", log.String("provider", provider), log.Cause(err))
+		desc := err.Error()
+		if strings.Contains(desc, "database error") || strings.Contains(desc, "failed to cache") || strings.Contains(desc, "failed to link") || strings.Contains(desc, "failed to create user") {
+			desc = "Authentication failed"
+		}
+		c.Redirect(http.StatusFound, fmt.Sprintf("%s/oauth/oidc/idp-callback?error=auth_failed&error_description=%s", baseURL, url.QueryEscape(desc)))
 
 		return
 	}
@@ -210,27 +229,96 @@ func (h *OIDCHandlers) getBaseURL(ctx context.Context) (string, error) {
 
 func (h *OIDCHandlers) Exchange(c *gin.Context) {
 	var req struct {
-		Code string `json:"code" binding:"required"`
+		Code         string `json:"code"`
+		MFAToken     string `json:"mfa_token"`
+		TOTPCode     string `json:"totp_code"`
+		RecoveryCode string `json:"recovery_code"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-
-	user, err := h.oidc.ExchangeCode(c.Request.Context(), req.Code)
-	if err != nil {
-		// Map common exchange errors to 400 Bad Request
-		if strings.Contains(err.Error(), "invalid or expired") {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
-
-		_ = c.Error(err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-
+	req.Code = strings.TrimSpace(req.Code)
+	req.MFAToken = strings.TrimSpace(req.MFAToken)
+	if req.Code == "" && req.MFAToken == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "code or mfa_token is required"})
 		return
 	}
 
+	ctx := c.Request.Context()
+	if req.MFAToken != "" {
+		u, err := h.oidc.LoadMFAChallenge(ctx, req.MFAToken)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		if h.secondFactor != nil {
+			attempt, wait := h.signInLimiter.BeginAccount(ctx, u.ID)
+			if wait > 0 {
+				c.Header("Retry-After", strconv.FormatInt(int64((wait+time.Second-1)/time.Second), 10))
+				JSONError(c, http.StatusTooManyRequests, errors.New("Too many verification attempts, please try again later"))
+				return
+			}
+			switch err := h.secondFactor(ctx, u, req.TOTPCode, req.RecoveryCode); {
+			case err == nil:
+				attempt.Succeeded(ctx)
+			case errors.Is(err, biz.ErrSecondFactorRequired):
+				attempt.Cancel(ctx)
+				c.Header("Cache-Control", "no-store")
+				c.JSON(http.StatusUnauthorized, gin.H{"error": "Two-factor authentication code required", "code": "mfa_required", "mfa_token": req.MFAToken})
+				return
+			case errors.Is(err, biz.ErrSecondFactorInvalid):
+				jsonErrorCode(c, http.StatusUnauthorized, "mfa_invalid", errors.New("Invalid two-factor authentication code"))
+				return
+			default:
+				attempt.Cancel(ctx)
+				JSONError(c, http.StatusInternalServerError, errors.New("Internal server error"))
+				return
+			}
+		}
+		if err := h.oidc.ConsumeMFAChallenge(ctx, req.MFAToken); err != nil {
+			JSONError(c, http.StatusInternalServerError, errors.New("Internal server error"))
+			return
+		}
+		h.respondOIDCToken(c, u)
+		return
+	}
+
+	u, providerID, err := h.oidc.ExchangeCodeWithProvider(ctx, req.Code)
+	if err != nil {
+		if strings.Contains(err.Error(), "invalid or expired") || strings.Contains(err.Error(), "deactivated") {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		log.Error(ctx, "oidc code exchange failed", log.Cause(err))
+		_ = c.Error(err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Internal server error"})
+		return
+	}
+
+	if h.secondFactor != nil && !h.oidc.TrustsIdPMFA(providerID) {
+		// Always verify supplied MFA codes on the rate-limited mfa_token branch rather than the code branch.
+		switch err := h.secondFactor(ctx, u, "", ""); {
+		case err == nil:
+		case errors.Is(err, biz.ErrSecondFactorRequired):
+			mfaToken, chalErr := h.oidc.CreateMFAChallenge(ctx, u.ID)
+			if chalErr != nil {
+				JSONError(c, http.StatusInternalServerError, errors.New("Internal server error"))
+				return
+			}
+			c.Header("Cache-Control", "no-store")
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "Two-factor authentication code required", "code": "mfa_required", "mfa_token": mfaToken})
+			return
+		default:
+			JSONError(c, http.StatusInternalServerError, errors.New("Internal server error"))
+			return
+		}
+	}
+
+	h.respondOIDCToken(c, u)
+}
+
+func (h *OIDCHandlers) respondOIDCToken(c *gin.Context, user *ent.User) {
 	token, err := h.auth.GenerateJWTToken(c.Request.Context(), user)
 	if err != nil {
 		_ = c.Error(err)
@@ -238,6 +326,7 @@ func (h *OIDCHandlers) Exchange(c *gin.Context) {
 		return
 	}
 
+	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, gin.H{
 		"data": gin.H{
 			"token": token,

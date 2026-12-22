@@ -7,6 +7,7 @@ package gql
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/looplj/axonhub/internal/authz"
@@ -17,6 +18,7 @@ import (
 	"github.com/looplj/axonhub/internal/ent/project"
 	"github.com/looplj/axonhub/internal/ent/user"
 	"github.com/looplj/axonhub/internal/objects"
+	"github.com/looplj/axonhub/internal/pkg/xerrors"
 	"github.com/looplj/axonhub/internal/server/biz"
 )
 
@@ -52,6 +54,10 @@ func (r *mutationResolver) UpdateMyPassword(ctx context.Context, input UpdateMyP
 		return false, fmt.Errorf("user not found in context")
 	}
 
+	if r.authService != nil && r.authService.OIDCService != nil && r.authService.OIDCService.IsUserRestrictedToOIDC(ctx, user) {
+		return false, fmt.Errorf("password changes are disabled for SSO-only accounts")
+	}
+
 	if user.Password == biz.OIDC_ONLY_PLACEHOLDER {
 		// OIDC-only user setting their password for the first time, no old password required
 	} else {
@@ -59,7 +65,10 @@ func (r *mutationResolver) UpdateMyPassword(ctx context.Context, input UpdateMyP
 			return false, fmt.Errorf("current password is required")
 		}
 
-		err := biz.VerifyPassword(user.Password, *input.OldPassword)
+		err := r.authService.VerifyAccountPassword(ctx, user, *input.OldPassword)
+		if errors.Is(err, biz.ErrTooManyPasswordAttempts) {
+			return false, xerrors.NewCodedError("TOO_MANY_ATTEMPTS", err.Error())
+		}
 		if err != nil {
 			return false, fmt.Errorf("incorrect old password")
 		}
@@ -95,6 +104,10 @@ func (r *mutationResolver) UnlinkOIDCIdentity(ctx context.Context, id objects.GU
 
 	if identity.UserID != user.ID {
 		return false, fmt.Errorf("permission denied: this identity does not belong to you")
+	}
+
+	if r.authService != nil && r.authService.OIDCService != nil && r.authService.OIDCService.IsUserRestrictedToOIDC(ctx, user) {
+		return false, fmt.Errorf("cannot unlink OIDC identity for an SSO-only account")
 	}
 
 	// Double check the password. If it is OIDC_ONLY_PLACEHOLDER, we should not allow unlink

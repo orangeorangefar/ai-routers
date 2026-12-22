@@ -38,9 +38,10 @@ jobs:
           persist-credentials: false
 
       - name: Set up Go
+        id: setup-go
         uses: actions/setup-go@v7.1.0
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
 
       - name: Generate GraphQL and Ent code
         run: make generate
@@ -50,6 +51,66 @@ jobs:
 
       - name: Test
         run: make test-backend-all
+
+  # The commercial layer writes its own SQL for SQLite, PostgreSQL and MySQL. The job above runs its tests on
+  # SQLite; this one runs the same tests on real servers, one database per test (internal/commercial/testdb_test.go).
+  test-commercial-dialects:
+    name: Commercial tests (PostgreSQL, MySQL)
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      mysql:
+        # Service containers take no server flags: MySQL 8.0 defaults to binlog_format=ROW and utf8mb4,
+        # and the MySQL step checks both.
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        id: setup-go
+        uses: actions/setup-go@v7.1.0
+        with:
+          go-version: '1.27.5'
+
+      - name: Test Commercial Layer on PostgreSQL
+        env:
+          AXONHUB_COMMERCIAL_TEST_PG_DSN: postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable
+        run: go test -count=1 -v ./internal/commercial/...
+
+      - name: Test Commercial Layer on MySQL
+        if: ${{ !cancelled() && steps.setup-go.outcome == 'success' }}
+        env:
+          AXONHUB_COMMERCIAL_TEST_MYSQL_DSN: root:root@tcp(127.0.0.1:3306)/?parseTime=true&charset=utf8mb4
+        run: |
+          # Settlement and refunds run at READ COMMITTED, which InnoDB only writes to a ROW-format binlog.
+          settings=$(docker exec ${{ job.services.mysql.id }} mysql -uroot -proot -N -B -e "SELECT CONCAT(@@global.binlog_format, ' ', @@global.character_set_server)")
+          echo "binlog_format character_set_server: $settings"
+          test "$settings" = "ROW utf8mb4"
+          go test -count=1 -v ./internal/commercial/...
 
   test-frontend-unit:
     name: Test Frontend Unit

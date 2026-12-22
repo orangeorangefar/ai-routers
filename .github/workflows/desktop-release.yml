@@ -38,6 +38,7 @@ permissions:
 
 jobs:
   build:
+    if: ${{ vars.ENABLE_DESKTOP_RELEASE == 'true' }}
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     strategy:
